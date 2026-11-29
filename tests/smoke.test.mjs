@@ -4275,3 +4275,32 @@ test('new profiles publish Brasil and save their city only in the same private b
   assert.equal(writes[1][1].location,'Nova Friburgo');
   assert.ok(writes[1][0].endsWith('/reader/preferences/city'));
 });
+
+test('Explore ranks new communities by hobby and visible activity, with search preserving joined results', () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};
+    state.profile={hobbies:['Fotografia']};
+    state.blockedIds=['hidden'];
+    state.groups=[
+      {id:'recent',name:'Clube do Livro',hobby:'Leitura',members:[]},
+      {id:'photo',name:'Clube de Fotografia',hobby:'fotografia',members:[]},
+      {id:'joined',name:'Clube em que já estou',hobby:'Fotografia',members:['reader']}
+    ];
+    state.posts=[
+      {id:'photo-post',groupId:'photo',userId:'member',createdAt:now()-2000,content:'Fotografia analógica'},
+      {id:'latest',groupId:'recent',userId:'member',createdAt:now()-1000,photoUrl:'https://example.test/photo.jpg'},
+      {id:'blocked',groupId:'photo',userId:'hidden',createdAt:now()-1,content:'Texto bloqueado'}
+    ];
+  `);
+  const markup=run('renderExplore()');
+  assert.ok(markup.indexOf('Clube de Fotografia')<markup.indexOf('Clube do Livro'));
+  assert.match(markup,/Você gosta de fotografia/);
+  assert.match(markup,/Fotografia analógica/);
+  assert.match(markup,/Última publicação/);
+  assert.match(markup,/data-action="join-group" data-id="photo"/);
+  assert.doesNotMatch(markup,/Texto bloqueado|Clube em que já estou/);
+  assert.equal(run("state.profile.hobbies=[];exploreCommunityRecommendations('')[0].group.id"),'recent');
+  assert.match(run("state.search='já estou';renderExplore()"),/Abrir comunidade/);
+});
