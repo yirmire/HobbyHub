@@ -1103,7 +1103,13 @@ service cloud.firestore {
     // Pilot city rooms. The server assigns access; profile text does not grant membership.
     function selectedPilotCity(appId, uid) {
       let profile = get(/databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(uid)).data;
-      return get(/databases/$(database)/documents/artifacts/$(appId)/localChatCities/$(profile.location)).data.cityId;
+      let privateCity = /databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(uid)/preferences/city;
+      let location = profile.location == 'Brasil' && exists(privateCity)
+        ? get(privateCity).data.location : profile.location;
+      return get(/databases/$(database)/documents/artifacts/$(appId)/localChatCities/$(location)).data.cityId;
+    }
+    match /artifacts/{appId}/adolescentProtection/{uid}/preferences/city {
+      allow get: if isMe(uid);
     }
     match /artifacts/{appId}/localChatCities/{alias} {
       allow get: if loggedIn();
