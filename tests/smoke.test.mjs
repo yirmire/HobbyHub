@@ -4254,3 +4254,24 @@ test('a masked profile can join its local room using its private city', async ()
   assert.match(writes[0][0],/localChatMemberships\/reader$/);
   assert.equal(writes[0][1],'3303401');
 });
+
+test('new profiles publish Brasil and save their city only in the same private batch', async () => {
+  const context=appContext();
+  const writes=[];
+  context.writes=writes;
+  const profile=await vm.runInContext(`
+    state.pendingSignup={name:'Ana',location:'Nova Friburgo'};
+    db={};
+    firebase={
+      doc:(_db,...parts)=>parts.join('/'),
+      getDoc:async()=>({exists:()=>false}),
+      writeBatch:()=>({set:(path,data)=>writes.push([path,data]),commit:async()=>{}})
+    };
+    ensureMember({uid:'reader'});
+  `,context);
+  assert.equal(profile.location,'Brasil');
+  assert.equal(writes.length,2);
+  assert.equal(writes[0][1].location,'Brasil');
+  assert.equal(writes[1][1].location,'Nova Friburgo');
+  assert.ok(writes[1][0].endsWith('/reader/preferences/city'));
+});
