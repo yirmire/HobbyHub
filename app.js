@@ -131,9 +131,11 @@ function friendlyError(error) {
   };
   return labels[key] || `Não foi possível concluir. ${error?.message ? String(error.message).slice(0,100):'Tente novamente.'}`;
 }
+function accountEmailSettings(){
+ return LOCAL_CHAT_PILOT?undefined:{url:'https://www.hobbyhub.app.br/'};
+}
 function sendAccountVerification(user){
- return LOCAL_CHAT_PILOT?firebase.sendEmailVerification(user):
-   firebase.sendEmailVerification(user,{url:'https://yirmire.github.io/HobbyHub/'});
+ return firebase.sendEmailVerification(user,accountEmailSettings());
 }
 async function attempt(callback, pending='busy', permissionMessage) {
   if(state[pending])return;
@@ -5784,7 +5786,7 @@ async function onAction(btn) {
   },'changingEmailVerification');return;
   case 'send-feedback-verification':await attempt(async()=>{
     if(!hasFeedbackAdminRole()||state.feedbackAdmin)return;
-    await firebase.sendEmailVerification(auth.currentUser);
+    await sendAccountVerification(auth.currentUser);
     showToast('E-mail de confirmação enviado.');
   });return;
   case 'refresh-feedback-verification':await attempt(async()=>{
@@ -6596,7 +6598,7 @@ document.addEventListener('submit',async(event)=>{
  const val=(key)=>String(data[key]||'').trim();
  switch(form.id){
   case 'reset-form':await attempt(async()=>{
-    await firebase.sendPasswordResetEmail(auth,val('email'));
+    await firebase.sendPasswordResetEmail(auth,val('email'),accountEmailSettings());
     state.authMode='login';state.drafts.clear();
     showToast('Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.');
   });return;
