@@ -371,8 +371,15 @@ function pilotRoomMessages(id){
  return firebase.collection(db,'artifacts',PROJECT,'localChatRooms',id,'messages');
 }
 async function requestPilotRoom(){
- const uid=me(),location=myLocation();
- if(!protectedLocalChat||!uid||!location||location.includes('/'))return;
+ const uid=me();
+ if(!protectedLocalChat||!uid)return;
+ let location=myLocation();
+ if(location==='Brasil'){
+  const city=await firebase.getDoc(firebase.doc(db,'artifacts',PROJECT,'adolescentProtection',uid,'preferences','city'));
+  if(me()!==uid)return;
+  location=city.data()?.location||location;
+ }
+ if(!location||location.includes('/'))return;
  const alias=await firebase.getDoc(firebase.doc(db,'artifacts',PROJECT,'localChatCities',location));
  if(me()!==uid)return;
  const id=alias.data()?.cityId;
