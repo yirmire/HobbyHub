@@ -4304,3 +4304,22 @@ test('Explore ranks new communities by hobby and visible activity, with search p
   assert.equal(run("state.profile.hobbies=[];exploreCommunityRecommendations('')[0].group.id"),'recent');
   assert.match(run("state.search='já estou';renderExplore()"),/Abrir comunidade/);
 });
+
+test('verification and password recovery use the canonical HTTPS site', async () => {
+  const handlers={}, context=appContext(handlers), links=[];
+  context.links=links;
+  context.FormData=function(){return [['email','test@example.test']];};
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    auth={};
+    render=()=>{};
+    showToast=()=>{};
+    firebase={
+      sendEmailVerification:async(user,settings)=>links.push(settings.url),
+      sendPasswordResetEmail:async(auth,email,settings)=>links.push(settings.url)
+    };
+    sendAccountVerification({uid:'reader'});
+  `);
+  await handlers.submit({target:{id:'reset-form'},preventDefault(){}});
+  assert.deepEqual(links,['https://www.hobbyhub.app.br/','https://www.hobbyhub.app.br/']);
+});
