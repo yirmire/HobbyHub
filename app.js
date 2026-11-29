@@ -7053,6 +7053,7 @@ document.addEventListener('submit',async(event)=>{
       const replyTo=state.directReply?.id||'';
       if(replyTo)payload.replyTo=replyTo;
       savePrivateMessageDraft(draftStorageKey,data.message,replyTo);
+      try{await firebase.addDoc(directMessagesCol(threadId(payload.senderId,peer)),payload);}
       catch(error){
         if(contactPilot.enabled&&error?.code==='permission-denied'&&me()===payload.senderId&&state.chatTarget?.uid===peer){openContactRequest(peer);return;}
         throw error;
