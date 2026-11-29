@@ -157,7 +157,7 @@ service cloud.firestore {
       allow create: if isMe(uid)
         && request.resource.data.uid == uid
         && validText(request.resource.data.name, 1, 60)
-        && validText(request.resource.data.location, 1, 90)
+        && request.resource.data.location == 'Brasil'
         && validText(request.resource.data.avatar, 1, 8)
         && validText(request.resource.data.bio, 0, 300)
         && validSharedMedia(request.resource.data)
@@ -167,7 +167,7 @@ service cloud.firestore {
         && resource.data.uid == uid
         && changedOnly(['name', 'location', 'avatar', 'bio', 'hobbies', 'photoUrl', 'videoUrl', 'photoDescription', 'videoDescription', 'captionsUrl'])
         && validText(request.resource.data.name, 1, 60)
-        && validText(request.resource.data.location, 1, 90)
+        && request.resource.data.location == 'Brasil'
         && validText(request.resource.data.avatar, 1, 8)
         && validText(request.resource.data.bio, 0, 300)
         && validSharedMedia(request.resource.data)
@@ -1110,6 +1110,12 @@ service cloud.firestore {
     }
     match /artifacts/{appId}/adolescentProtection/{uid}/preferences/city {
       allow get: if isMe(uid);
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['location'])
+        && validText(request.resource.data.location, 1, 90)
+        && request.resource.data.location != 'Brasil'
+        && !request.resource.data.location.matches('.*[/].*')
+        && getAfter(/databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(uid)).data.location == 'Brasil';
     }
     match /artifacts/{appId}/localChatCities/{alias} {
       allow get: if loggedIn();
