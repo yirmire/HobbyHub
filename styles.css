@@ -131,3 +131,12 @@
 @media (prefers-reduced-motion:reduce){
   .splash-mark{animation:none}
 }
+
+.auth-legal,.legal-page nav{display:flex;flex-wrap:wrap;gap:8px 16px}
+.auth-legal{font-size:13px;margin-top:14px}
+.auth-legal a,.legal-page a{text-decoration:underline;text-underline-offset:3px}
+.legal-page{width:min(730px,calc(100% - 32px));margin:32px auto;padding:clamp(20px,5vw,42px);background:var(--panel);border:1px solid var(--line);border-radius:20px;line-height:1.65;overflow-wrap:anywhere}
+.legal-page h1{margin:16px 0}
+.legal-page h2{margin:24px 0 8px;font-size:18px}
+.legal-page p{margin:0 0 12px}
+.legal-page li+li{margin-top:8px}
