@@ -89,6 +89,24 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(participants[0])/blocked/$(participants[1]))
         && !exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(participants[1])/blocked/$(participants[0]));
     }
+    function contactApprovalEnabled(appId) {
+      let flag = /databases/$(database)/documents/artifacts/$(appId)/settings/adolescentSafety;
+      return exists(flag) && get(flag).data.get('contactApproval', false) == true;
+    }
+    function contactApprovalRequired(appId, recipient) {
+      return contactApprovalEnabled(appId)
+        && exists(/databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(recipient));
+    }
+    function recipientAllowsNewMessage(appId, participants) {
+      let sender = request.auth.uid;
+      let recipient = participants[0] == sender ? participants[1] : participants[0];
+      return !contactApprovalRequired(appId, recipient) || exists(contactApprovalPath(appId, recipient, sender));
+    }
+    function canCreateDirectMessage(appId, id) {
+      let participants = get(/databases/$(database)/documents/artifacts/$(appId)/dm_threads/$(id)).data.participants;
+      return request.auth.uid in participants && betweenUnblockedMembers(appId, participants)
+        && recipientAllowsNewMessage(appId, participants);
+    }
     function canSendDirectMessage(appId, id) {
       let participants = get(/databases/$(database)/documents/artifacts/$(appId)/dm_threads/$(id)).data.participants;
       return request.auth.uid in participants && betweenUnblockedMembers(appId, participants);
@@ -140,6 +158,10 @@ service cloud.firestore {
           (report.targetType == 'privateMessage' && threadMember(appId, report.parentId) && verifiedPrivateReport(appId, report))
           || (report.targetType == 'communityMessage' && report.parentId == '' && verifiedCommunityReport(appId, report))
           || (report.targetType == 'communityMessage' && report.parentId != '' && verifiedLocalReport(appId, report))
+          || (report.targetType == 'contactRequest' && contactApprovalEnabled(appId)
+            && report.parentId == '' && report.targetUserId == report.targetId
+            && report.targetId != request.auth.uid && report.targetText == 'Pedido de contato'
+            && exists(directContactRequest(appId, request.auth.uid, report.targetId)))
           || (report.targetType == 'testimonial' && verifiedTestimonialReport(appId, report))
           || (report.targetType == 'profile' && report.parentId == '' && verifiedProfileReport(appId, report))
         );
@@ -1173,6 +1195,58 @@ service cloud.firestore {
     match /artifacts/{appId}/settings/localChatRollout {
       allow get: if loggedIn();
     }
+    match /artifacts/{appId}/settings/adolescentSafety {
+      allow get: if loggedIn();
+    }
+    function directContactRequest(appId, recipient, sender) {
+      return /databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(recipient)/contactRequests/$(sender);
+    }
+    function contactApprovalPath(appId, recipient, sender) {
+      return /databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(recipient)/approvedContacts/$(sender);
+    }
+    function contactCooldownPath(appId, recipient, sender) {
+      return /databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(recipient)/contactCooldowns/$(sender);
+    }
+    function contactCooldownElapsed(appId, recipient, sender) {
+      let marker = contactCooldownPath(appId, recipient, sender);
+      return !exists(marker) || request.time >= get(marker).data.closedAt + duration.value(24, 'h');
+    }
+    match /artifacts/{appId}/adolescentProtection/{uid} {
+      allow get: if isMe(uid);
+      match /contactRequests/{peerUid} {
+        allow get: if isMe(uid) || isMe(peerUid);
+        allow delete: if isMe(uid) && (existsAfter(contactApprovalPath(appId, uid, peerUid))
+          || getAfter(contactCooldownPath(appId, uid, peerUid)).data.closedAt == request.time);
+        allow list: if isMe(uid);
+        allow create: if isMe(peerUid) && peerUid != uid && contactApprovalRequired(appId, uid)
+          && betweenUnblockedMembers(appId, [uid, peerUid])
+          && !exists(contactApprovalPath(appId, uid, peerUid))
+          && contactCooldownElapsed(appId, uid, peerUid)
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time;
+      }
+      match /approvedContacts/{peerUid} {
+        allow read: if isMe(uid);
+        allow delete: if isMe(uid)
+          && getAfter(contactCooldownPath(appId, uid, peerUid)).data.closedAt == request.time;
+        allow create: if isMe(uid) && peerUid != uid
+          && contactApprovalRequired(appId, uid)
+          && betweenUnblockedMembers(appId, [uid, peerUid])
+          && exists(directContactRequest(appId, uid, peerUid))
+          && !existsAfter(directContactRequest(appId, uid, peerUid))
+          && request.resource.data.keys().hasOnly(['approved'])
+          && request.resource.data.approved == true;
+      }
+      match /contactCooldowns/{peerUid} {
+        allow create, update: if isMe(uid) && peerUid != uid
+          && request.resource.data.keys().hasOnly(['closedAt'])
+          && request.resource.data.closedAt == request.time
+          && ((exists(directContactRequest(appId, uid, peerUid))
+              && !existsAfter(directContactRequest(appId, uid, peerUid)))
+            || (exists(contactApprovalPath(appId, uid, peerUid))
+              && !existsAfter(contactApprovalPath(appId, uid, peerUid))));
+      }
+    }
     match /artifacts/{appId}/public/data/messages/{messageId} {
       allow read: if loggedIn()
         && (!legacyLocalChatRestricted(appId) || resource.data.scope == 'global');
@@ -1199,7 +1273,8 @@ service cloud.firestore {
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants.toSet().size() == 2
         && request.auth.uid in request.resource.data.participants
-        && betweenUnblockedMembers(appId, request.resource.data.participants);
+        && betweenUnblockedMembers(appId, request.resource.data.participants)
+        && recipientAllowsNewMessage(appId, request.resource.data.participants);
       allow update, delete: if false;
       match /messages/{messageId} {
         function validDirectMessage(data) {
@@ -1233,7 +1308,7 @@ service cloud.firestore {
             && data.text == '' && data.deletedAt == request.time;
         }
         allow read: if threadMember(appId, id);
-        allow create: if loggedIn() && canSendDirectMessage(appId, id)
+        allow create: if loggedIn() && canCreateDirectMessage(appId, id)
           && request.resource.data.senderId == request.auth.uid
           && validDirectMessage(request.resource.data)
           && !request.resource.data.keys().hasAny(['reactions', 'editedAt', 'deletedAt']);
