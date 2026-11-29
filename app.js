@@ -1309,6 +1309,20 @@ function renderPublicationSearch(){
  ${shown.length?shown.map(postCard).join(''):empty('🔎','Nenhuma publicação encontrada','Tente outras palavras ou ajuste os filtros.')}
  ${posts.length>shown.length?'<button id="post-search-more" class="btn btn-outline" data-action="more-post-results">Mostrar mais publicações</button>':''}`;
 }
+function exploreCommunityRecommendations(query){
+ const uid=me(), hobbies=new Set((state.profile?.hobbies||[]).map(norm));
+ const candidates=state.groups.filter(group=>query
+   ?norm([group.name,group.hobby,group.location,group.description].join(' ')).includes(query)
+   :!(group.members||[]).includes(uid));
+ const latest=latestDiscoverableGroupPosts(new Set(candidates.map(group=>group.id)));
+ return candidates.map(group=>{
+   const post=latest.get(group.id), matchesHobby=hobbies.has(norm(group.hobby));
+   const reason=matchesHobby?`Você gosta de ${group.hobby}`:query?'Resultado da sua busca':'Comunidade aberta';
+   return {group,post,matchesHobby,reason};
+ }).sort((a,b)=>Number(b.matchesHobby)-Number(a.matchesHobby)
+   ||(b.post?.createdAt||0)-(a.post?.createdAt||0)
+   ||a.group.name.localeCompare(b.group.name,'pt-BR'));
+}
 function renderExplore() {
  const q=norm(state.search).trim();
  const header=`<div class="feed-tabs" role="group" aria-label="O que explorar">
@@ -1321,14 +1335,14 @@ function renderExplore() {
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
- const groups=state.groups.filter(g=>!q||norm([g.name,g.hobby,g.location,g.description].join(' ')).includes(q));
+ const groups=exploreCommunityRecommendations(q);
  const posts=q?searchPublications(q).slice(0,10):[];
  return `${header}
+ <div class="section-head"><h2>Comunidades para explorar</h2><button class="text-action" data-action="discover-groups">Ver todas</button></div>
+ ${groups.length?`<div class="grid-two">${groups.slice(0,4).map(({group,post,reason})=>groupCard(group,undefined,0,post?.createdAt||0,{post,reason})).join('')}</div>`:q?empty('🪴','Nenhum grupo encontrado','Tente buscar por outro hobby ou nome.'):empty('🪴','Nenhuma comunidade nova para sugerir','Veja todas as comunidades ou crie uma para reunir pessoas com seu interesse.','Criar grupo','group')}
  <div class="section-head"><h2>Pessoas com interesses parecidos</h2><span class="pill">${people.length} perfis</span></div>
  <div class="field-grid" style="margin-bottom:14px"><label class="field">Hobby<select class="select" id="explore-hobby"><option value="">Todos os hobbies</option>${searchOptions(hobbies,state.exploreHobby)}</select></label><label class="field">Cidade<select class="select" id="explore-city"><option value="">Todas as cidades</option>${searchOptions(cities,state.exploreCity)}</select></label></div>
  ${people.length?`<div style="display:grid;gap:10px">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Sua turma está chegando','Ainda não encontramos perfis com essa busca. Compartilhe o HobbyHub com seus amigos.')}
- <div class="section-head"><h2>Comunidades para explorar</h2><button class="text-action" data-action="discover-groups">Ver todas</button></div>
- ${groups.length?`<div class="grid-two">${groups.slice(0,4).map(group=>groupCard(group)).join('')}</div>`:empty('🪴','Nenhum grupo encontrado','Crie uma comunidade para reunir pessoas com esse interesse.','Criar grupo','group')}
  ${q?`<div class="section-head"><h2>Publicações encontradas</h2><button class="text-action" data-action="explore-view" data-value="posts">Ver busca de publicações</button></div>${posts.length?posts.map(postCard).join(''):empty('🔎','Nenhuma publicação','Tente outra palavra-chave para encontrar mais conteúdo.')}`:''}`;
 }
 function comparePinnedGroups(first,second){
@@ -1357,11 +1371,12 @@ function groupNewsReadControls(group,count){
  return `<div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${count} ${count===1?'nova publicação':'novas publicações'}</span>
  <button type="button" class="text-action" data-action="mark-group-news" data-id="${esc(group.id)}" aria-label="Marcar novidades de ${esc(group.name)} como vistas" ${state.markingGroupNews?'disabled':''}>Marcar como vistas</button></div>`;
 }
-function groupCard(g, activity,unreadCount=0,lastPublished){
+function groupCard(g, activity,unreadCount=0,lastPublished,recommendation){
  const joined=(g.members||[]).includes(me());
  const pinAction=state.pinnedGroupIds.has(g.id)?'Desafixar':'Fixar';
  return `<article class="card community-card"><div class="cover ${topicColor(g.hobby)}"><span>${emoji(g.hobby)}</span></div>
  <div><span class="eyebrow">${esc(g.hobby||'Comunidade')}</span><h3 style="margin:6px 0"><button data-action="view-group" data-id="${esc(g.id)}" ${lastPublished!==undefined?`data-preview="true" aria-label="Ver prévia de ${esc(g.name)}"`:''} style="font-weight:800;text-align:left">${esc(g.name)} ${icon('arrow')}</button></h3><p class="card-desc">${esc(g.description||'Um espaço para compartilhar esse interesse.')}</p></div>
+ ${recommendation?`<p class="mini muted">${esc(recommendation.reason)}</p>${recommendation.post?`<p class="mini">${esc(short(groupPreviewPostText(recommendation.post),100))}</p>`:''}`:''}
  ${joined&&state.groupRoles.get(g.id)==='pending'?'<span class="pill">Convite para moderar</span>':''}
  ${joined&&state.pinnedGroupsLoaded?`<button type="button" class="text-action" data-action="toggle-pinned-group" data-id="${esc(g.id)}" aria-label="${pinAction} ${esc(g.name)}" ${state.changingPinnedGroup?'disabled':''}>${pinAction} grupo</button>`:''}
  ${joined?groupNewsReadControls(g,unreadCount):''}
@@ -1369,7 +1384,7 @@ function groupCard(g, activity,unreadCount=0,lastPublished){
  ${activity?.post?`<div><small class="muted">Publicação mais recente</small><br><button class="text-action" data-action="comments" data-id="${esc(activity.post.id)}">${esc(short(activity.post.content,75))}</button></div>`:''}
  ${activity?.event?`<div><small class="muted">Próximo evento · ${dateLabel(activity.event.date)} ${esc(activity.event.time||'')}</small><br><button class="text-action" data-action="view-event" data-id="${esc(activity.event.id)}">${esc(activity.event.title)}</button></div>`:''}
  <div class="card-bottom"><span class="card-meta">${icon('users')} ${(g.members||[]).length} membros<br>${esc(g.location||'Online')}</span>
- <button class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="join-group" data-id="${esc(g.id)}">${joined?'Participando':'+ Participar'}</button></div></article>`;
+ <button type="button" class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="${recommendation&&joined?'view-group':'join-group'}" data-id="${esc(g.id)}" ${recommendation&&!joined&&state.updatingGroup?'disabled':''}>${joined?(recommendation?'Abrir comunidade':'Participando'):'+ Participar'}</button></div></article>`;
 }
 function latestDiscoverableGroupPosts(groupIds){
  const latest=new Map(),blocked=new Set(state.blockedIds),current=now();
@@ -1384,13 +1399,16 @@ function saveDiscoveryGroupButton(group){
  const saved=state.savedDiscoveryGroupIds.has(group.id);
  return `<button type="button" class="btn btn-outline btn-small" data-action="toggle-saved-discovery-group" data-id="${esc(group.id)}" ${state.changingSavedDiscoveryGroup?'disabled':''}>${saved?'Remover dos grupos guardados':'Guardar grupo'}</button>`;
 }
+function groupPreviewPostText(post){
+ return post?.content?.trim()||[post?.photoUrl?'Foto':'',post?.videoUrl?'Vídeo':''].filter(Boolean).join(' e ')||'Publicação na comunidade';
+}
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
  const current=`${localDateKey(date)} ${date.toTimeString().slice(0,5)}`;
  const next=state.events.filter(event=>event.groupId===group.id&&!event.cancelled&&event.date&&eventScheduleKey(event)>=current)
    .sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b)))[0];
  const schedule=next?viewerEventSchedule(next):null;
- const summary=post?.content?.trim()||[post?.photoUrl?'Foto':'',post?.videoUrl?'Vídeo':''].filter(Boolean).join(' e ')||'Publicação na comunidade';
+ const summary=groupPreviewPostText(post);
  return modalWrap(group.name,`<div class="form-stack">
    <p class="eyebrow">${esc(group.hobby)} · ${esc(group.location||'Online')}</p>
    <p class="post-copy">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p>
