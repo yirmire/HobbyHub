@@ -672,7 +672,7 @@ const nav = [
   ['home','Início','home'],['explore','Explorar','compass'],['groups','Comunidades','users'],
   ['events','Eventos','calendar'],['messages','Mensagens','chat'],['saved','Salvos','bookmark'],['profile','Meu perfil','user']
 ];
-function brand() {return `<div class="brand"><span class="brand-symbol">✳</span><span>Hobby<small>Hub</small></span></div>`;}
+function brand() {return `<div class="brand"><img class="mark-day" src="./brand/logo.svg" alt="HobbyHub" width="680" height="138"><img class="mark-night" src="./brand/logo-light.svg" alt="HobbyHub" width="680" height="136"></div>`;}
 function avatar(p,big=false) {return `<span class="avatar ${big?'big':''}" aria-hidden="true">${esc(p?.avatar || '🌟')}</span>`;}
 function empty(ico,title,description,button='',action='compose') {return `<div class="card empty"><span class="empty-icon">${ico}</span><h3>${title}</h3><p>${description}</p>${button?`<button class="btn btn-soft btn-small" data-action="${esc(action)}">${esc(button)} ${icon('arrow')}</button>`:''}</div>`;}
 function renderAuth() {
@@ -1169,7 +1169,7 @@ function renderEventNotices() {
  <div class="form-stack">${notices.slice(0,3).map(event=>`<div><strong>${event.cancelled===true?'Evento cancelado':'O evento mudou'} · ${esc(event.title)}</strong><p class="mini">${esc(eventChangeDescriptions(event)[0])}</p><button class="text-action" data-action="view-event-notice" data-id="${esc(event.id)}">Ver aviso</button></div>`).join('')}</div></section>`;
 }
 function renderLayout() {
- if(!state.profile)return `<div class="splash"><span class="splash-mark">✳</span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
+ if(!state.profile)return `<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
  const content={home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
@@ -4646,8 +4646,8 @@ function render() {
  const wasVisible=Boolean(chatLog?.clientHeight);
  const chatScroll=chatLog?.scrollTop||0;const pageScroll=window.scrollY;
  captureDrafts();document.body.classList.toggle('dark',state.dark);
- container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark">✳</span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
- state.initError?`<div class="splash"><span class="splash-mark">✳</span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
+ container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
+ state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
  !state.user?renderAuth():renderLayout();
  restoreDrafts();
  const nextModal=container.querySelector('.modal');
