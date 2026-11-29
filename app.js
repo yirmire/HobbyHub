@@ -328,6 +328,12 @@ async function markOpenConversationRead() {
  }
  if(me()===uid&&state.pendingReads===pending)void markOpenConversationRead();
 }
+function privateProfileCityRef(uid){
+  return firebase.doc(db,'artifacts',PROJECT,'adolescentProtection',uid,'preferences','city');
+}
+function validProfileCity(value){
+  return value.length<=90&&!value.includes('/');
+}
 async function ensureMember(user) {
   const target=memberRef(user.uid);
   const snap=await firebase.getDoc(target);
@@ -335,13 +341,17 @@ async function ensureMember(user) {
   let older=null;
   try {const prior=await firebase.getDoc(legacyProfileRef(user.uid));if(prior.exists())older=prior.data();}catch(error){console.warn('Não foi possível migrar o perfil antigo:',error?.code);}
   const pending=state.pendingSignup;
+  const location=String(pending?.location || older?.location || '').trim().slice(0,90);
   const profile={
     uid:user.uid, name:String(pending?.name || older?.name || user.displayName || user.email?.split('@')[0] || 'Novo membro').slice(0,60),
-    avatar:String(older?.avatar || '🌟').slice(0,8),location:String(pending?.location || older?.location || 'Brasil').slice(0,90),
+    avatar:String(older?.avatar || '🌟').slice(0,8),location:'Brasil',
     bio:String(pending?'Cheguei ao HobbyHub para descobrir novas paixões!':(older?.bio || 'Explorando novas paixões no HobbyHub!')).slice(0,300),
     hobbies:Array.isArray(older?.hobbies)?older.hobbies:[],joinedAt:now()
   };
-  await firebase.setDoc(target,profile);
+  const batch=firebase.writeBatch(db);
+  batch.set(target,profile);
+  if(location&&location!=='Brasil'&&validProfileCity(location))batch.set(privateProfileCityRef(user.uid),{location});
+  await batch.commit();
   state.pendingSignup=null;
   return profile;
 }
@@ -375,7 +385,7 @@ async function requestPilotRoom(){
  if(!protectedLocalChat||!uid)return;
  let location=myLocation();
  if(location==='Brasil'){
-  const city=await firebase.getDoc(firebase.doc(db,'artifacts',PROJECT,'adolescentProtection',uid,'preferences','city'));
+  const city=await firebase.getDoc(privateProfileCityRef(uid));
   if(me()!==uid)return;
   location=city.data()?.location||location;
  }
@@ -681,7 +691,7 @@ function renderAuth() {
     <p>${recovering?'Digite seu e-mail. Enviaremos um link para redefinir sua senha.':register?'Comece pelas coisas que te fazem feliz.':'Entre para reencontrar sua comunidade.'}</p>
     <form id="${recovering?'reset-form':'auth-form'}" data-draft="true" class="form-stack">
     ${register?`<div class="field"><label for="register-name">Seu nome</label><input class="input" id="register-name" name="name" maxlength="60" required autocomplete="name" placeholder="Como podemos chamar você?"></div>
-    <div class="field"><label for="register-location">Sua cidade</label><input class="input" id="register-location" name="location" required maxlength="90" autocomplete="address-level2" placeholder="Ex.: Nova Friburgo"></div>`:''}
+    <div class="field"><label for="register-location">Sua cidade</label><input class="input" id="register-location" name="location" required maxlength="90" autocomplete="address-level2" placeholder="Ex.: Nova Friburgo"><small class="mini muted">Sua cidade fica privada e permite encontrar sua sala local.</small></div>`:''}
     <div class="field"><label for="auth-email">E-mail</label><input class="input" id="auth-email" type="email" name="email" required autocomplete="email" placeholder="seu@email.com"></div>
     ${recovering?'':`<div class="field"><label for="auth-password">Senha</label><input class="input" id="auth-password" name="password" type="password" minlength="6" required autocomplete="${register?'new-password':'current-password'}" placeholder="Mínimo de 6 caracteres"></div>`}
     <button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${recovering?'Enviar link de recuperação':register?'Criar minha conta':'Entrar na comunidade'} ${icon('arrow')}</button>
@@ -4406,8 +4416,8 @@ function renderModal() {
  }
  if(state.modal==='edit-profile'){
  const p=state.profile;
- return modalWrap('Editar perfil',`<form id="profile-form" data-draft="true" class="form-stack"><div class="field-grid"><div class="field"><label>Seu nome</label><input class="input" name="name" value="${esc(p.name)}" maxlength="60" required></div><div class="field"><label>Avatar (emoji)</label><input class="input" name="avatar" value="${esc(p.avatar)}" maxlength="8" required></div></div>
- <div class="field"><label>Sua cidade ou região</label><input class="input" name="location" value="${esc(p.location)}" maxlength="90" required></div><div class="field"><label>Um pouco sobre você</label><textarea class="textarea" name="bio" maxlength="300">${esc(p.bio)}</textarea></div>
+ return modalWrap('Editar perfil',`<form id="profile-form" class="form-stack"><div class="field-grid"><div class="field"><label>Seu nome</label><input class="input" name="name" value="${esc(p.name)}" maxlength="60" required></div><div class="field"><label>Avatar (emoji)</label><input class="input" name="avatar" value="${esc(p.avatar)}" maxlength="8" required></div></div>
+ <div class="field"><label>Sua cidade ou região</label><input class="input" name="location" value="${esc(state.editProfileCity||'')}" maxlength="90" autocomplete="address-level2"><small class="mini muted">Sua cidade fica privada e permite encontrar sua sala local.</small></div><div class="field"><label>Um pouco sobre você</label><textarea class="textarea" name="bio" maxlength="300">${esc(p.bio)}</textarea></div>
  <div class="field"><label>Seus hobbies (separados por vírgula)</label><input class="input" name="hobbies" maxlength="240" value="${esc((p.hobbies||[]).join(', '))}" placeholder="Fotografia, Leitura, Games"></div>
  ${sharedMediaFields(p)}
  <div class="form-actions"><button class="btn btn-ghost" type="button" data-action="close">Cancelar</button><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>Salvar alterações</button></div></form>`);
@@ -5711,7 +5721,14 @@ async function onAction(btn) {
     render();showToast('Este conteúdo está indisponível.');return;
   }
   case 'close':closeModal();return;
-  case 'edit-profile':openModal('edit-profile');return;
+  case 'edit-profile':await attempt(async()=>{
+    const uid=me();
+    if(!uid)return;
+    const city=await firebase.getDoc(privateProfileCityRef(uid));
+    if(me()!==uid)return;
+    state.editProfileCity=city.data()?.location||(myLocation()==='Brasil'?'':myLocation());
+    openModal('edit-profile');
+  });return;
   case 'product-feedback-admin':{
     if(!state.feedbackAdmin)return;
     resetProductFeedbackQueue();
@@ -6568,7 +6585,7 @@ document.addEventListener('submit',async(event)=>{
     const email=val('email'),password=String(data.password||'');
     if(state.authMode==='login')await firebase.signInWithEmailAndPassword(auth,email,password);
     else{
-      const name=val('name'),location=val('location');if(name.length<2||!location)throw new Error('Informe seu nome e sua cidade.');
+      const name=val('name'),location=val('location');if(name.length<2||!location||!validProfileCity(location))throw new Error('Informe seu nome e uma cidade válida.');
       state.pendingSignup={name,location};
       let account;
       try {account=await firebase.createUserWithEmailAndPassword(auth,email,password);}
@@ -6847,10 +6864,18 @@ document.addEventListener('submit',async(event)=>{
   });return;
   case 'profile-form':await attempt(async()=>{
     const name=val('name'),location=val('location'),avatarValue=val('avatar');
-    if(!name||!location||!avatarValue)throw new Error('Nome, localidade e avatar são obrigatórios.');
+    if(!name||!avatarValue)throw new Error('Nome e avatar são obrigatórios.');
+    if(!validProfileCity(location))throw new Error('Informe uma cidade válida.');
     const hobbies=[...new Set(val('hobbies').split(',').map(s=>s.trim()).filter(Boolean))].slice(0,10);
     const media=readSharedMediaFields(val);
-    await firebase.updateDoc(memberRef(me()),{name,location,avatar:avatarValue,bio:val('bio'),hobbies,...media});
+    const uid=me();
+    if(!uid)return;
+    const batch=firebase.writeBatch(db);
+    batch.update(memberRef(uid),{name,location:'Brasil',avatar:avatarValue,bio:val('bio'),hobbies,...media});
+    if(location&&location!=='Brasil')batch.set(privateProfileCityRef(uid),{location});
+    else if(state.editProfileCity)throw new Error('Informe sua cidade para manter o acesso à sala local.');
+    await batch.commit();
+    if(me()!==uid)return;
     closeModal();showToast('Perfil atualizado!');
   });return;
   case 'testimonial-form':await attempt(async()=>{
