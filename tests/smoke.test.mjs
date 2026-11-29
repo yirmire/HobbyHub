@@ -4323,3 +4323,10 @@ test('verification and password recovery use the canonical HTTPS site', async ()
   await handlers.submit({target:{id:'reset-form'},preventDefault(){}});
   assert.deepEqual(links,['https://www.hobbyhub.app.br/','https://www.hobbyhub.app.br/']);
 });
+
+test('contact controls stay hidden until the pilot is enabled', () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  assert.doesNotMatch(run('state.chatMode=\'direct\';renderMessages()'),/data-action="open-contact-requests"/);
+  assert.match(run('contactPilot.enabled=true;state.chatMode=\'direct\';renderMessages()'),/data-action="open-contact-requests"/);
+});
