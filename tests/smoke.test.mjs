@@ -4226,3 +4226,31 @@ test('post card includes a share action for valid public posts',()=>{
  assert.match(markup,/data-action="share-post"/);
  assert.match(markup,/data-id="abc123"/);
 });
+
+test('a masked profile can join its local room using its private city', async () => {
+  const context=appContext();
+  const writes=[], reads=[];
+  Object.assign(context,{writes,reads});
+  await vm.runInContext(`
+    state.user={uid:'reader'};
+    state.profile={location:'Brasil'};
+    protectedLocalChat=true;
+    db={};
+    showToast=()=>{};
+    firebase={
+      doc:(_db,...parts)=>parts.join('/'),
+      getDoc:async path=>{
+        reads.push(path);
+        return {data:()=>path.endsWith('/preferences/city')?{location:'Nova Friburgo'}:{cityId:'3303401'}};
+      },
+      setDoc:async(path,data)=>writes.push([path,data.cityId])
+    };
+    requestPilotRoom();
+  `,context);
+  assert.equal(reads.length,2);
+  assert.match(reads[0],/adolescentProtection\/reader\/preferences\/city$/);
+  assert.match(reads[1],/localChatCities\/Nova Friburgo$/);
+  assert.equal(writes.length,1);
+  assert.match(writes[0][0],/localChatMemberships\/reader$/);
+  assert.equal(writes[0][1],'3303401');
+});
