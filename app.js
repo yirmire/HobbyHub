@@ -15,6 +15,7 @@ const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 let protectedLocalChat=LOCAL_CHAT_PILOT;
 let pilotLocalRoom={id:'',messages:[],stop:null};
 let pilotCityReview={allowed:false,requests:[]};
+let contactPilot={enabled:false,pending:[],approved:[],peer:null};
 const BASE = ['artifacts', PROJECT, 'public', 'data'];
 const TOPICS = [
   {name:'Fotografia',emoji:'📸',color:'pink'}, {name:'Música',emoji:'🎵',color:'orange'},
@@ -149,6 +150,7 @@ function unsubscribeAll() {
  pilotLocalRoom.stop?.();
  pilotLocalRoom={id:'',messages:[],stop:null};
  pilotCityReview={allowed:false,requests:[]};
+ contactPilot={enabled:false,pending:[],approved:[],peer:null};
  state.savedEventSearchNews=null;
  state.receivedEventInvites=null;state.sentEventInvites=null;state.dismissedEventInviteIds.clear();state.showDismissedEventInvites=false;
  if(['invites','sent-invites'].includes(state.eventFilter))state.eventFilter='upcoming';
@@ -456,6 +458,63 @@ function watchCommunityChatMode(uid) {
    setMode(snapshot.data()?.protectedRooms===true);
  },'configuração do chat local');
 }
+function contactCollection(uid,kind){
+ return firebase.collection(db,'artifacts',PROJECT,'adolescentProtection',uid,kind);
+}
+function contactDocument(uid,kind,peer){
+ return firebase.doc(db,'artifacts',PROJECT,'adolescentProtection',uid,kind,peer);
+}
+function watchContactPilot(uid){
+ const pilot=contactPilot;
+ let stopLists=[];
+ const clear=()=>{for(const stop of stopLists)stop();stopLists=[];};
+ state.sessionUnsubs.push(clear);
+ subscribe(firebase.doc(db,'artifacts',PROJECT,'settings','adolescentSafety'),snapshot=>{
+   if(contactPilot!==pilot||me()!==uid)return;
+   const enabled=snapshot.data()?.contactApproval===true;
+   if(pilot.enabled===enabled)return;
+   pilot.enabled=enabled;clear();pilot.pending=[];pilot.approved=[];
+   if(!enabled){
+     if(['contact-requests','contact-request-send'].includes(state.modal))state.modal=null;
+     return;
+   }
+   for(const [kind,key] of [['contactRequests','pending'],['approvedContacts','approved']]){
+     stopLists.push(firebase.onSnapshot(contactCollection(uid,kind),snapshot=>{
+       if(contactPilot!==pilot||!pilot.enabled||me()!==uid)return;
+       pilot[key]=snapshot.docs.map(doc=>doc.id);render();
+     },error=>{if(contactPilot===pilot&&pilot.enabled)showToast(friendlyError(error),true);}));
+   }
+ },'configuração de pedidos de contato');
+}
+function openContactRequest(peer){
+ if(!contactPilot.enabled||!peer||peer===me())return;
+ contactPilot.peer=peer;openModal('contact-request-send');
+}
+async function sendContactRequest(){
+ const {peer}=contactPilot,uid=me();
+ if(!contactPilot.enabled||state.modal!=='contact-request-send'||!uid||!peer||peer===uid)return;
+ const target=contactDocument(peer,'contactRequests',uid);
+ const created=await firebase.runTransaction(db,async transaction=>{
+   if((await transaction.get(target)).exists())return false;
+   transaction.set(target,{createdAt:firebase.serverTimestamp()});return true;
+ });
+ if(me()!==uid)return;
+ if(state.modal==='contact-request-send'&&contactPilot.peer===peer)closeModal();
+ showToast(created?'Pedido de contato enviado.':'Você já enviou um pedido a essa pessoa.');
+}
+async function changeContactApproval(action,peer){
+ const uid=me();
+ if(!contactPilot.enabled||state.modal!=='contact-requests'||!uid||!peer||peer===uid)return;
+ const revoke=action==='revoke-contact';
+ if(!(revoke?contactPilot.approved:contactPilot.pending).includes(peer))return;
+ const batch=firebase.writeBatch(db);
+ if(action==='accept-contact-request')batch.set(contactDocument(uid,'approvedContacts',peer),{approved:true});
+ else batch.set(contactDocument(uid,'contactCooldowns',peer),{closedAt:firebase.serverTimestamp()});
+ batch.delete(contactDocument(uid,revoke?'approvedContacts':'contactRequests',peer));
+ await batch.commit();
+ if(me()===uid)showToast(action==='revoke-contact'?'Autorização revogada.':
+   action==='dismiss-contact-request'?'Pedido removido.':'Contato aceito.');
+}
 function startSession() {
   const uid=me();
   subscribe(col('members',uid,'communitySaved'),snapshot=>{
@@ -484,6 +543,7 @@ function startSession() {
     state.eventsLoaded=true;scheduleEventOffers();scheduleEventReminderRefresh();watchEventBulletins();void loadPersonalHistory();void loadEventRoom();loadHomeEventRooms();queueMicrotask(openLinkedContent);
   },'eventos');
   watchCommunityChatMode(uid);
+  watchContactPilot(uid);
   subscribe(firebase.query(firebase.collection(db,'artifacts',PROJECT,'dm_threads'),firebase.where('participants','array-contains',me())),
     (s)=>{
       const previous=state.threads.map(thread=>thread.id).sort().join(',');
@@ -3513,6 +3573,7 @@ function renderMessages() {
  <input class="input" style="width:100%" id="direct-thread-search" type="search" maxlength="100" autocomplete="off" placeholder="Buscar conversas pelo nome" value="${esc(state.directThreadSearch)}">
  <button type="button" class="btn btn-soft btn-small" style="margin-top:8px" data-action="open-all-saved-direct">Mensagens salvas</button>
  ${renderCommunityAttentionShortcut()}
+ ${contactPilot.enabled?`<button type="button" class="btn btn-soft btn-small" style="margin-top:8px" data-action="open-contact-requests">Pedidos de contato${contactPilot.pending.length?` (${contactPilot.pending.length})`:''}</button>`:''}
  </div>
  <div class="chat-list"><h3 id="mobile-chat-list-title" tabindex="-1">Conversas</h3>
  <div class="toggle-row" style="flex-wrap:wrap;margin:8px 0" role="group" aria-label="Filtrar conversas privadas">
@@ -4126,6 +4187,18 @@ function renderMyCommentActivity(){
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
 function renderModal() {
+ if(state.modal==='contact-request-send'&&contactPilot.enabled){
+   return modalWrap('Pedir contato',`<div class="form-stack"><p>Enviar um pedido de contato para ${esc(member(contactPilot.peer)?.name||'esta pessoa')}?</p><button type="button" class="btn btn-primary" data-action="send-contact-request">Enviar pedido</button></div>`);
+ }
+ if(state.modal==='contact-requests'&&contactPilot.enabled){
+   const name=uid=>esc(member(uid)?.name||'Pessoa do HobbyHub');
+   return modalWrap('Pedidos de contato',`<div class="form-stack">
+     <h3>Aguardando resposta</h3>
+     ${contactPilot.pending.map(uid=>`<div class="toggle-row" style="flex-wrap:wrap"><strong>${name(uid)}</strong><button type="button" class="btn btn-soft btn-small" data-action="accept-contact-request" data-id="${esc(uid)}">Aceitar</button><button type="button" class="btn btn-outline btn-small" data-action="dismiss-contact-request" data-id="${esc(uid)}">Recusar</button>${reportButton('contactRequest',uid,'pedido de contato')}</div>`).join('')||'<p class="mini muted">Nenhum pedido pendente.</p>'}
+     <h3>Contatos autorizados</h3>
+     ${contactPilot.approved.map(uid=>`<div class="toggle-row"><strong>${name(uid)}</strong><button type="button" class="btn btn-outline btn-small" data-action="revoke-contact" data-id="${esc(uid)}">Revogar</button></div>`).join('')||'<p class="mini muted">Nenhum contato autorizado.</p>'}
+   </div>`);
+ }
  if(state.modal==='pilot-city-review'&&protectedLocalChat&&pilotCityReview.allowed){
    return modalWrap('Pedidos de troca de cidade',`<div class="form-stack">${pilotCityReview.requests.length?
      pilotCityReview.requests.map(request=>`<div class="toggle-row"><span>${esc(member(request.uid)?.name||'Membro do HobbyHub')} · ${esc(request.cityId)}</span><button type="button" class="btn btn-soft btn-small" data-action="approve-pilot-city" data-id="${esc(request.uid)}" data-value="${esc(request.cityId)}">Aprovar troca</button></div>`).join(''):
@@ -4763,7 +4836,7 @@ async function startDirect(uid,messageId=''){
  const threadData={participants:[sender,uid].sort(),createdAt:now(),names:{[sender]:myName(),[uid]:p?.name||'Pessoa'}};
  await attempt(async()=>{
    // Transação evita que duas pessoas sobrescrevam a mesma conversa ao criá-la.
-   await firebase.runTransaction(db,async(transaction)=>{
+   try{await firebase.runTransaction(db,async(transaction)=>{
      const thread=await transaction.get(dmRef(id));
      if(!thread.exists()){
        transaction.set(dmRef(id),threadData);
@@ -4771,7 +4844,10 @@ async function startDirect(uid,messageId=''){
        const marker=ref('members',sender,'privateUnread',id);
        if((await transaction.get(marker)).exists())transaction.delete(marker);
      }
-   });
+   });}catch(error){
+     if(contactPilot.enabled&&error?.code==='permission-denied'&&me()===sender&&!messageId){openContactRequest(uid);return;}
+     throw error;
+   }
    if(me()!==sender)return;
    stopDirectSavedMessages();
    if(state.messageUnsub)state.messageUnsub();
@@ -5067,7 +5143,10 @@ function redirectToExplore(){setTab('explore');}
 function openReport(type,id) {
  if(!id||!me())return;
  let target={targetType:type,targetId:id};
- if(type==='post'){
+ if(type==='contactRequest'){
+   if(!contactPilot.enabled||state.modal!=='contact-requests'||!contactPilot.pending.includes(id)||id===me())return;
+   target={...target,parentId:'',targetUserId:id,targetText:'Pedido de contato',status:'pending'};
+ }else if(type==='post'){
    const post=state.posts.find(item=>item.id===id);
    if(!post||post.userId===me())return;
    if(state.groups.find(group=>group.id===post.groupId)?.members?.includes(me())){
@@ -5784,6 +5863,11 @@ async function onAction(btn) {
     updateFeedbackAdminAccess();
     showToast(user.emailVerified?'E-mail confirmado.':'Seu e-mail ainda aguarda confirmação.');
   },'changingEmailVerification');return;
+  case 'open-contact-requests':if(contactPilot.enabled)openModal('contact-requests');return;
+  case 'send-contact-request':await attempt(sendContactRequest,'changingContactApproval','Este pedido está indisponível agora. Tente novamente mais tarde.');return;
+  case 'accept-contact-request':
+  case 'dismiss-contact-request':
+  case 'revoke-contact':await attempt(()=>changeContactApproval(action,id),'changingContactApproval');return;
   case 'send-feedback-verification':await attempt(async()=>{
     if(!hasFeedbackAdminRole()||state.feedbackAdmin)return;
     await sendAccountVerification(auth.currentUser);
@@ -6969,7 +7053,11 @@ document.addEventListener('submit',async(event)=>{
       const replyTo=state.directReply?.id||'';
       if(replyTo)payload.replyTo=replyTo;
       savePrivateMessageDraft(draftStorageKey,data.message,replyTo);
-      await firebase.addDoc(directMessagesCol(threadId(payload.senderId,peer)),payload);
+      try{await firebase.addDoc(directMessagesCol(threadId(payload.senderId,peer)),payload);}
+      catch(error){
+        if(contactPilot.enabled&&error?.code==='permission-denied'&&me()===payload.senderId&&state.chatTarget?.uid===peer){openContactRequest(peer);return;}
+        throw error;
+      }
       const saved=readPrivateMessageDraft(draftStorageKey);
       if(!saved||(saved.message===data.message&&saved.replyTo===replyTo)){
         savePrivateMessageDraft(draftStorageKey,'','');
