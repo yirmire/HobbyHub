@@ -17,7 +17,12 @@ const AUDIO_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
-const privateAudioUrls=new Set();
+const GALLERY_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
+ && new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
+const galleryPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateGallery';
+let galleryPilotUid='';
+
+const privateMediaUrls=new Set();
 
 let protectedLocalChat=LOCAL_CHAT_PILOT;
 let pilotLocalRoom={id:'',messages:[],stop:null};
@@ -153,6 +158,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ galleryPilotUid='';
  privateAudioThread='';
  protectedLocalChat=LOCAL_CHAT_PILOT;
  pilotLocalRoom.stop?.();
@@ -551,6 +557,7 @@ function startSession() {
     state.eventsLoaded=true;scheduleEventOffers();scheduleEventReminderRefresh();watchEventBulletins();void loadPersonalHistory();void loadEventRoom();loadHomeEventRooms();queueMicrotask(openLinkedContent);
   },'eventos');
   watchCommunityChatMode(uid);
+  void refreshGalleryPilot(uid);
   watchContactPilot(uid);
   subscribe(firebase.query(firebase.collection(db,'artifacts',PROJECT,'dm_threads'),firebase.where('participants','array-contains',me())),
     (s)=>{
@@ -2585,25 +2592,126 @@ const sharedMediaFieldsLimits={photoUrl:1500,videoUrl:1500,photoDescription:300,
 const maxCaptionBytes=256*1024;
 const pendingCaptionTracks=new WeakMap();
 
+const uploadedMediaLimits={image:5*1024*1024,video:30*1024*1024};
+const galleryTypes={image:/^image\/(jpeg|png|webp)$/,video:/^video\/(mp4|webm|quicktime)$/};
+const mediaIdentifier=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+function galleryPilotAllowed(){
+ return GALLERY_WEB_PILOT&&Boolean(galleryPilotUid&&galleryPilotUid===me());
+}
+async function refreshGalleryPilot(uid){
+ if(!GALLERY_WEB_PILOT||!auth.currentUser||auth.currentUser.uid!==uid)return;
+ const user=auth.currentUser;
+ try{
+   const response=await fetch(galleryPilotOrigin+'/',{cache:'no-store',headers:{authorization:'Bearer '+await user.getIdToken()}});
+   if(response.ok&&(await response.json()).enabled===true&&auth.currentUser===user&&me()===uid){
+     galleryPilotUid=uid;
+     render();
+   }
+ }catch{ /* Os formulários existentes continuam disponíveis. */ }
+}
+function galleryEndpoint(path){
+ const [,owner,scope,...parts]=path.split('/');
+ return galleryPilotOrigin+'/'+scope+'/'+owner+'/'+(scope==='profile'?owner+'/':'')+parts.join('/');
+}
+async function galleryRequest(path,options={}){
+ const token=await auth.currentUser.getIdToken();
+ return fetch(galleryEndpoint(path),{...options,cache:'no-store',headers:{...options.headers,authorization:'Bearer '+token}});
+}
+
+function selectedMediaFile(data,name,kind){
+ const file=data[name];
+ if(!galleryPilotAllowed()||!file||typeof file==='string'||!file.name)return null;
+ if(!galleryTypes[kind].test(file.type)||!file.size||file.size>uploadedMediaLimits[kind]){
+   throw new Error('Escolha um arquivo compatível de até '+uploadedMediaLimits[kind]/1024/1024+' MB.');
+ }
+ return file;
+}
+async function uploadGalleryMedia(path,file){
+ const response=await galleryRequest(path,{method:'POST',body:file,headers:{'content-type':file.type}});
+ if(!response.ok)throw new Error((await response.json()).message||'Não foi possível guardar o arquivo.');
+}
+function galleryBase(owner,postId){
+ return 'gallery/'+owner+'/'+(postId?'posts/'+postId:'profile');
+}
+function mediaPlayback(path,kind,label){
+ return `<div data-uploaded-panel><button type="button" class="btn btn-outline btn-small"
+ data-action="load-uploaded-media" data-path="${esc(path)}" data-kind="${esc(kind)}" data-label="${esc(label)}">${esc(label)}</button>
+ <p class="mini muted" role="status" data-uploaded-status></p></div>`;
+}
+function uploadedMediaElement(blob,kind,label){
+ const element=document.createElement({image:'img',video:'video',audio:'audio'}[kind]);
+ const url=URL.createObjectURL(blob);
+ privateMediaUrls.add(url);
+ element.src=url;
+ if(kind==='image')element.alt=label;
+ else {element.controls=true;element.setAttribute('aria-label',label);}
+ if(kind==='video')element.playsInline=true;
+ return element;
+}
+
+async function loadGalleryMedia(button){
+ const uid=me(),kind=button.dataset.kind,panel=button.closest('[data-uploaded-panel]');
+ if(!galleryPilotAllowed()||!panel||!Object.hasOwn(uploadedMediaLimits,kind))return;
+ const status=panel.querySelector('[data-uploaded-status]');
+ button.disabled=true;
+ status.textContent='Carregando arquivo…';
+ try{
+   const response=await galleryRequest(button.dataset.path);
+   if(!response.ok)throw new Error('Mídia indisponível.');
+   const blob=await response.blob();
+   if(me()!==uid||!button.isConnected)return;
+   panel.replaceChildren(uploadedMediaElement(blob,kind,button.dataset.label));
+ }catch{
+   if(button.isConnected){button.disabled=false;status.textContent='Não foi possível carregar o arquivo.';}
+ }
+}
+async function readGalleryMedia(data,value,previous,base){
+ const photo=selectedMediaFile(data,'photoFile','image'),video=selectedMediaFile(data,'videoFile','video');
+ const fields=readSharedMediaFields(value,{
+   photo:photo||(!data.removePhotoAsset&&previous.photoAsset),
+   video:video||(!data.removeVideoAsset&&previous.videoAsset)
+ });
+ for(const [kind,field,file,remove] of [['image','photoAsset',photo,data.removePhotoAsset],['video','videoAsset',video,data.removeVideoAsset]]){
+   fields[field]=remove?'':previous[field]||'';
+   if(file){
+     const id=crypto.randomUUID();
+     await uploadGalleryMedia(base+'/'+kind+'/'+id,file);
+     fields[field]=id;
+     fields[kind==='image'?'photoUrl':'videoUrl']='';
+   }
+ }
+ return fields;
+}
+
+
 function renderSharedMedia(entry,context,preview=false){
  const photo=mediaUrl(entry.photoUrl),video=mediaUrl(entry.videoUrl);
  const captions=mediaUrl(entry.captionsUrl);
- if(!photo&&!video)return '';
+ const owner=entry.userId||entry.uid;
+ const base=galleryPilotAllowed()&&owner?galleryBase(owner,entry.userId?entry.id:null):'';
+ const photoFile=base&&mediaIdentifier.test(entry.photoAsset||'');
+ const videoFile=base&&mediaIdentifier.test(entry.videoAsset||'');
+ if(!photo&&!video&&!photoFile&&!videoFile)return '';
  const photoDescription=(typeof entry.photoDescription==='string'&&entry.photoDescription.trim())||'Foto compartilhada '+context;
- return `<div class="profile-media">${photo?`<img src="${esc(photo)}" alt="${esc(photoDescription)}" loading="${preview?'eager':'lazy'}" referrerpolicy="no-referrer" data-shared-media><p class="tip" data-media-error role="status" hidden></p>`:''}
+ return `<div class="profile-media">${photoFile?mediaPlayback(base+'/image/'+entry.photoAsset,'image',photoDescription):photo?`<img src="${esc(photo)}" alt="${esc(photoDescription)}" loading="${preview?'eager':'lazy'}" referrerpolicy="no-referrer" data-shared-media><p class="tip" data-media-error role="status" hidden></p>`:''}
  ${photo&&preview&&entry.photoDescription?`<p class="post-copy">Descrição da foto: ${esc(photoDescription)}</p>`:''}
- ${video?`<div role="group" aria-label="Vídeo compartilhado ${context}" data-video-panel><video src="${esc(video)}" controls playsinline preload="${preview?'metadata':'none'}" aria-label="Reproduzir vídeo" data-shared-media></video><p class="tip" data-media-error role="status" hidden></p>
+ ${video||videoFile?`<div role="group" aria-label="Vídeo compartilhado ${context}" data-video-panel>
+ ${videoFile?mediaPlayback(base+'/video/'+entry.videoAsset,'video','Reproduzir vídeo enviado'):`<video src="${esc(video)}" controls playsinline preload="${preview?'metadata':'none'}" aria-label="Reproduzir vídeo" data-shared-media></video><p class="tip" data-media-error role="status" hidden></p>`}
  ${entry.videoDescription?`<p class="post-copy">Resumo do vídeo: ${esc(entry.videoDescription)}</p>`:''}
  ${captions?`<button class="btn btn-outline btn-small" type="button" data-action="load-video-captions" data-url="${esc(captions)}">${preview?'Testar legendas':'Ativar legendas'}</button><p class="mini muted" data-caption-status role="status"></p>
  <button class="btn btn-outline btn-small" type="button" data-action="toggle-video-transcript" data-url="${esc(captions)}" aria-expanded="false">Ler transcrição</button>
  <p class="mini muted" data-transcript-status role="status"></p><div data-video-transcript hidden></div>`:''}
- <a href="${esc(video)}" target="_blank" rel="noopener noreferrer">Abrir vídeo</a></div>`:''}</div>`;
+ ${video&&!videoFile?`<a href="${esc(video)}" target="_blank" rel="noopener noreferrer">Abrir vídeo</a>`:''}</div>`:''}</div>`;
 }
 function renderProfileMedia(profile){
  return renderSharedMedia(profile,'no perfil');
 }
 function sharedMediaFields(entry={}){
- return `<label class="field">Link HTTPS da foto (opcional)<input class="input" type="url" name="photoUrl" maxlength="1500" value="${esc(entry.photoUrl||'')}" placeholder="https://…/foto.jpg"></label>
+ return `${galleryPilotAllowed()?`<label class="field">Foto da galeria<input class="input" type="file" name="photoFile" accept="image/jpeg,image/png,image/webp"></label>
+ <label class="field">Vídeo da galeria<input class="input" type="file" name="videoFile" accept="video/mp4,video/webm,video/quicktime"></label>
+ ${entry.photoAsset?'<label><input type="checkbox" name="removePhotoAsset"> Remover foto enviada</label>':''}
+ ${entry.videoAsset?'<label><input type="checkbox" name="removeVideoAsset"> Remover vídeo enviado</label>':''}`:''}
+ <label class="field">Link HTTPS da foto (opcional)<input class="input" type="url" name="photoUrl" maxlength="1500" value="${esc(entry.photoUrl||'')}" placeholder="https://…/foto.jpg"></label>
  <label class="field">Descrição da foto (opcional)<input class="input" name="photoDescription" maxlength="${sharedMediaFieldsLimits.photoDescription}" value="${esc(entry.photoDescription||'')}" placeholder="Descreva o que aparece para quem usa leitor de tela"></label>
  <label class="field">Link HTTPS do vídeo (opcional)<input class="input" type="url" name="videoUrl" maxlength="1500" value="${esc(entry.videoUrl||'')}" placeholder="https://…/video.mp4"></label>
  <label class="field">Resumo do vídeo (opcional)<textarea class="textarea" name="videoDescription" rows="2" maxlength="${sharedMediaFieldsLimits.videoDescription}" placeholder="Resuma o que aparece ou é dito">${esc(entry.videoDescription||'')}</textarea></label>
@@ -2614,25 +2722,33 @@ function sharedMediaFields(entry={}){
 function previewSharedMedia(form){
  const status=form.querySelector('[data-media-preview-status]');
  const preview=form.querySelector('[data-media-preview]');
+ for(const element of preview.querySelectorAll?.('[src^="blob:"]')||[]){
+   URL.revokeObjectURL(element.src);
+   privateMediaUrls.delete(element.src);
+ }
  preview.replaceChildren();
  try {
-   const media=readSharedMediaFields(name=>form.elements[name]?.value.trim()||'');
-   if(!media.photoUrl&&!media.videoUrl){
-     status.textContent='Adicione o link de uma foto ou de um vídeo para ver a prévia.';
+   const files={photoFile:form.elements.photoFile?.files?.[0],videoFile:form.elements.videoFile?.files?.[0]};
+   const photo=selectedMediaFile(files,'photoFile','image'),video=selectedMediaFile(files,'videoFile','video');
+   const media=readSharedMediaFields(name=>form.elements[name]?.value.trim()||'',{photo,video});
+   if(!media.photoUrl&&!media.videoUrl&&!photo&&!video){
+     status.textContent=galleryPilotAllowed()?'Escolha uma foto ou um vídeo, ou adicione um link.':'Adicione o link de uma foto ou de um vídeo para ver a prévia.';
      return;
    }
    status.textContent='Prévia da mídia';
    preview.innerHTML=renderSharedMedia(media,'na prévia',true);
+   if(photo)preview.append(uploadedMediaElement(photo,'image',media.photoDescription||'Prévia da foto'));
+   if(video)preview.append(uploadedMediaElement(video,'video','Prévia do vídeo'));
  } catch(error) {
    status.textContent=error.message;
  }
 }
-function readSharedMediaFields(value){
+function readSharedMediaFields(value,assets={}){
  const photoUrl=mediaUrl(value('photoUrl')),videoUrl=mediaUrl(value('videoUrl'));
  if((value('photoUrl')&&!photoUrl)||(value('videoUrl')&&!videoUrl))throw new Error('Use um link HTTPS válido para a foto ou o vídeo.');
- const photoDescription=photoUrl?value('photoDescription'):'',videoDescription=videoUrl?value('videoDescription'):'';
- const captionsUrl=videoUrl?mediaUrl(value('captionsUrl')):'';
- if(videoUrl&&value('captionsUrl')&&!captionsUrl)throw new Error('Use um link HTTPS válido para as legendas do vídeo.');
+ const photoDescription=photoUrl||assets.photo?value('photoDescription'):'',videoDescription=videoUrl||assets.video?value('videoDescription'):'';
+ const captionsUrl=videoUrl||assets.video?mediaUrl(value('captionsUrl')):'';
+ if((videoUrl||assets.video)&&value('captionsUrl')&&!captionsUrl)throw new Error('Use um link HTTPS válido para as legendas do vídeo.');
  if(photoDescription.length>sharedMediaFieldsLimits.photoDescription||videoDescription.length>sharedMediaFieldsLimits.videoDescription)throw new Error('A descrição da foto aceita até 300 caracteres e o resumo do vídeo até 800.');
  return {photoUrl,videoUrl,photoDescription,videoDescription,captionsUrl};
 }
@@ -3599,7 +3715,7 @@ async function loadPrivateAudio(button){
    player.controls=true;
    player.setAttribute('aria-label','Mensagem de áudio');
    player.src=URL.createObjectURL(blob);
-   privateAudioUrls.add(player.src);
+   privateMediaUrls.add(player.src);
    panel.replaceChildren(player);
  }catch{
    if(button.isConnected){button.disabled=false;status.textContent='Não foi possível carregar o áudio.';}
@@ -4823,8 +4939,8 @@ function render() {
  const wasVisible=Boolean(chatLog?.clientHeight);
  const chatScroll=chatLog?.scrollTop||0;const pageScroll=window.scrollY;
  captureDrafts();document.body.classList.toggle('dark',state.dark);
- for(const url of privateAudioUrls)URL.revokeObjectURL(url);
- privateAudioUrls.clear();
+ for(const url of privateMediaUrls)URL.revokeObjectURL(url);
+ privateMediaUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
  !state.user?renderAuth():renderLayout();
@@ -5291,6 +5407,7 @@ async function onAction(btn) {
  switch(action){
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
   case 'load-private-audio':await loadPrivateAudio(btn);return;
+  case 'load-uploaded-media':await loadGalleryMedia(btn);return;
   case 'discard-private-audio':await attempt(async()=>{
     const message=state.directMessages.find(item=>item.id===id);
     if(!privateAudioAllowed()||!message?.deletedAt||message.audioAsset!==true||message.senderId!==me())return;
@@ -6812,8 +6929,9 @@ document.addEventListener('submit',async(event)=>{
     const editor=state.postEditor,uid=me(),content=val('content');
     const post=state.posts.find(item=>item.id===editor?.id&&item.userId===uid);
     if(!uid||!post||state.modal!=='edit-post'||content.length>2000)return;
-    const media=readSharedMediaFields(val);
-    if(!content&&!media.photoUrl&&!media.videoUrl)throw new Error('Inclua texto, uma foto ou um vídeo.');
+    const media=galleryPilotAllowed()?await readGalleryMedia(data,val,post,galleryBase(uid,post.id)):readSharedMediaFields(val);
+    if(me()!==uid)return;
+    if(!content&&!media.photoUrl&&!media.videoUrl&&!media.photoAsset&&!media.videoAsset)throw new Error('Inclua texto, uma foto ou um vídeo.');
     const updates={};
     if(content!==post.content)updates.content=content;
     for(const [key,value] of Object.entries(media))if(value!==(post[key]||''))updates[key]=value;
@@ -6825,17 +6943,22 @@ document.addEventListener('submit',async(event)=>{
     if(state.postEditor===editor&&state.modal==='edit-post')returnFromPostEditor();
   });return;
   case 'post-form':await attempt(async()=>{
-    const content=val('content'),media=readSharedMediaFields(val);
+    const content=val('content');
     if(content.length>2000)return;
-    if(!content&&!media.photoUrl&&!media.videoUrl)throw new Error('Inclua texto, uma foto ou um vídeo.');
     const uid=me(),key=postDraftKey(),originalDraft=readPostDraft(key);
     const groupId=state.composingGroup,eventRecapId=state.composingRecapId,introduction=state.composingIntroduction;
     if(eventRecapId){
       const event=state.events.find(item=>item.id===eventRecapId);
       if(!canComposeEventRecap(event)||event.groupId!==groupId)throw new Error('Este encontro não está mais disponível para publicar um relato.');
     }
+    const destination=galleryPilotAllowed()?firebase.doc(col('posts')):null;
+    const media=destination?await readGalleryMedia(data,val,{},galleryBase(uid,destination.id)):readSharedMediaFields(val);
+    if(!content&&!media.photoUrl&&!media.videoUrl&&!media.photoAsset&&!media.videoAsset)throw new Error('Inclua texto, uma foto ou um vídeo.');
+    if(me()!==uid)return;
     const mediaFields=Object.fromEntries(Object.entries(media).filter(([,value])=>value));
-    await firebase.addDoc(col('posts'),{userId:me(),userName:myName(),userAvatar:state.profile.avatar,location:myLocation(),hobby:val('hobby'),content,...mediaFields,format:val('format'),likes:[],createdAt:now(),...(groupId?{groupId}:{}),...(eventRecapId?{eventRecapId}:{}),...(groupId&&introduction?{groupIntroduction:true}:{})});
+    const payload={userId:uid,userName:myName(),userAvatar:state.profile.avatar,location:myLocation(),hobby:val('hobby'),content,...mediaFields,format:val('format'),likes:[],createdAt:now(),...(groupId?{groupId}:{}),...(eventRecapId?{eventRecapId}:{}),...(groupId&&introduction?{groupIntroduction:true}:{})};
+    if(destination)await firebase.setDoc(destination,payload);
+    else await firebase.addDoc(col('posts'),payload);
     const saved=readPostDraft(key);
     if(key&&originalDraft?.content===data.content&&Object.keys(media).every(name=>originalDraft[name]===(data[name]||''))&&JSON.stringify(saved)===JSON.stringify(originalDraft))removePostDraft(key);
     if(me()!==uid)return;
@@ -7065,13 +7188,14 @@ document.addEventListener('submit',async(event)=>{
     if(!name||!avatarValue)throw new Error('Nome e avatar são obrigatórios.');
     if(!validProfileCity(location))throw new Error('Informe uma cidade válida.');
     const hobbies=[...new Set(val('hobbies').split(',').map(s=>s.trim()).filter(Boolean))].slice(0,10);
-    const media=readSharedMediaFields(val);
     const uid=me();
     if(!uid)return;
+    if(!location&&state.editProfileCity)throw new Error('Informe sua cidade para manter o acesso à sala local.');
+    const media=galleryPilotAllowed()?await readGalleryMedia(data,val,state.profile,galleryBase(uid)):readSharedMediaFields(val);
+    if(me()!==uid)return;
     const batch=firebase.writeBatch(db);
     batch.update(memberRef(uid),{name,location:'Brasil',avatar:avatarValue,bio:val('bio'),hobbies,...media});
     if(location&&location!=='Brasil')batch.set(privateProfileCityRef(uid),{location});
-    else if(state.editProfileCity)throw new Error('Informe sua cidade para manter o acesso à sala local.');
     await batch.commit();
     if(me()!==uid)return;
     closeModal();showToast('Perfil atualizado!');
