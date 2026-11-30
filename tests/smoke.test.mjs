@@ -8,7 +8,7 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/') {
   const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
     .replace(/\binit\(\);\s*$/, '');
   const context = vm.createContext({
-    console, Date, URL, URLSearchParams, TextEncoder, setTimeout, clearTimeout, navigator: {},
+    console, Date, URL, URLSearchParams, TextEncoder, Blob, setTimeout, clearTimeout, navigator: {},
     localStorage: { getItem: () => null, setItem: () => {} },
     window: { addEventListener: () => {}, scrollTo: () => {}, scrollY: 0,
       location: new URL(page) },
@@ -4331,17 +4331,25 @@ test('contact controls stay hidden until the pilot is enabled', () => {
   assert.match(run('contactPilot.enabled=true;state.chatMode=\'direct\';renderMessages()'),/data-action="open-contact-requests"/);
 });
 
-test('the audio attachment requires the pilot page and a permitted conversation', () => {
+test('the audio attachment works on the normal site only in a conversation permitted by the server', async () => {
   const script="state.user={uid:'one'};state.chatMode='direct';state.chatTarget={uid:'two'};";
   const show=ctx=>vm.runInContext('renderMessages()',ctx);
   const normal=appContext({},'https://www.hobbyhub.app.br/');
-  const pilot=appContext({},'https://www.hobbyhub.app.br/?piloto-audio=1');
-  vm.runInContext(script+"privateAudioThread='one_two';",normal);
-  vm.runInContext(script,pilot);
+  const run=code=>vm.runInContext(code,normal);
+  run(script+`
+    auth={currentUser:{uid:'one',emailVerified:true,getIdToken:async()=> 'test'}};
+    render=()=>{};
+    globalThis.fetch=async()=>({ok:false,status:403});
+  `);
+  await run("refreshPrivateAudioPilot('one_two')");
   assert.doesNotMatch(show(normal),/name="audioFile"/);
-  assert.doesNotMatch(show(pilot),/name="audioFile"/);
-  vm.runInContext("privateAudioThread='one_two';",pilot);
-  assert.match(show(pilot),/name="audioFile"/);
+  await run(`
+    globalThis.fetch=async()=>({ok:true,json:async()=>({enabled:true})});
+    refreshPrivateAudioPilot('one_two')
+  `);
+  assert.match(show(normal),/name="audioFile"/);
+  run("state.chatTarget={uid:'other'}");
+  assert.doesNotMatch(show(normal),/name="audioFile"/);
 });
 
 test('gallery requires the pilot page and a permitted signed-in account', () => {
@@ -4413,9 +4421,9 @@ test('interrupted gallery uploads are retried after the grace period for their a
     state.user={uid:'reader'};galleryPilotUid='reader';
     const interrupted='gallery/reader/profile/image/aaaaaaaa-1111-2222-3333-444444444444';
     const queueKey=interruptedGalleryPrefix+interrupted;
-    galleryRequest=async()=>{throw new Error('offline');};
-    uploadGalleryMedia(interrupted,{type:'image/png'})
-  `),/offline/);
+    galleryRequest=async()=>{throw new TypeError('Failed to fetch');};
+    uploadGalleryMedia(interrupted,{type:'image/png',file:{size:1,arrayBuffer:async()=>new ArrayBuffer(1)}})
+  `),/envio foi interrompido/);
   assert.ok(run('Number(localStorage.getItem(queueKey)) > Date.now()'));
   await run(`
     galleryRequest=async(path,{method})=>{requests.push([method,path]);return {status:502};};
@@ -4434,4 +4442,23 @@ test('interrupted gallery uploads are retried after the grace period for their a
     ['DELETE',run('interrupted')],['DELETE',run('interrupted')]
   ]);
   assert.equal(run('localStorage.getItem(queueKey)'),null);
+});
+
+test('mobile gallery imports copy the selected bytes and infer a missing media type', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  context.file=new Blob(['test video']);
+  context.file.name='Camera.MP4';
+  const request=await run(`
+    state.user={uid:'reader'};galleryPilotUid='reader';
+    galleryRequest=async(path,request)=>{globalThis.sent=request;return {ok:true};};
+    const selected=selectedMediaFile({videoFile:file},'videoFile','video');
+    uploadGalleryMedia('test',selected).then(()=>sent)
+  `);
+  assert.equal(request.headers['content-type'],'video/mp4');
+  assert.notEqual(request.body,context.file);
+  assert.equal(await request.body.text(),'test video');
+  await assert.rejects(run(`
+    uploadGalleryMedia('test',{type:'video/mp4',file:{arrayBuffer:async()=>{throw new Error('unavailable');}}})
+  `),/Não foi possível ler o arquivo escolhido/);
 });
