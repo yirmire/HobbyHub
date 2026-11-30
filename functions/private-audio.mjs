@@ -22,7 +22,7 @@ export function privateAudioHandler(ports) {
     const fail = (status, message) => res.status(status).json({ message });
     const token = req.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
     if (!token) return fail(401, 'Entre na sua conta.');
-    if (!['GET', 'POST'].includes(req.method)) return fail(405, 'Método indisponível.');
+    if (!['GET', 'POST', 'DELETE'].includes(req.method)) return fail(405, 'Método indisponível.');
 
     try {
       const user = await ports.verify(token);
@@ -44,6 +44,14 @@ export function privateAudioHandler(ports) {
       if (!messageId && req.method === 'GET') return res.status(200).json({ enabled: true });
       if (!id.test(messageId || '')) return fail(404, 'Mensagem indisponível.');
       const message = await ports.readMessage(threadId, messageId, token);
+
+      if (req.method === 'DELETE') {
+        if (message?.audioAsset !== true || !message.deletedAt || message.senderId !== user.uid) {
+          return fail(403, 'A remoção do áudio não está disponível.');
+        }
+        await ports.deleteAudio(audioObjectPath(user.uid, threadId, messageId));
+        return res.status(204).send();
+      }
 
       if (req.method === 'GET') {
         if (message?.audioAsset !== true || message.deletedAt || !participants.includes(message.senderId)) {
