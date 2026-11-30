@@ -2605,6 +2605,7 @@ async function refreshGalleryPilot(uid){
    const response=await fetch(galleryPilotOrigin+'/',{cache:'no-store',headers:{authorization:'Bearer '+await user.getIdToken()}});
    if(response.ok&&(await response.json()).enabled===true&&auth.currentUser===user&&me()===uid){
      galleryPilotUid=uid;
+     void retryInterruptedGalleryUploads();
      render();
    }
  }catch{ /* Os formulários existentes continuam disponíveis. */ }
@@ -2627,8 +2628,51 @@ function selectedMediaFile(data,name,kind){
  return file;
 }
 async function uploadGalleryMedia(path,file){
- const response=await galleryRequest(path,{method:'POST',body:file,headers:{'content-type':file.type}});
+ let response;
+ try{
+   response=await galleryRequest(path,{method:'POST',body:file,headers:{'content-type':file.type}});
+ }catch(error){
+   rememberInterruptedGalleryUpload(path);
+   throw error;
+ }
+ if(response.status>=500)rememberInterruptedGalleryUpload(path);
  if(!response.ok)throw new Error((await response.json()).message||'Não foi possível guardar o arquivo.');
+}
+const interruptedGalleryPrefix='hobbyhub-gallery-interrupted:';
+let interruptedGalleryTimer;
+function scheduleInterruptedGalleryCleanup(delay){
+ clearTimeout(interruptedGalleryTimer);
+ interruptedGalleryTimer=setTimeout(()=>void retryInterruptedGalleryUploads(),delay);
+}
+function rememberInterruptedGalleryUpload(path){
+ // The failed upload never reaches the profile or post write. Give the upload request time to finish.
+ const delay=120_000;
+ try{localStorage.setItem(interruptedGalleryPrefix+path,String(Date.now()+delay));}catch{return;}
+ void retryInterruptedGalleryUploads();
+}
+async function retryInterruptedGalleryUploads(){
+ if(!galleryPilotAllowed())return;
+ const uid=me(),prefix=interruptedGalleryPrefix+'gallery/'+uid+'/';
+ const pending=[];
+ try{
+   for(let index=0;index<localStorage.length;index++){
+     const key=localStorage.key(index);
+     if(key?.startsWith(prefix))pending.push([key,Number(localStorage.getItem(key))]);
+   }
+ }catch{return;}
+ let nextRetry=Infinity;
+ for(const [key,retryAt] of pending){
+   if(!galleryPilotAllowed()||me()!==uid)return;
+   if(retryAt>Date.now()){
+     nextRetry=Math.min(nextRetry,retryAt);
+     continue;
+   }
+   try{
+     const response=await galleryRequest(key.slice(interruptedGalleryPrefix.length),{method:'DELETE'});
+     if(response.ok||response.status===409)localStorage.removeItem(key);
+   }catch{ /* Retry when the pilot opens again or the connection returns. */ }
+ }
+ if(Number.isFinite(nextRetry))scheduleInterruptedGalleryCleanup(Math.max(0,nextRetry-Date.now()));
 }
 function galleryBase(owner,postId){
  return 'gallery/'+owner+'/'+(postId?'posts/'+postId:'profile');
@@ -6848,7 +6892,13 @@ document.addEventListener('change',(event)=>{
  render();
 });
 window.addEventListener('hashchange',openLinkedContent);
-window.addEventListener('online',()=>{void syncNotificationReads();void migrateCommunitySaved(me());scheduleCommunityReadingSync();});
+window.addEventListener('online',()=>{
+ void syncNotificationReads();
+ void migrateCommunitySaved(me());
+ scheduleCommunityReadingSync();
+ if(galleryPilotAllowed())void retryInterruptedGalleryUploads();
+ else if(me())void refreshGalleryPilot(me());
+});
 window.visualViewport?.addEventListener('resize',updateMobileViewport);
 window.visualViewport?.addEventListener('scroll',updateMobileViewport);
 document.addEventListener('error',(event)=>{

@@ -4376,3 +4376,44 @@ test('gallery cleanup follows successful writes and preserves current uploads on
   await assert.rejects(run("writeGalleryMedia(folder,previous,next,async()=>{throw Object.assign(new Error('denied'),{code:'permission-denied'});},true)"),/denied/);
   assert.deepEqual(requests.map(row=>Array.from(row)),[['DELETE','gallery/reader/profile/image/cccccccc-1111-2222-3333-444444444444']]);
 });
+
+test('interrupted gallery uploads are retried after the grace period for their account only', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
+  const run=code=>vm.runInContext(code,context);
+  const entries=new Map();
+  context.localStorage={
+    get length(){return entries.size;},
+    key:index=>[...entries.keys()][index]??null,
+    getItem:key=>entries.get(key)??null,
+    setItem:(key,value)=>entries.set(key,value),
+    removeItem:key=>entries.delete(key)
+  };
+  context.setTimeout=()=>0;
+  context.clearTimeout=()=>{};
+  context.requests=[];
+  await assert.rejects(run(`
+    state.user={uid:'reader'};galleryPilotUid='reader';
+    const interrupted='gallery/reader/profile/image/aaaaaaaa-1111-2222-3333-444444444444';
+    const queueKey=interruptedGalleryPrefix+interrupted;
+    galleryRequest=async()=>{throw new Error('offline');};
+    uploadGalleryMedia(interrupted,{type:'image/png'})
+  `),/offline/);
+  assert.ok(run('Number(localStorage.getItem(queueKey)) > Date.now()'));
+  await run(`
+    galleryRequest=async(path,{method})=>{requests.push([method,path]);return {status:502};};
+    retryInterruptedGalleryUploads()
+  `);
+  assert.equal(context.requests.length,0);
+  await run("localStorage.setItem(queueKey,'1');state.user={uid:'other'};galleryPilotUid='other';retryInterruptedGalleryUploads()");
+  assert.equal(context.requests.length,0);
+  await run("state.user={uid:'reader'};galleryPilotUid='reader';retryInterruptedGalleryUploads()");
+  assert.equal(run('localStorage.getItem(queueKey)'),'1');
+  await run(`
+    galleryRequest=async(path,{method})=>{requests.push([method,path]);return {status:409};};
+    retryInterruptedGalleryUploads()
+  `);
+  assert.deepEqual(context.requests.map(row=>Array.from(row)),[
+    ['DELETE',run('interrupted')],['DELETE',run('interrupted')]
+  ]);
+  assert.equal(run('localStorage.getItem(queueKey)'),null);
+});
