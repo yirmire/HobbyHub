@@ -2776,8 +2776,11 @@ function renderSharedMedia(entry,context,preview=false){
  const photoFile=base&&mediaIdentifier.test(entry.photoAsset||'');
  const videoFile=base&&mediaIdentifier.test(entry.videoAsset||'');
  if(!photo&&!video&&!photoFile&&!videoFile)return '';
+ const reportMedia=kind=>!preview&&me()&&owner&&owner!==me()
+   ? reportButton(entry.userId?'post':'profile',entry.userId?entry.id:owner,mediaReportLabels[kind],kind):'';
  const photoDescription=(typeof entry.photoDescription==='string'&&entry.photoDescription.trim())||'Foto compartilhada '+context;
  return `<div class="profile-media">${photoFile?mediaPlayback(base+'/image/'+entry.photoAsset,'image',photoDescription):photo?`<img src="${esc(photo)}" alt="${esc(photoDescription)}" loading="${preview?'eager':'lazy'}" referrerpolicy="no-referrer" data-shared-media><p class="tip" data-media-error role="status" hidden></p>`:''}
+ ${photo||photoFile?reportMedia('photo'):''}
  ${photo&&preview&&entry.photoDescription?`<p class="post-copy">Descrição da foto: ${esc(photoDescription)}</p>`:''}
  ${video||videoFile?`<div role="group" aria-label="Vídeo compartilhado ${context}" data-video-panel>
  ${videoFile?mediaPlayback(base+'/video/'+entry.videoAsset,'video','Reproduzir vídeo enviado'):`<video src="${esc(video)}" controls playsinline preload="${preview?'metadata':'none'}" aria-label="Reproduzir vídeo" data-shared-media></video><p class="tip" data-media-error role="status" hidden></p>`}
@@ -2785,7 +2788,8 @@ function renderSharedMedia(entry,context,preview=false){
  ${captions?`<button class="btn btn-outline btn-small" type="button" data-action="load-video-captions" data-url="${esc(captions)}">${preview?'Testar legendas':'Ativar legendas'}</button><p class="mini muted" data-caption-status role="status"></p>
  <button class="btn btn-outline btn-small" type="button" data-action="toggle-video-transcript" data-url="${esc(captions)}" aria-expanded="false">Ler transcrição</button>
  <p class="mini muted" data-transcript-status role="status"></p><div data-video-transcript hidden></div>`:''}
- ${video&&!videoFile?`<a href="${esc(video)}" target="_blank" rel="noopener noreferrer">Abrir vídeo</a>`:''}</div>`:''}</div>`;
+ ${video&&!videoFile?`<a href="${esc(video)}" target="_blank" rel="noopener noreferrer">Abrir vídeo</a>`:''}
+ ${reportMedia('video')}</div>`:''}</div>`;
 }
 function renderProfileMedia(profile){
  return renderSharedMedia(profile,'no perfil');
@@ -2974,8 +2978,9 @@ function blockButton(uid) {
  const blocked=state.blockedIds.includes(uid);
  return `<button class="btn btn-outline btn-small" data-action="${blocked?'unblock-member':'block-member'}" data-id="${esc(uid)}" ${state.updatingBlock?'disabled':''}>${blocked?'Desbloquear':'Bloquear'}</button>`;
 }
-function reportButton(type, id, label) {
- return `<button type="button" class="text-action" data-action="report-content" data-type="${type}" data-id="${esc(id)}" aria-label="Denunciar ${label}">Denunciar</button>`;
+const mediaReportLabels=Object.freeze({photo:'foto',video:'vídeo',audio:'áudio'});
+function reportButton(type, id, label, media='') {
+ return `<button type="button" class="text-action" data-action="report-content" data-type="${type}" data-id="${esc(id)}" ${media?`data-media="${media}"`:''} aria-label="Denunciar ${label}">Denunciar${media?' '+label:''}</button>`;
 }
 function renderTestimonials(entries, owner=false) {
  if(!entries.length)return '<p class="tip">Ainda não há depoimentos.</p>';
@@ -3383,7 +3388,7 @@ function renderMessageMenu(m,actions){
  ${actions}</div></div>`;
 }
 function renderDirectMessageMenu(m,blocked){
- return renderMessageMenu(m,`${!blocked&&canEditDirectMessage(m)?`<button type="button" class="btn btn-soft btn-small" data-action="edit-direct-message" data-id="${esc(m.id)}">Editar</button><button type="button" class="btn btn-soft btn-small" data-action="delete-direct-message" data-id="${esc(m.id)}">Apagar para todos</button>`:''}${!blocked&&m.id?`<button type="button" class="btn btn-soft btn-small" data-action="reply-direct-message" data-id="${esc(m.id)}">Responder</button>`:''}${m.id&&state.directSavedIds?`<button type="button" class="btn btn-soft btn-small" aria-pressed="${state.directSavedIds.has(m.id)}" data-action="toggle-direct-saved-message" data-id="${esc(m.id)}" ${state.changingDirectSaved?'disabled':''}>${state.directSavedIds.has(m.id)?'Remover dos salvos':'Salvar mensagem'}</button>`:''}${m.id?renderDirectReactions(m,blocked):''}${m.senderId!==me()&&m.id?reportButton('privateMessage',m.id,'mensagem'):''}`);
+ return renderMessageMenu(m,`${!blocked&&canEditDirectMessage(m)?`<button type="button" class="btn btn-soft btn-small" data-action="edit-direct-message" data-id="${esc(m.id)}">Editar</button><button type="button" class="btn btn-soft btn-small" data-action="delete-direct-message" data-id="${esc(m.id)}">Apagar para todos</button>`:''}${!blocked&&m.id?`<button type="button" class="btn btn-soft btn-small" data-action="reply-direct-message" data-id="${esc(m.id)}">Responder</button>`:''}${m.id&&state.directSavedIds?`<button type="button" class="btn btn-soft btn-small" aria-pressed="${state.directSavedIds.has(m.id)}" data-action="toggle-direct-saved-message" data-id="${esc(m.id)}" ${state.changingDirectSaved?'disabled':''}>${state.directSavedIds.has(m.id)?'Remover dos salvos':'Salvar mensagem'}</button>`:''}${m.id?renderDirectReactions(m,blocked):''}${m.senderId!==me()&&m.id?(m.audioAsset===true?reportButton('privateMessage',m.id,'áudio','audio'):reportButton('privateMessage',m.id,'mensagem')):''}`);
 }
 function renderDirectReactions(message,blocked){
  const mine=message.reactions?.[me()];
@@ -4907,8 +4912,8 @@ function renderModal() {
  }
  if(state.modal==='report'&&state.reportTarget){
  const target=state.reportTarget;
- const label={post:'publicação',comment:'comentário',profile:'perfil',testimonial:'depoimento',communityMessage:'mensagem',privateMessage:'mensagem'}[target.targetType];
- return modalWrap(`Denunciar ${label}`,`<p class="tip">${target.groupId?'A denúncia será revisada pela moderação desta comunidade.':target.targetType==='privateMessage'?'A equipe de moderação receberá apenas a mensagem selecionada, o motivo e os detalhes que você incluir.':'A denúncia será revisada pela equipe de moderação.'}</p>
+ const label=mediaReportLabels[target.media]||{post:'publicação',comment:'comentário',profile:'perfil',testimonial:'depoimento',communityMessage:'mensagem',privateMessage:'mensagem'}[target.targetType];
+ return modalWrap(`Denunciar ${label}`,`<p class="tip">${target.groupId?'A denúncia será revisada pela moderação desta comunidade.':target.targetType==='privateMessage'?'O registro identifica apenas a mensagem selecionada e inclui o motivo e os detalhes que você informar.':'A denúncia será revisada pela equipe de moderação.'}</p>
  ${target.targetText?`<blockquote class="card" style="padding:12px;margin:12px 0">${esc(short(target.targetText,280))}</blockquote>`:''}
  <form id="report-form" data-draft="true" class="form-stack"><label class="field">Motivo<select name="reason" class="select"><option>Spam</option><option>Assédio ou ofensa</option><option>Golpe ou fraude</option><option>Conteúdo impróprio</option><option>Outro</option></select></label><label class="field">Detalhes (opcional)<textarea class="textarea" name="details" maxlength="500" placeholder="Descreva o problema..."></textarea></label><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>Enviar denúncia</button></form>`);
  }
@@ -5498,7 +5503,7 @@ function openComments(postId,focusCommentId=''){
  render();
 }
 function redirectToExplore(){setTab('explore');}
-function openReport(type,id) {
+function openReport(type,id,media='') {
  if(!id||!me())return;
  let target={targetType:type,targetId:id};
  if(type==='contactRequest'){
@@ -5507,6 +5512,7 @@ function openReport(type,id) {
  }else if(type==='post'){
    const post=state.posts.find(item=>item.id===id);
    if(!post||post.userId===me())return;
+   if(media&&!((media==='photo'&&(post.photoAsset||mediaUrl(post.photoUrl)))||(media==='video'&&(post.videoAsset||mediaUrl(post.videoUrl)))))return;
    if(state.groups.find(group=>group.id===post.groupId)?.members?.includes(me())){
      target={targetType:'post',groupId:post.groupId,postId:post.id,commentId:'',targetText:post.content};
    }
@@ -5520,6 +5526,7 @@ function openReport(type,id) {
    let parentId='';
    if(type==='profile'){
      const profile=member(id);
+     if(media&&!((media==='photo'&&(profile?.photoAsset||mediaUrl(profile?.photoUrl)))||(media==='video'&&(profile?.videoAsset||mediaUrl(profile?.videoUrl)))))return;
      if(profile)item={author:id,text:profile.name};
    }else if(type==='testimonial'){
      const owner=state.modal!=='person';
@@ -5532,12 +5539,13 @@ function openReport(type,id) {
      if(direct)parentId=threadId(me(),state.chatTarget.uid);
      if(!direct&&protectedLocalChat&&state.chatMode==='community')parentId=pilotLocalRoom.id;
      const message=(direct?state.directMessages:chatMessages()).find(record=>record.id===id);
+     if(media&&!(direct&&media==='audio'&&message?.audioAsset===true&&!message.deletedAt))return;
      if(message)item={author:message.senderId,text:message.text};
    }
    if(!item?.author||item.author===me()||!item.text)return;
    target={...target,parentId,targetUserId:item.author,targetText:item.text,status:'pending'};
  }
- state.reportTarget=target;
+ state.reportTarget=Object.hasOwn(mediaReportLabels,media)?{...target,media}:target;
  openModal('report');
 }
 async function loadPersonTestimonials(uid) {
@@ -6917,7 +6925,7 @@ async function onAction(btn) {
     await attempt(async()=>{await firebase.deleteDoc(ref('posts',state.selectedPost,'comments',id));showToast('Comentário excluído.');});return;
   case 'report-post':openReport('post',id);return;
   case 'report-group-comment':openReport('comment',id);return;
-  case 'report-content':openReport(btn.dataset.type,id);return;
+  case 'report-content':openReport(btn.dataset.type,id,btn.dataset.media);return;
   default:return;
  }
 }
@@ -7515,12 +7523,14 @@ document.addEventListener('submit',async(event)=>{
   case 'report-form':await attempt(async()=>{
     const target=state.reportTarget;
     if(!target||!me())return;
-    const fields={reporterId:me(),reason:val('reason'),details:val('details')};
+    const {media,...record}=target;
+    const reason=media?`${mediaReportLabels[media]} · ${val('reason')}`:val('reason');
+    const fields={reporterId:me(),reason,details:val('details')};
     if(target.groupId)await firebase.addDoc(col('groups',target.groupId,'reports'),{
       ...fields,targetType:target.targetType,postId:target.postId,commentId:target.commentId,
       text:target.targetText,createdAt:firebase.serverTimestamp(),status:'pending'
     });
-    else await firebase.addDoc(col('reports'),{...target,...fields,createdAt:now()});
+    else await firebase.addDoc(col('reports'),{...record,...fields,createdAt:now()});
     if(state.modal==='report'&&state.reportTarget===target)closeModal();
     showToast('Denúncia registrada para análise.');
   });return;
