@@ -7,7 +7,7 @@ const png = Buffer.from([137,80,78,71,13,10,26,10,0,0,0,13]);
 const mp4 = Buffer.from('0000ftypisom');
 const settings = { enabled: true, uids: ['one', 'two'] };
 async function request({ method = 'GET', route = '/profile/one/one/image/' + asset, uid = 'two', config = settings,
-  record, bytes = png, type = 'image/png' } = {}) {
+  record, bytes = png, type = 'image/png', verified = true, groupMember = false, uploadAvailable = true } = {}) {
   const calls = [];
   const out = {
     headers: {},
@@ -18,9 +18,11 @@ async function request({ method = 'GET', route = '/profile/one/one/image/' + ass
     send(value) { this.body = value; return this; }
   };
   await galleryPilotHandler({
-    verify: async () => ({ uid, email_verified: true }),
+    verify: async () => ({ uid, email_verified: verified }),
     settings: async () => config,
     readRecord: async () => record,
+    isGroupMember: async () => groupMember,
+    reserveUpload: async () => uploadAvailable,
     save: async (...args) => { calls.push(['save', ...args]); return true; },
     read: async path => { calls.push(['read', path]); return { type, bytes }; },
     remove: async path => calls.push(['remove', path])
@@ -36,6 +38,28 @@ test('only the verified pilot group can access the gallery', async () => {
   assert.equal((await request({ route: '/', config: { ...settings, enabled: false } })).out.code, 403);
   assert.equal((await request({ route: '/' })).out.code, 200);
   assert.equal((await request({ method: 'POST' })).out.code, 403);
+});
+
+test('open gallery accepts verified accounts, enforces owner writes and refuses over-limit uploads', async () => {
+  const config={enabled:true,open:true}, uid='new-member';
+  assert.equal((await request({ config, uid, route:'/', verified:false })).out.code,403);
+  assert.deepEqual((await request({ config, uid, route:'/' })).out.body,{ enabled:true, open:true });
+  assert.equal((await request({ config, uid, method:'POST' })).out.code,403);
+  const upload={config,uid,method:'POST',route:'/profile/new-member/new-member/image/'+asset};
+  const limited=await request({...upload,uploadAvailable:false});
+  assert.equal(limited.out.code,429);
+  assert.deepEqual(limited.calls,[]);
+  assert.equal((await request(upload)).out.code,201);
+});
+
+test('community attachments require current community membership even if the post exists', async () => {
+  const opts={ config:{enabled:true,open:true},route:'/posts/one/post/image/'+asset,
+    record:{userId:'one',photoAsset:asset,groupId:'community'} };
+  const outside=await request(opts);
+  assert.equal(outside.out.code,404);
+  assert.deepEqual(outside.calls,[]);
+  assert.equal((await request({...opts,groupMember:true})).out.code,200);
+  assert.equal((await request({...opts,uid:'one',method:'DELETE'})).out.code,409);
 });
 
 test('uploads accept image and video signatures and reject oversize and mismatched data', async () => {

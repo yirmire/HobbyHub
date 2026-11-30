@@ -17,8 +17,8 @@ const AUDIO_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
-const GALLERY_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
- && new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
+const GALLERY_WEB=window.location.hostname==='www.hobbyhub.app.br';
+const GALLERY_WEB_PILOT=GALLERY_WEB&&new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
 const galleryPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateGallery';
 let galleryPilotUid='';
 
@@ -2596,14 +2596,15 @@ const uploadedMediaLimits={image:5*1024*1024,video:30*1024*1024};
 const galleryTypes={image:/^image\/(jpeg|png|webp)$/,video:/^video\/(mp4|webm|quicktime)$/};
 const mediaIdentifier=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function galleryPilotAllowed(){
- return GALLERY_WEB_PILOT&&Boolean(galleryPilotUid&&galleryPilotUid===me());
+ return GALLERY_WEB&&Boolean(galleryPilotUid&&galleryPilotUid===me());
 }
 async function refreshGalleryPilot(uid){
- if(!GALLERY_WEB_PILOT||!auth.currentUser||auth.currentUser.uid!==uid)return;
+ if(!GALLERY_WEB||!auth.currentUser||auth.currentUser.uid!==uid||!auth.currentUser.emailVerified)return;
  const user=auth.currentUser;
  try{
    const response=await fetch(galleryPilotOrigin+'/',{cache:'no-store',headers:{authorization:'Bearer '+await user.getIdToken()}});
-   if(response.ok&&(await response.json()).enabled===true&&auth.currentUser===user&&me()===uid){
+   const permissions=response.ok?await response.json():null;
+   if(permissions?.enabled===true&&(permissions.open===true||GALLERY_WEB_PILOT)&&auth.currentUser===user&&me()===uid){
      galleryPilotUid=uid;
      void retryInterruptedGalleryUploads();
      render();

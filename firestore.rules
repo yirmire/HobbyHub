@@ -16,9 +16,14 @@ service cloud.firestore {
       return value is string && (value == '' || value.matches('[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'));
     }
     function galleryPilotMember(appId) {
+      let rollout = /databases/$(database)/documents/artifacts/$(appId)/galleryConfig/rollout;
       return appId == 'demo-hobbyhub'
         || (appId == 'hubbyhub-98c71' && request.auth != null && request.auth.token.email_verified == true
-          && exists(/databases/$(database)/documents/artifacts/$(appId)/galleryPilotMembers/$(request.auth.uid)));
+          && (exists(/databases/$(database)/documents/artifacts/$(appId)/galleryPilotMembers/$(request.auth.uid))
+            || (exists(rollout) && get(rollout).data.get('open', false) == true)));
+    }
+    match /artifacts/{appId}/galleryConfig/rollout {
+      allow get: if appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true;
     }
     function canWriteGalleryAssets(appId, photo, video) {
       return (photo == '' && video == '')

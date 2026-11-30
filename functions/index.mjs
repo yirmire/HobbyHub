@@ -23,9 +23,9 @@ async function asMember(path, token, options = {}) {
     signal: AbortSignal.timeout(10000)
   });
 }
-async function readFields(path, token) {
+async function readFields(path, token, allowForbidden = false) {
   const response = await asMember(path, token);
-  if (response.status === 403 || response.status === 404) return null;
+  if (response.status === 404 || (response.status === 403 && allowForbidden)) return null;
   if (!response.ok) throw new Error('Não foi possível consultar a conversa.');
   return (await response.json()).fields;
 }
@@ -50,11 +50,11 @@ const ports = {
     return pilotSettings(audioBucketName, audioPilotParticipants);
   },
   async readThread(threadId, token) {
-    const fields = await readFields('dm_threads/' + threadId, token);
+    const fields = await readFields('dm_threads/' + threadId, token, true);
     return fields && { participants: fields.participants?.arrayValue?.values?.map(uid => uid.stringValue) };
   },
   async readMessage(threadId, messageId, token) {
-    const fields = await readFields('dm_threads/' + threadId + '/messages/' + messageId, token);
+    const fields = await readFields('dm_threads/' + threadId + '/messages/' + messageId, token, true);
     return fields && {
       senderId: fields.senderId?.stringValue,
       audioAsset: fields.audioAsset?.booleanValue === true,
@@ -121,6 +121,8 @@ function objects(config) {
 const region = 'southamerica-east1';
 const serviceAccount = 'hobbyhub-private-audio@' + project + '.iam.gserviceaccount.com';
 const audioObjects = objects(audioBucketName);
+const galleryObjects = objects(galleryBucketName);
+const galleryQuotaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const privateAudio = onRequest({
   region, serviceAccount, cors: ['https://www.hobbyhub.app.br'],
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
@@ -135,11 +137,31 @@ export const privateGallery = onRequest({
   timeoutSeconds: 45, maxInstances: 2, concurrency: 2
 }, galleryPilotHandler({
   verify: ports.verify,
-  settings: async () => pilotSettings(galleryBucketName, galleryPilotParticipants),
+  async settings(token) {
+    const pilot = pilotSettings(galleryBucketName, galleryPilotParticipants);
+    const flag = await readFields('galleryConfig/rollout', token, true);
+    return flag?.open?.booleanValue === true && galleryBucketName.value()
+      ? { enabled: true, open: true }
+      : pilot;
+  },
   async readRecord(scope, recordId, token) {
     const fields = await readFields('public/data/' + (scope === 'profile' ? 'members' : 'posts') + '/' + recordId, token);
-    return fields && Object.fromEntries(['uid', 'userId', 'photoAsset', 'videoAsset'].map(name => [name, fields[name]?.stringValue]));
+    return fields && {
+      ...Object.fromEntries(['uid', 'userId', 'photoAsset', 'videoAsset'].map(name => [name, fields[name]?.stringValue])),
+      groupId: fields.groupId && (fields.groupId.stringValue ?? '')
+    };
   },
-  ...objects(galleryBucketName)
+  async isGroupMember(groupId, uid, token) {
+    const fields = await readFields('public/data/groups/' + groupId, token, true);
+    return fields?.members?.arrayValue?.values?.some(member => member.stringValue === uid) === true;
+  },
+  async reserveUpload(uid) {
+    const day = galleryQuotaDate.format(new Date());
+    for (let slot = 0; slot < 10; slot++) {
+      if (await galleryObjects.save('upload-quota/' + day + '/' + uid + '/' + slot, Buffer.from('1'), 'text/plain')) return true;
+    }
+    return false;
+  },
+  ...galleryObjects
 }));
 
