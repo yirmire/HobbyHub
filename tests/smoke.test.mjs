@@ -4330,3 +4330,16 @@ test('contact controls stay hidden until the pilot is enabled', () => {
   assert.doesNotMatch(run('state.chatMode=\'direct\';renderMessages()'),/data-action="open-contact-requests"/);
   assert.match(run('contactPilot.enabled=true;state.chatMode=\'direct\';renderMessages()'),/data-action="open-contact-requests"/);
 });
+
+test('the audio attachment requires the pilot page and a permitted conversation', () => {
+  const script="state.user={uid:'one'};state.chatMode='direct';state.chatTarget={uid:'two'};";
+  const show=ctx=>vm.runInContext('renderMessages()',ctx);
+  const normal=appContext({},'https://www.hobbyhub.app.br/');
+  const pilot=appContext({},'https://www.hobbyhub.app.br/?piloto-audio=1');
+  vm.runInContext(script+"privateAudioThread='one_two';",normal);
+  vm.runInContext(script,pilot);
+  assert.doesNotMatch(show(normal),/name="audioFile"/);
+  assert.doesNotMatch(show(pilot),/name="audioFile"/);
+  vm.runInContext("privateAudioThread='one_two';",pilot);
+  assert.match(show(pilot),/name="audioFile"/);
+});
