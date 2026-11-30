@@ -140,3 +140,7 @@
 .legal-page h2{margin:24px 0 8px;font-size:18px}
 .legal-page p{margin:0 0 12px}
 .legal-page li+li{margin-top:8px}
+
+.chat-send:has(.chat-audio-field){flex-wrap:wrap}
+.chat-audio-field{flex-basis:100%;order:1;min-width:0;margin:0}
+.chat-audio-field input,.chat-bubble audio{max-width:100%}
