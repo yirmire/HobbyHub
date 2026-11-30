@@ -143,4 +143,4 @@
 
 .chat-send:has(.chat-audio-field){flex-wrap:wrap}
 .chat-audio-field{flex-basis:100%;order:1;min-width:0;margin:0}
-.chat-audio-field input,.chat-bubble audio{max-width:100%}
+.chat-audio-field input,.chat-audio-field audio,.chat-bubble audio{max-width:100%}

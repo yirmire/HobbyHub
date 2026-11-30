@@ -4352,6 +4352,36 @@ test('the audio attachment works on the normal site only in a conversation permi
   assert.doesNotMatch(show(normal),/name="audioFile"/);
 });
 
+test('recorded chat audio stays local until submission and releases the microphone when stopped', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  let stopped=0;
+  context.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{stop:()=>stopped++}]})};
+  context.MediaRecorder=class {
+    static isTypeSupported(type){return type==='audio/webm;codecs=opus';}
+    constructor(stream,{mimeType}){this.mimeType=mimeType;this.state='inactive';}
+    start(){this.state='recording';}
+    stop(){
+      this.state='inactive';
+      this.ondataavailable({data:new Blob(['test audio'],{type:this.mimeType})});
+      this.onstop();
+    }
+  };
+  await run(`
+    state.tab='messages';state.user={uid:'one'};state.chatMode='direct';state.chatTarget={uid:'two'};
+    privateAudioThread='one_two';render=()=>{};isMobileChatLayout=()=>false;
+    startVoiceRecording({})
+  `);
+  assert.match(run('voiceComposer()'),/Gravando/);
+  assert.equal(run('voiceDraft.audio'),undefined);
+  await run("onAction({dataset:{action:'stop-voice'}})");
+  assert.equal(stopped,1);
+  assert.equal(run('voiceDraft.audio.type'),'audio/webm');
+  assert.match(run('voiceComposer()'),/Prévia da gravação/);
+  await run("onAction({dataset:{action:'discard-voice'}})");
+  assert.equal(run('voiceDraft'),null);
+});
+
 test('gallery requires the pilot page and a permitted signed-in account', () => {
   const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
   const run=code=>vm.runInContext(code,context);
