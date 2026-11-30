@@ -16,6 +16,7 @@ const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
+let voiceDraft=null;
 const GALLERY_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const GALLERY_WEB_PILOT=GALLERY_WEB&&new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
 const galleryPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateGallery';
@@ -157,6 +158,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ clearVoiceDraft();
  galleryPilotUid='';
  privateAudioThread='';
  protectedLocalChat=LOCAL_CHAT_PILOT;
@@ -3757,6 +3759,77 @@ function selectedPrivateAudio(file){
  if(!privateAudioTypes.has(type)||!file.size||file.size>10*1024*1024)throw new Error('Escolha um áudio compatível de até 10 MB.');
  return {file,type};
 }
+function voiceConversation(){
+ return state.tab==='messages'&&state.chatMode==='direct'&&privateAudioAllowed()&&
+   (!isMobileChatLayout()||state.mobileChatOpen)&&!state.allSavedDirect&&
+   !state.blockedIds.includes(state.chatTarget.uid)?privateAudioThread:'';
+}
+function clearVoiceDraft(){
+ const draft=voiceDraft;
+ voiceDraft=null;
+ if(!draft)return;
+ clearTimeout(draft.timer);
+ if(draft.recorder&&draft.recorder.state!=='inactive')draft.recorder.stop();
+ draft.stream?.getTracks().forEach(track=>track.stop());
+ if(draft.url)URL.revokeObjectURL(draft.url);
+}
+async function startVoiceRecording(button){
+ const thread=voiceConversation();
+ if(!thread||voiceDraft||state.busy)return;
+ if(button.form?.elements.audioFile?.files?.length){
+   showToast('Remova o arquivo anexado antes de gravar.',true);return;
+ }
+ const draft={thread,uid:me()};
+ voiceDraft=draft;
+ render();
+ try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   if(voiceDraft!==draft||voiceConversation()!==thread||me()!==draft.uid){
+     stream.getTracks().forEach(track=>track.stop());return;
+   }
+   draft.stream=stream;
+   const mimeType=['audio/mp4','audio/webm;codecs=opus','audio/ogg;codecs=opus']
+     .find(type=>MediaRecorder.isTypeSupported(type));
+   const recorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);
+   draft.recorder=recorder;
+   const chunks=[];
+   recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
+   recorder.onerror=()=>{
+     if(voiceDraft!==draft)return;
+     clearVoiceDraft();showToast('A gravação foi interrompida. Tente novamente.',true);render();
+   };
+   recorder.onstop=()=>{
+     clearTimeout(draft.timer);
+     stream.getTracks().forEach(track=>track.stop());
+     if(voiceDraft!==draft)return;
+     const type=(recorder.mimeType||chunks[0]?.type||'').split(';')[0].toLowerCase();
+     const file=new Blob(chunks,{type});
+     if(!privateAudioTypes.has(type)||!file.size||file.size>10*1024*1024){
+       clearVoiceDraft();showToast('Não foi possível preparar essa gravação. Tente novamente ou anexe um áudio.',true);render();return;
+     }
+     draft.audio={file,type};
+     draft.url=URL.createObjectURL(file);
+     render();
+   };
+   recorder.start();
+   draft.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},60_000);
+   render();
+ }catch(error){
+   if(voiceDraft!==draft)return;
+   clearVoiceDraft();
+   showToast(error.name==='NotAllowedError'?'Permita o acesso ao microfone para gravar.':'Não foi possível iniciar o microfone.',true);
+   render();
+ }
+}
+function voiceComposer(){
+ if(voiceDraft?.url)return `<div class="chat-audio-field"><audio controls src="${esc(voiceDraft.url)}" aria-label="Prévia da gravação"></audio>
+ <button type="button" class="btn btn-soft btn-small" data-action="discard-voice">Descartar</button></div>`;
+ if(voiceDraft)return `<div class="chat-audio-field"><span role="status">${voiceDraft.recorder?'Gravando por até 1 minuto…':'Aguardando o microfone…'}</span>
+ ${voiceDraft.recorder?`<button type="button" class="btn btn-soft btn-small" data-action="stop-voice">Parar</button>`:''}
+ <button type="button" class="btn btn-soft btn-small" data-action="discard-voice">Cancelar</button></div>`;
+ return `${navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined'?`<button type="button" class="btn btn-soft" data-action="start-voice" aria-label="Gravar áudio">🎙️</button>`:''}
+ <label class="field chat-audio-field">Anexar áudio<input class="input" type="file" name="audioFile" accept="audio/*"></label>`;
+}
 async function sendPrivateAudio(thread,id,audio,text,replyTo){
  const caption=btoa(String.fromCharCode(...new TextEncoder().encode(text)));
  const response=await privateAudioRequest(thread+'/'+id,{
@@ -3902,7 +3975,7 @@ function renderMessages() {
  ${protectedLocalChat&&community&&!global&&pilotCityReview.allowed?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="open-pilot-city-review">Revisar trocas de cidade</button></div>`:''}
  ${community&&!communitySearch&&!showingCommunitySaved&&messages.length?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="latest-community-messages" aria-controls="chat-log">Ir para o fim ↓</button></div>`:''}
  ${replying?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">Respondendo a</span>${directQuote(replying,community)}<button type="button" class="btn btn-soft btn-small" data-action="cancel-${community?'community':'direct'}-reply">Cancelar resposta</button></div>`:''}
- ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem...">${!community&&privateAudioAllowed()?'<label class="field chat-audio-field">Anexar áudio<input class="input" type="file" name="audioFile" accept="audio/*"></label>':''}<button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button></form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
+ ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem...">${!community&&privateAudioAllowed()?voiceComposer():''}<button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button></form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
 }
 function topicSelect(selected='Arte') {return `<select name="hobby" class="select" required>${TOPICS.map(t=>`<option value="${esc(t.name)}" ${selected===t.name?'selected':''}>${t.emoji} ${esc(t.name)}</option>`).join('')}</select>`;}
 function modalWrap(title,content){
@@ -5007,6 +5080,7 @@ function handleDialogKey(event){
  }
 }
 function render() {
+ if(voiceDraft&&(voiceDraft.uid!==me()||voiceDraft.thread!==voiceConversation()))clearVoiceDraft();
  const container=root();if(!container)return;
  const active=document.activeElement;
  const focusId=active?.id||null;
@@ -5487,6 +5561,9 @@ async function onAction(btn) {
  const action=btn.dataset.action;
  const id=btn.dataset.id;
  switch(action){
+  case 'start-voice':await startVoiceRecording(btn);return;
+  case 'stop-voice':if(voiceDraft?.recorder?.state==='recording')voiceDraft.recorder.stop();return;
+  case 'discard-voice':if(!state.busy){clearVoiceDraft();render();}return;
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
   case 'load-private-audio':await loadPrivateAudio(btn);return;
   case 'load-uploaded-media':await loadGalleryMedia(btn);return;
@@ -6905,6 +6982,7 @@ document.addEventListener('change',(event)=>{
  render();
 });
 window.addEventListener('hashchange',openLinkedContent);
+window.addEventListener('pagehide',clearVoiceDraft);
 window.addEventListener('online',()=>{
  void syncNotificationReads();
  void migrateCommunitySaved(me());
@@ -7360,7 +7438,9 @@ document.addEventListener('submit',async(event)=>{
   },'busy','Não foi possível editar esta mensagem.');return;
   case 'event-chat-share-form':await sendEventChatInvites();return;
   case 'message-form':await attempt(async()=>{
-    const audio=state.chatMode==='direct'?selectedPrivateAudio(data.audioFile):null;
+    const recording=voiceDraft?.thread===voiceConversation()?voiceDraft:null;
+    if(recording&&!recording.audio)return;
+    const audio=state.chatMode==='direct'?(recording?.audio||selectedPrivateAudio(data.audioFile)):null;
     const text=val('message')||(audio?'Mensagem de áudio':'');if(!text)return;
     const key=form.dataset.draftKey;
     const payload={senderId:me(),senderName:myName(),text,createdAt:now()};
@@ -7374,6 +7454,7 @@ document.addEventListener('submit',async(event)=>{
         const id=threadId(payload.senderId,peer),target=directMessagesCol(id);
         if(audio)await sendPrivateAudio(id,firebase.doc(target).id,audio,text,replyTo);
         else await firebase.addDoc(target,payload);
+        if(recording&&voiceDraft===recording)clearVoiceDraft();
       }
       catch(error){
         if(contactPilot.enabled&&error?.code==='permission-denied'&&me()===payload.senderId&&state.chatTarget?.uid===peer){openContactRequest(peer);return;}
