@@ -3573,6 +3573,10 @@ async function sendPrivateAudio(thread,id,audio,text,replyTo){
  if(details.code==='permission-denied')error.code=details.code;
  throw error;
 }
+async function discardPrivateAudio(conversation,id){
+ try{return (await privateAudioRequest(conversation+'/'+id,{method:'DELETE'})).ok;}
+ catch{return false;}
+}
 function privateAudioPlayback(id){
  return `<div data-private-audio><button type="button" class="btn btn-outline btn-small"
  data-action="load-private-audio" data-id="${esc(id)}">Ouvir mensagem de áudio</button>
@@ -3694,7 +3698,7 @@ function renderMessages() {
  ${searching?renderChatSearch(searching.query,matches.length,community):''}
  <div id="chat-log" class="chat-log" ${community?`data-community-${communitySearch||showingCommunitySaved?'search':'reading'}="${esc(readingKey)}" data-community-reading-ready="${readingReady}" data-community-history-anchor="${esc(historyAnchor||'')}"`:''}>${showingCommunitySaved?renderCommunitySavedMessages(messages,communitySaved):showingEvents?renderSharedDirectEvents(messages,state.directEventLimit):showingSaved?renderDirectSavedMessages(messages):showingLinks?renderDirectLinks(messages,state.directLinksLimit):searching?renderChatSearchMatches(matches,searching.limit,community):`
  ${!community&&start>0?`<button class="btn btn-soft" data-action="jump-direct-message" data-id="${esc(messages[Math.max(0,start-75)].id)}">Ver mensagens anteriores</button>`:''}
- ${messages.length?visibleMessages.map(m=>`${unread===m?'<div id="community-new-messages" class="community-new-messages">Novas mensagens</div>':''}<div ${community?`id="community-message-${esc(m.id)}" tabindex="-1" data-community-message="${esc(m.id)}" data-community-time="${communityMessagePosition(m).time}"`:`id="direct-message-${esc(m.id)}" tabindex="-1"`} class="chat-row ${m.senderId===me()?'mine':''}"><div class="chat-bubble">${!community&&m.deletedAt?'<em>Mensagem apagada</em>':`${m.senderId!==me()&&community?`<small>${esc(communityMessageAuthor(m))}</small>`:''}${typeof m.replyTo==='string'&&m.replyTo&&m.replyTo!==m.id?(directQuote(originals.get(m.replyTo),community)||(community?'<small>Mensagem original indisponível</small>':'')):''}${community?esc(m.text):renderDirectMessageText(m.text,m.senderId!==me())}${!community&&privateAudioAllowed()&&m.audioAsset===true?privateAudioPlayback(m.id):''}<span style="display:block;text-align:right;font-size:9px;opacity:.65;margin-top:5px">${when(m.createdAt)}${!community&&m.editedAt?' · Editada':''}</span>${community?renderMessageMenu(m,`<button type="button" class="btn btn-soft btn-small" data-action="reply-community-message" data-id="${esc(m.id)}">Responder</button>${m.senderId!==me()&&member(m.senderId)?`<button type="button" class="btn btn-soft btn-small" data-action="mention-community-author" data-id="${esc(m.id)}">Mencionar</button>`:''}${communitySaveButton(m.id,communitySaved.has(m.id))}${m.senderId!==me()?reportButton('communityMessage',m.id,'mensagem'):''}`):renderDirectMessageMenu(m,blocked)}`}</div></div>`).join(''):`<div class="chat-empty"><span class="emoji">${community?'👋':'💌'}</span>${community?'Dê um oi à sua comunidade!':'Comece com uma mensagem simpática.'}</div>`}
+ ${messages.length?visibleMessages.map(m=>`${unread===m?'<div id="community-new-messages" class="community-new-messages">Novas mensagens</div>':''}<div ${community?`id="community-message-${esc(m.id)}" tabindex="-1" data-community-message="${esc(m.id)}" data-community-time="${communityMessagePosition(m).time}"`:`id="direct-message-${esc(m.id)}" tabindex="-1"`} class="chat-row ${m.senderId===me()?'mine':''}"><div class="chat-bubble">${!community&&m.deletedAt?`<em>Mensagem apagada</em>${privateAudioAllowed()&&m.audioAsset===true&&m.senderId===me()?'<button type="button" class="text-action" data-action="discard-private-audio" data-id="'+esc(m.id)+'">Limpar arquivo de áudio</button>':''}`:`${m.senderId!==me()&&community?`<small>${esc(communityMessageAuthor(m))}</small>`:''}${typeof m.replyTo==='string'&&m.replyTo&&m.replyTo!==m.id?(directQuote(originals.get(m.replyTo),community)||(community?'<small>Mensagem original indisponível</small>':'')):''}${community?esc(m.text):renderDirectMessageText(m.text,m.senderId!==me())}${!community&&privateAudioAllowed()&&m.audioAsset===true?privateAudioPlayback(m.id):''}<span style="display:block;text-align:right;font-size:9px;opacity:.65;margin-top:5px">${when(m.createdAt)}${!community&&m.editedAt?' · Editada':''}</span>${community?renderMessageMenu(m,`<button type="button" class="btn btn-soft btn-small" data-action="reply-community-message" data-id="${esc(m.id)}">Responder</button>${m.senderId!==me()&&member(m.senderId)?`<button type="button" class="btn btn-soft btn-small" data-action="mention-community-author" data-id="${esc(m.id)}">Mencionar</button>`:''}${communitySaveButton(m.id,communitySaved.has(m.id))}${m.senderId!==me()?reportButton('communityMessage',m.id,'mensagem'):''}`):renderDirectMessageMenu(m,blocked)}`}</div></div>`).join(''):`<div class="chat-empty"><span class="emoji">${community?'👋':'💌'}</span>${community?'Dê um oi à sua comunidade!':'Comece com uma mensagem simpática.'}</div>`}
  ${!community&&end<messages.length?`<button class="btn btn-soft" data-action="jump-direct-message" data-id="${esc(messages[Math.min(messages.length-1,end+10)].id)}">Ver mensagens seguintes</button><button class="btn btn-soft" data-action="latest-direct-messages">Ir para as mais recentes</button>`:''}`}</div>
  ${protectedLocalChat&&community&&!global?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">${pilotLocalRoom.id?`Sala ativa: ${esc(pilotLocalRoom.id)}. O acesso muda após aprovação.`:'Entre na sala da cidade informada no perfil.'}</span><button type="button" class="btn btn-soft btn-small" data-action="request-pilot-room">${pilotLocalRoom.id?'Solicitar troca de cidade':'Entrar na sala local'}</button></div>`:''}
  ${protectedLocalChat&&community&&!global&&pilotCityReview.allowed?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="open-pilot-city-review">Revisar trocas de cidade</button></div>`:''}
@@ -5287,6 +5291,12 @@ async function onAction(btn) {
  switch(action){
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
   case 'load-private-audio':await loadPrivateAudio(btn);return;
+  case 'discard-private-audio':await attempt(async()=>{
+    const message=state.directMessages.find(item=>item.id===id);
+    if(!privateAudioAllowed()||!message?.deletedAt||message.audioAsset!==true||message.senderId!==me())return;
+    const cleaned=await discardPrivateAudio(privateAudioThread,id);
+    showToast(cleaned?'Arquivo de áudio limpo.':'Não foi possível limpar o arquivo. Tente novamente.',!cleaned);
+  });return;
   case 'load-video-captions':await loadVideoCaptions(btn);return;
   case 'toggle-video-transcript':await toggleVideoTranscript(btn);return;
   case 'seek-video-transcript':seekVideoTranscript(btn);return;
@@ -7107,7 +7117,10 @@ document.addEventListener('submit',async(event)=>{
     });
     if(me()!==uid)return;
     if(state.directMessageEditor===editor&&state.modal==='delete-direct-message')closeModal();
-    showToast('Mensagem apagada para todos.');
+    const removed=state.directMessages.find(item=>item.id===editor.id);
+    const needsCleanup=removed?.audioAsset===true&&privateAudioAllowed();
+    const cleaned=!needsCleanup||await discardPrivateAudio(threadId(uid,editor.peer),editor.id);
+    if(me()===uid)showToast(cleaned?'Mensagem apagada para todos.':'Mensagem apagada. A limpeza do áudio pode ser repetida na conversa.',!cleaned);
   },'busy','Não foi possível apagar esta mensagem.');return;
   case 'edit-direct-message-form':await attempt(async()=>{
     const editor=state.directMessageEditor,uid=me(),text=val('text');
