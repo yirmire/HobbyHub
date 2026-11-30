@@ -7,13 +7,14 @@ wav.write('RIFF', 0);
 wav.write('WAVE', 8);
 const fields = { status: 'permitted' };
 
-async function call({ method = 'POST', path = '/one_two/message', token = 'session', config, message, participants, written = 200 } = {}) {
+async function call({ method = 'POST', path = '/one_two/message', token = 'session', config, message, participants, written = 200, verified = true, quota = true } = {}) {
   const calls = [];
   const handler = privateAudioHandler({
-    verify: async () => ({ uid: 'one', email_verified: true }),
+    verify: async () => ({ uid: 'one', email_verified: verified }),
     settings: async () => config,
     readThread: async () => ({ participants: participants ?? ['one', 'two'] }),
     readMessage: async () => message,
+    reserveAudioUpload: async () => quota,
     saveAudio: async object => { calls.push(['save', object]); return '5'; },
     deleteAudio: async (object, generation) => calls.push(['delete', object, generation]),
     readAudio: async object => { calls.push(['read', object]); return { bytes: wav, type: 'audio/wav' }; },
@@ -39,6 +40,20 @@ async function call({ method = 'POST', path = '/one_two/message', token = 'sessi
 }
 
 const pilot = { enabled: true, uids: ['one', 'two'] };
+test('general audio access requires verification, conversation membership and available upload quota', async () => {
+  const config = { enabled: true, open: true };
+  const options = { config, participants: ['one', 'new-member'] };
+  assert.equal((await call(options)).res.code, 201);
+  assert.equal((await call({ ...options, verified: false })).res.code, 403);
+  assert.equal((await call({ ...options, participants: ['outside', 'new-member'] })).res.code, 403);
+  assert.equal((await call({ ...options, participants: ['one', 'one'] })).res.code, 403);
+  const capped = await call({ ...options, quota: false });
+  assert.equal(capped.res.code, 429);
+  assert.deepEqual(capped.calls, []);
+  const denied = await call({ ...options, written: 403 });
+  assert.equal(denied.res.code, 403);
+  assert.equal(denied.calls.at(-1)[0], 'delete');
+});
 test('audio pilot stays off until explicitly enabled and requires both participants', async () => {
   for (const options of [{}, { config: { ...pilot, enabled: false } },
     { config: pilot, participants: ['one', 'outside'] }, { config: pilot, participants: ['other', 'two'] }]) {
