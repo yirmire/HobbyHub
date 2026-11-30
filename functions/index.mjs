@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
-import { defineString } from 'firebase-functions/params';
+import { defineBoolean, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
@@ -10,6 +10,7 @@ const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
 const audioBucketName = defineString('HOBBYHUB_PRIVATE_AUDIO_BUCKET', { default: '' });
 const audioPilotParticipants = defineString('HOBBYHUB_AUDIO_PILOT_UIDS', { default: '' });
+const audioOpen = defineBoolean('HOBBYHUB_AUDIO_OPEN', { default: false });
 const galleryBucketName = defineString('HOBBYHUB_PRIVATE_GALLERY_BUCKET', { default: '' });
 const galleryPilotParticipants = defineString('HOBBYHUB_GALLERY_PILOT_UIDS', { default: '' });
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
@@ -47,7 +48,9 @@ const ports = {
       (!record.validSince || Number(record.validSince) <= decoded.auth_time) ? decoded : null;
   },
   async settings() {
-    return pilotSettings(audioBucketName, audioPilotParticipants);
+    return audioOpen.value() && audioBucketName.value()
+      ? { enabled: true, open: true }
+      : pilotSettings(audioBucketName, audioPilotParticipants);
   },
   async readThread(threadId, token) {
     const fields = await readFields('dm_threads/' + threadId, token, true);
@@ -122,12 +125,20 @@ const region = 'southamerica-east1';
 const serviceAccount = 'hobbyhub-private-audio@' + project + '.iam.gserviceaccount.com';
 const audioObjects = objects(audioBucketName);
 const galleryObjects = objects(galleryBucketName);
-const galleryQuotaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const quotaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+async function reserveUploadSlot(storage, uid, dailyLimit) {
+  const day = quotaDate.format(new Date());
+  for (let slot = 0; slot < dailyLimit; slot++) {
+    if (await storage.save('upload-quota/' + day + '/' + uid + '/' + slot, Buffer.from('1'), 'text/plain')) return true;
+  }
+  return false;
+}
 export const privateAudio = onRequest({
   region, serviceAccount, cors: ['https://www.hobbyhub.app.br'],
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
 }, privateAudioHandler({
   ...ports, saveAudio: audioObjects.save, deleteAudio: audioObjects.remove,
+  reserveAudioUpload: uid => reserveUploadSlot(audioObjects, uid, 10),
   readAudio: path => audioObjects.read(path, audioLimit)
 }));
 
@@ -155,13 +166,7 @@ export const privateGallery = onRequest({
     const fields = await readFields('public/data/groups/' + groupId, token, true);
     return fields?.members?.arrayValue?.values?.some(member => member.stringValue === uid) === true;
   },
-  async reserveUpload(uid) {
-    const day = galleryQuotaDate.format(new Date());
-    for (let slot = 0; slot < 10; slot++) {
-      if (await galleryObjects.save('upload-quota/' + day + '/' + uid + '/' + slot, Buffer.from('1'), 'text/plain')) return true;
-    }
-    return false;
-  },
+  reserveUpload: uid => reserveUploadSlot(galleryObjects, uid, 10),
   ...galleryObjects
 }));
 

@@ -27,18 +27,19 @@ export function privateAudioHandler(ports) {
     try {
       const user = await ports.verify(token);
       if (!user?.email_verified || typeof user.uid !== 'string' || !id.test(user.uid)) {
-        return fail(403, 'Acesso ao piloto indisponível.');
+        return fail(403, 'Confirme seu e-mail para usar áudio no chat.');
       }
       const config = await ports.settings();
-      if (config?.enabled !== true || !Array.isArray(config.uids) || !config.uids.includes(user.uid)) {
-        return fail(403, 'Acesso ao piloto indisponível.');
+      if (config?.enabled !== true || (!config.open && !config.uids?.includes(user.uid))) {
+        return fail(403, 'Áudio indisponível.');
       }
       const [, threadId, messageId, extra] = req.path.split('/');
       if (!id.test(threadId || '') || extra !== undefined) return fail(404, 'Conversa indisponível.');
       const thread = await ports.readThread(threadId, token);
       const participants = thread?.participants;
       if (!Array.isArray(participants) || participants.length !== 2 || !participants.includes(user.uid) ||
-          !participants.every(uid => typeof uid === 'string' && id.test(uid) && config.uids.includes(uid))) {
+          new Set(participants).size !== 2 ||
+          !participants.every(uid => typeof uid === 'string' && id.test(uid) && (config.open || config.uids?.includes(uid)))) {
         return fail(403, 'Conversa indisponível.');
       }
       if (!messageId && req.method === 'GET') return res.status(200).json({ enabled: true });
@@ -73,6 +74,9 @@ export function privateAudioHandler(ports) {
       const caption = Buffer.from(req.get('x-audio-text') || '', 'base64url').toString('utf8').trim();
       const replyTo = req.get('x-audio-reply');
       if (caption.length > 1500 || (replyTo && !id.test(replyTo))) return fail(400, 'Mensagem inválida.');
+      if (config.open && !await ports.reserveAudioUpload(user.uid)) {
+        return fail(429, 'Você atingiu o limite diário de áudios. Tente novamente amanhã.');
+      }
 
       const path = audioObjectPath(user.uid, threadId, messageId);
       const generation = await ports.saveAudio(path, bytes, type);
