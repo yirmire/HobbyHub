@@ -4343,3 +4343,15 @@ test('the audio attachment requires the pilot page and a permitted conversation'
   vm.runInContext("privateAudioThread='one_two';",pilot);
   assert.match(show(pilot),/name="audioFile"/);
 });
+
+test('gallery requires the pilot page and a permitted signed-in account', () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
+  const run=code=>vm.runInContext(code,context);
+  run("state.user={uid:'reader'}");
+  assert.doesNotMatch(run('sharedMediaFields()'),/name="photoFile"/);
+  run("galleryPilotUid='reader'");
+  assert.match(run('sharedMediaFields()'),/name="photoFile"/);
+  assert.match(run('sharedMediaFields()'),/name="videoFile"/);
+  run("state.user={uid:'outside'}");
+  assert.doesNotMatch(run('sharedMediaFields()'),/name="photoFile"|name="videoFile"/);
+});
