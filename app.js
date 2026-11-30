@@ -2665,20 +2665,45 @@ async function loadGalleryMedia(button){
    if(button.isConnected){button.disabled=false;status.textContent='Não foi possível carregar o arquivo.';}
  }
 }
+const galleryAssetKinds=[['image','photoAsset'],['video','videoAsset']];
+async function discardUnlinkedGalleryMedia(base, removed, kept={}){
+ if(!galleryPilotAllowed())return;
+ const paths=galleryAssetKinds.flatMap(([kind,field])=>{
+   const asset=removed[field];
+   return mediaIdentifier.test(asset||'')&&asset!==kept[field]?[base+'/'+kind+'/'+asset]:[];
+ });
+ await Promise.allSettled(paths.map(path=>galleryRequest(path,{method:'DELETE'})));
+}
+async function writeGalleryMedia(base,previous,media,write,update=false){
+ try{
+   await write();
+ }catch(error){
+   if(['permission-denied','invalid-argument'].includes(error.code)){
+     await discardUnlinkedGalleryMedia(base,media,previous);
+   }
+   throw error;
+ }
+ if(update)await discardUnlinkedGalleryMedia(base,previous,{...previous,...media});
+}
 async function readGalleryMedia(data,value,previous,base){
  const photo=selectedMediaFile(data,'photoFile','image'),video=selectedMediaFile(data,'videoFile','video');
  const fields=readSharedMediaFields(value,{
    photo:photo||(!data.removePhotoAsset&&previous.photoAsset),
    video:video||(!data.removeVideoAsset&&previous.videoAsset)
  });
- for(const [kind,field,file,remove] of [['image','photoAsset',photo,data.removePhotoAsset],['video','videoAsset',video,data.removeVideoAsset]]){
-   fields[field]=remove?'':previous[field]||'';
-   if(file){
-     const id=crypto.randomUUID();
-     await uploadGalleryMedia(base+'/'+kind+'/'+id,file);
-     fields[field]=id;
-     fields[kind==='image'?'photoUrl':'videoUrl']='';
+ try{
+   for(const [kind,field,file,remove] of [['image','photoAsset',photo,data.removePhotoAsset],['video','videoAsset',video,data.removeVideoAsset]]){
+     fields[field]=remove?'':previous[field]||'';
+     if(file){
+       const id=crypto.randomUUID();
+       await uploadGalleryMedia(base+'/'+kind+'/'+id,file);
+       fields[field]=id;
+       fields[kind==='image'?'photoUrl':'videoUrl']='';
+     }
    }
+ }catch(error){
+   await discardUnlinkedGalleryMedia(base,fields,previous);
+   throw error;
  }
  return fields;
 }
@@ -6728,7 +6753,10 @@ async function onAction(btn) {
     return;
   case 'delete-post':if(!state.posts.some(post=>post.id===id&&post.userId===me())||!confirm('Excluir esta publicação definitivamente?'))return;
     await attempt(async()=>{
+      const uid=me(),post=state.posts.find(item=>item.id===id);
       await firebase.deleteDoc(ref('posts',id));
+      if(me()===uid&&post?.userId===uid)await discardUnlinkedGalleryMedia(galleryBase(uid,id),post);
+      if(me()!==uid)return;
       if(state.modal==='post-options'&&state.postEditor?.id===id){
         if(state.postEditor.previous==='comments')closeModal();else returnFromPostEditor();
       }
@@ -6936,7 +6964,8 @@ document.addEventListener('submit',async(event)=>{
     if(content!==post.content)updates.content=content;
     for(const [key,value] of Object.entries(media))if(value!==(post[key]||''))updates[key]=value;
     if(Object.keys(updates).length){
-      await firebase.updateDoc(ref('posts',post.id),{...updates,editedAt:firebase.serverTimestamp()});
+      await writeGalleryMedia(galleryBase(uid,post.id),post,updates,
+        ()=>firebase.updateDoc(ref('posts',post.id),{...updates,editedAt:firebase.serverTimestamp()}),true);
       if(me()!==uid)return;
       showToast('Publicação atualizada.');
     }
@@ -6957,7 +6986,7 @@ document.addEventListener('submit',async(event)=>{
     if(me()!==uid)return;
     const mediaFields=Object.fromEntries(Object.entries(media).filter(([,value])=>value));
     const payload={userId:uid,userName:myName(),userAvatar:state.profile.avatar,location:myLocation(),hobby:val('hobby'),content,...mediaFields,format:val('format'),likes:[],createdAt:now(),...(groupId?{groupId}:{}),...(eventRecapId?{eventRecapId}:{}),...(groupId&&introduction?{groupIntroduction:true}:{})};
-    if(destination)await firebase.setDoc(destination,payload);
+    if(destination)await writeGalleryMedia(galleryBase(uid,destination.id),{},media,()=>firebase.setDoc(destination,payload));
     else await firebase.addDoc(col('posts'),payload);
     const saved=readPostDraft(key);
     if(key&&originalDraft?.content===data.content&&Object.keys(media).every(name=>originalDraft[name]===(data[name]||''))&&JSON.stringify(saved)===JSON.stringify(originalDraft))removePostDraft(key);
@@ -7191,12 +7220,16 @@ document.addEventListener('submit',async(event)=>{
     const uid=me();
     if(!uid)return;
     if(!location&&state.editProfileCity)throw new Error('Informe sua cidade para manter o acesso à sala local.');
-    const media=galleryPilotAllowed()?await readGalleryMedia(data,val,state.profile,galleryBase(uid)):readSharedMediaFields(val);
+    const profile=state.profile||{},base=galleryBase(uid);
+    const media=galleryPilotAllowed()?await readGalleryMedia(data,val,profile,base):readSharedMediaFields(val);
     if(me()!==uid)return;
+    for(const [,field] of galleryAssetKinds){
+      if(media[field]===(profile[field]||''))delete media[field];
+    }
     const batch=firebase.writeBatch(db);
     batch.update(memberRef(uid),{name,location:'Brasil',avatar:avatarValue,bio:val('bio'),hobbies,...media});
     if(location&&location!=='Brasil')batch.set(privateProfileCityRef(uid),{location});
-    await batch.commit();
+    await writeGalleryMedia(base,profile,media,()=>batch.commit(),true);
     if(me()!==uid)return;
     closeModal();showToast('Perfil atualizado!');
   });return;
