@@ -4355,3 +4355,24 @@ test('gallery requires the pilot page and a permitted signed-in account', () => 
   run("state.user={uid:'outside'}");
   assert.doesNotMatch(run('sharedMediaFields()'),/name="photoFile"|name="videoFile"/);
 });
+
+test('gallery cleanup follows successful writes and preserves current uploads on uncertain failures', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
+  const run=code=>vm.runInContext(code,context);
+  const requests=[];
+  context.requests=requests;
+  await run(`
+    state.user={uid:'reader'};galleryPilotUid='reader';
+    galleryRequest=async(path,request)=>requests.push([request.method,path]);
+    const previous={photoAsset:'aaaaaaaa-1111-2222-3333-444444444444',videoAsset:'bbbbbbbb-1111-2222-3333-444444444444'};
+    const next={photoAsset:'cccccccc-1111-2222-3333-444444444444'};
+    const folder='gallery/reader/profile';
+    writeGalleryMedia(folder,previous,next,async()=>requests.push(['saved']),true)
+  `);
+  assert.deepEqual(requests.map(row=>Array.from(row)),[['saved'],['DELETE','gallery/reader/profile/image/aaaaaaaa-1111-2222-3333-444444444444']]);
+  requests.length=0;
+  await assert.rejects(run("writeGalleryMedia(folder,previous,next,async()=>{throw Object.assign(new Error('offline'),{code:'unavailable'});},true)"),/offline/);
+  assert.equal(requests.length,0);
+  await assert.rejects(run("writeGalleryMedia(folder,previous,next,async()=>{throw Object.assign(new Error('denied'),{code:'permission-denied'});},true)"),/denied/);
+  assert.deepEqual(requests.map(row=>Array.from(row)),[['DELETE','gallery/reader/profile/image/cccccccc-1111-2222-3333-444444444444']]);
+});
