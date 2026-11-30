@@ -76,3 +76,16 @@ test('audio download returns private bytes only for a current message', async ()
     assert.deepEqual(denied.calls, []);
   }
 });
+
+test('only the author can retry cleanup after the audio message is deleted', async () => {
+  const options = { method: 'DELETE', config: pilot };
+  const own = { audioAsset: true, senderId: 'one', deletedAt: true };
+  const allowed = await call({ ...options, message: own });
+  assert.equal(allowed.res.code, 204);
+  assert.deepEqual(allowed.calls, [['delete', 'directAudio/one/one_two/message', undefined]]);
+  for (const message of [{ ...own, deletedAt: false }, { ...own, senderId: 'two' }]) {
+    const denied = await call({ ...options, message });
+    assert.equal(denied.res.code, 403);
+    assert.deepEqual(denied.calls, []);
+  }
+});
