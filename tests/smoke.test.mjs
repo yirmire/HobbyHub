@@ -4492,3 +4492,43 @@ test('mobile gallery imports copy the selected bytes and infer a missing media t
     uploadGalleryMedia('test',{type:'video/mp4',file:{arrayBuffer:async()=>{throw new Error('unavailable');}}})
   `),/Não foi possível ler o arquivo escolhido/);
 });
+
+test('media reports distinguish the selected attachment and submit only the selected private message', async () => {
+  const handlers={}, context=appContext(handlers);
+  const run=code=>vm.runInContext(code,context);
+  context.FormData=function(){return [['reason','Conteúdo impróprio'],['details','Revisar']];};
+  run(`
+    state.user={uid:'reader'};
+    const mediaPost={id:'post',userId:'author',photoUrl:'https://example.test/photo.jpg',videoUrl:'https://example.test/video.mp4'};
+    state.posts=[mediaPost];openModal=()=>{};
+  `);
+  assert.match(run("renderSharedMedia(mediaPost,'na publicação')"),/Denunciar foto/);
+  assert.match(run("renderSharedMedia(mediaPost,'na publicação')"),/Denunciar vídeo/);
+  assert.doesNotMatch(run("renderSharedMedia(mediaPost,'na prévia',true)"),/Denunciar/);
+  assert.doesNotMatch(run("renderSharedMedia({...mediaPost,userId:'reader'},'na publicação')"),/Denunciar/);
+  run("openReport('post','post','video')");
+  assert.equal(run('state.reportTarget.media'),'video');
+  run(`
+    state.chatTarget={uid:'author'};
+    state.directMessages=[
+      {id:'voice',senderId:'author',text:'Mensagem de áudio',audioAsset:true},
+      {id:'unrelated',senderId:'author',text:'Outra mensagem'}
+    ];
+    openReport('privateMessage','voice','audio')
+  `);
+  assert.equal(run('state.reportTarget.media'),'audio');
+  assert.equal(run('state.reportTarget.targetId'),'voice');
+  assert.equal(run('state.reportTarget.parentId'),'author_reader');
+  run(`
+    render=()=>{};showToast=()=>{};
+    firebase={collection:(_db,...parts)=>parts.join('/'),
+      addDoc:async(path,fields)=>{globalThis.submitted=fields;}};
+  `);
+  await handlers.submit({target:{id:'report-form'},preventDefault(){}});
+  const sent=context.submitted;
+  assert.equal(sent.reason,'áudio · Conteúdo impróprio');
+  assert.equal(sent.targetId,'voice');
+  assert.equal(sent.targetText,'Mensagem de áudio');
+  assert.equal(Object.hasOwn(sent,'media'),false);
+  assert.doesNotMatch(JSON.stringify(sent),/Outra mensagem|unrelated/);
+});
