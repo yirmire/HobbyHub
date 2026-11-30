@@ -2,7 +2,6 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import { defineString } from 'firebase-functions/params';
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { audioLimit, audioObjectPath, privateAudioHandler } from './private-audio.mjs';
 
@@ -102,7 +101,10 @@ const ports = {
     }
   },
   async deleteAudio(path, generation) {
-    await bucket().file(path).delete({ preconditionOpts: { ifGenerationMatch: generation }, ignoreNotFound: true });
+    await bucket().file(path).delete({
+      ...(generation ? { preconditionOpts: { ifGenerationMatch: generation } } : {}),
+      ignoreNotFound: true
+    });
   }
 };
 
@@ -113,12 +115,3 @@ export const privateAudio = onRequest({
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
 }, privateAudioHandler(ports));
 
-export const removePrivateAudio = onDocumentWritten({
-  region, serviceAccount, document: threadsPath + '/{threadId}/messages/{messageId}', retry: true, maxInstances: 2
-}, async event => {
-  const before = event.data?.before.data(), after = event.data?.after.data();
-  if (!audioBucketName.value() || before?.audioAsset !== true || before.deletedAt || (after && !after.deletedAt)) return;
-  const { threadId, messageId } = event.params;
-  if (typeof before.senderId !== 'string' || !/^[A-Za-z0-9_-]{1,180}$/.test(before.senderId)) return;
-  await bucket().file(audioObjectPath(before.senderId, threadId, messageId)).delete({ ignoreNotFound: true });
-});
