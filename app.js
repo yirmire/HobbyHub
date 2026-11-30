@@ -12,6 +12,13 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+const AUDIO_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
+ && new URLSearchParams(window.location.search).get('piloto-audio')==='1';
+const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
+const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
+let privateAudioThread='';
+const privateAudioUrls=new Set();
+
 let protectedLocalChat=LOCAL_CHAT_PILOT;
 let pilotLocalRoom={id:'',messages:[],stop:null};
 let pilotCityReview={allowed:false,requests:[]};
@@ -146,6 +153,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ privateAudioThread='';
  protectedLocalChat=LOCAL_CHAT_PILOT;
  pilotLocalRoom.stop?.();
  pilotLocalRoom={id:'',messages:[],stop:null};
@@ -3523,6 +3531,77 @@ function canEditDirectMessage(message,at=now()){
  return Boolean(message&&!message.deletedAt&&message.senderId===me()&&Number.isFinite(message.createdAt)&&
    message.createdAt<=at&&at<message.createdAt+directMessageEditWindow);
 }
+function privateAudioAllowed(){
+ return AUDIO_WEB_PILOT&&Boolean(me()&&state.chatTarget?.uid&&privateAudioThread&&
+   privateAudioThread===threadId(me(),state.chatTarget.uid));
+}
+async function privateAudioRequest(path,options={}){
+ const token=await auth.currentUser.getIdToken();
+ return fetch(audioPilotOrigin+'/'+path,{
+   ...options, cache:'no-store', headers:{...options.headers,authorization:'Bearer '+token}
+ });
+}
+async function refreshPrivateAudioPilot(id){
+ if(!AUDIO_WEB_PILOT||!auth.currentUser)return;
+ const user=auth.currentUser;
+ privateAudioThread='';
+ try{
+   const response=await privateAudioRequest(id);
+   if(!response.ok||(await response.json()).enabled!==true||auth.currentUser!==user||
+      !state.chatTarget?.uid||id!==threadId(user.uid,state.chatTarget.uid))return;
+   privateAudioThread=id;
+   render();
+ }catch{ /* O texto continua disponível. */ }
+}
+function selectedPrivateAudio(file){
+ if(!privateAudioAllowed()||!file||typeof file==='string'||!file.name)return null;
+ const type={'audio/x-m4a':'audio/mp4','audio/x-wav':'audio/wav'}[file.type]||file.type;
+ if(!privateAudioTypes.has(type)||!file.size||file.size>10*1024*1024)throw new Error('Escolha um áudio compatível de até 10 MB.');
+ return {file,type};
+}
+async function sendPrivateAudio(thread,id,audio,text,replyTo){
+ const caption=btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+ const response=await privateAudioRequest(thread+'/'+id,{
+   method:'POST', body:audio.file, headers:{
+     'content-type':audio.type,'x-audio-text':caption,
+     ...(replyTo?{'x-audio-reply':replyTo}:{})
+   }
+ });
+ if(response.ok)return;
+ const details=await response.json();
+ const error=new Error(details.message||'Não foi possível enviar o áudio.');
+ if(details.code==='permission-denied')error.code=details.code;
+ throw error;
+}
+function privateAudioPlayback(id){
+ return `<div data-private-audio><button type="button" class="btn btn-outline btn-small"
+ data-action="load-private-audio" data-id="${esc(id)}">Ouvir mensagem de áudio</button>
+ <p class="mini muted" role="status"></p></div>`;
+}
+async function loadPrivateAudio(button){
+ const uid=me(), id=button.dataset.id, conversation=privateAudioThread;
+ if(!privateAudioAllowed()||!/^[A-Za-z0-9_-]{1,180}$/.test(id||''))return;
+ const panel=button.closest('[data-private-audio]');
+ if(!panel)return;
+ const status=panel.querySelector('[role=status]');
+ button.disabled=true;
+ status.textContent='Carregando áudio…';
+ try{
+   const response=await privateAudioRequest(conversation+'/'+id);
+   if(!response.ok)throw new Error('Áudio indisponível.');
+   const blob=await response.blob();
+   if(me()!==uid||privateAudioThread!==conversation||!button.isConnected)return;
+   const player=document.createElement('audio');
+   player.controls=true;
+   player.setAttribute('aria-label','Mensagem de áudio');
+   player.src=URL.createObjectURL(blob);
+   privateAudioUrls.add(player.src);
+   panel.replaceChildren(player);
+ }catch{
+   if(button.isConnected){button.disabled=false;status.textContent='Não foi possível carregar o áudio.';}
+ }
+}
+
 function renderMessages() {
  if(state.allSavedDirect)return renderAllSavedDirectMessages(state.allSavedDirect);
  const community=state.chatMode!=='direct';
@@ -3615,13 +3694,13 @@ function renderMessages() {
  ${searching?renderChatSearch(searching.query,matches.length,community):''}
  <div id="chat-log" class="chat-log" ${community?`data-community-${communitySearch||showingCommunitySaved?'search':'reading'}="${esc(readingKey)}" data-community-reading-ready="${readingReady}" data-community-history-anchor="${esc(historyAnchor||'')}"`:''}>${showingCommunitySaved?renderCommunitySavedMessages(messages,communitySaved):showingEvents?renderSharedDirectEvents(messages,state.directEventLimit):showingSaved?renderDirectSavedMessages(messages):showingLinks?renderDirectLinks(messages,state.directLinksLimit):searching?renderChatSearchMatches(matches,searching.limit,community):`
  ${!community&&start>0?`<button class="btn btn-soft" data-action="jump-direct-message" data-id="${esc(messages[Math.max(0,start-75)].id)}">Ver mensagens anteriores</button>`:''}
- ${messages.length?visibleMessages.map(m=>`${unread===m?'<div id="community-new-messages" class="community-new-messages">Novas mensagens</div>':''}<div ${community?`id="community-message-${esc(m.id)}" tabindex="-1" data-community-message="${esc(m.id)}" data-community-time="${communityMessagePosition(m).time}"`:`id="direct-message-${esc(m.id)}" tabindex="-1"`} class="chat-row ${m.senderId===me()?'mine':''}"><div class="chat-bubble">${!community&&m.deletedAt?'<em>Mensagem apagada</em>':`${m.senderId!==me()&&community?`<small>${esc(communityMessageAuthor(m))}</small>`:''}${typeof m.replyTo==='string'&&m.replyTo&&m.replyTo!==m.id?(directQuote(originals.get(m.replyTo),community)||(community?'<small>Mensagem original indisponível</small>':'')):''}${community?esc(m.text):renderDirectMessageText(m.text,m.senderId!==me())}<span style="display:block;text-align:right;font-size:9px;opacity:.65;margin-top:5px">${when(m.createdAt)}${!community&&m.editedAt?' · Editada':''}</span>${community?renderMessageMenu(m,`<button type="button" class="btn btn-soft btn-small" data-action="reply-community-message" data-id="${esc(m.id)}">Responder</button>${m.senderId!==me()&&member(m.senderId)?`<button type="button" class="btn btn-soft btn-small" data-action="mention-community-author" data-id="${esc(m.id)}">Mencionar</button>`:''}${communitySaveButton(m.id,communitySaved.has(m.id))}${m.senderId!==me()?reportButton('communityMessage',m.id,'mensagem'):''}`):renderDirectMessageMenu(m,blocked)}`}</div></div>`).join(''):`<div class="chat-empty"><span class="emoji">${community?'👋':'💌'}</span>${community?'Dê um oi à sua comunidade!':'Comece com uma mensagem simpática.'}</div>`}
+ ${messages.length?visibleMessages.map(m=>`${unread===m?'<div id="community-new-messages" class="community-new-messages">Novas mensagens</div>':''}<div ${community?`id="community-message-${esc(m.id)}" tabindex="-1" data-community-message="${esc(m.id)}" data-community-time="${communityMessagePosition(m).time}"`:`id="direct-message-${esc(m.id)}" tabindex="-1"`} class="chat-row ${m.senderId===me()?'mine':''}"><div class="chat-bubble">${!community&&m.deletedAt?'<em>Mensagem apagada</em>':`${m.senderId!==me()&&community?`<small>${esc(communityMessageAuthor(m))}</small>`:''}${typeof m.replyTo==='string'&&m.replyTo&&m.replyTo!==m.id?(directQuote(originals.get(m.replyTo),community)||(community?'<small>Mensagem original indisponível</small>':'')):''}${community?esc(m.text):renderDirectMessageText(m.text,m.senderId!==me())}${!community&&privateAudioAllowed()&&m.audioAsset===true?privateAudioPlayback(m.id):''}<span style="display:block;text-align:right;font-size:9px;opacity:.65;margin-top:5px">${when(m.createdAt)}${!community&&m.editedAt?' · Editada':''}</span>${community?renderMessageMenu(m,`<button type="button" class="btn btn-soft btn-small" data-action="reply-community-message" data-id="${esc(m.id)}">Responder</button>${m.senderId!==me()&&member(m.senderId)?`<button type="button" class="btn btn-soft btn-small" data-action="mention-community-author" data-id="${esc(m.id)}">Mencionar</button>`:''}${communitySaveButton(m.id,communitySaved.has(m.id))}${m.senderId!==me()?reportButton('communityMessage',m.id,'mensagem'):''}`):renderDirectMessageMenu(m,blocked)}`}</div></div>`).join(''):`<div class="chat-empty"><span class="emoji">${community?'👋':'💌'}</span>${community?'Dê um oi à sua comunidade!':'Comece com uma mensagem simpática.'}</div>`}
  ${!community&&end<messages.length?`<button class="btn btn-soft" data-action="jump-direct-message" data-id="${esc(messages[Math.min(messages.length-1,end+10)].id)}">Ver mensagens seguintes</button><button class="btn btn-soft" data-action="latest-direct-messages">Ir para as mais recentes</button>`:''}`}</div>
  ${protectedLocalChat&&community&&!global?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">${pilotLocalRoom.id?`Sala ativa: ${esc(pilotLocalRoom.id)}. O acesso muda após aprovação.`:'Entre na sala da cidade informada no perfil.'}</span><button type="button" class="btn btn-soft btn-small" data-action="request-pilot-room">${pilotLocalRoom.id?'Solicitar troca de cidade':'Entrar na sala local'}</button></div>`:''}
  ${protectedLocalChat&&community&&!global&&pilotCityReview.allowed?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="open-pilot-city-review">Revisar trocas de cidade</button></div>`:''}
  ${community&&!communitySearch&&!showingCommunitySaved&&messages.length?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="latest-community-messages" aria-controls="chat-log">Ir para o fim ↓</button></div>`:''}
  ${replying?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">Respondendo a</span>${directQuote(replying,community)}<button type="button" class="btn btn-soft btn-small" data-action="cancel-${community?'community':'direct'}-reply">Cancelar resposta</button></div>`:''}
- ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" required placeholder="Escreva sua mensagem..."><button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button></form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
+ ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem...">${!community&&privateAudioAllowed()?'<label class="field chat-audio-field">Anexar áudio<input class="input" type="file" name="audioFile" accept="audio/*"></label>':''}<button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button></form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
 }
 function topicSelect(selected='Arte') {return `<select name="hobby" class="select" required>${TOPICS.map(t=>`<option value="${esc(t.name)}" ${selected===t.name?'selected':''}>${t.emoji} ${esc(t.name)}</option>`).join('')}</select>`;}
 function modalWrap(title,content){
@@ -4740,6 +4819,8 @@ function render() {
  const wasVisible=Boolean(chatLog?.clientHeight);
  const chatScroll=chatLog?.scrollTop||0;const pageScroll=window.scrollY;
  captureDrafts();document.body.classList.toggle('dark',state.dark);
+ for(const url of privateAudioUrls)URL.revokeObjectURL(url);
+ privateAudioUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
  !state.user?renderAuth():renderLayout();
@@ -4855,6 +4936,7 @@ async function startDirect(uid,messageId=''){
    if(isMobileChatLayout()&&state.tab==='messages'&&!state.mobileChatOpen)state.mobileChatListScroll=window.scrollY;
    state.mobileChatOpen=true;state.mobileChatOptions=false;state.directMessageMenu=null;
    state.chatMode='direct';state.chatTarget={uid,name:p?.name||'Pessoa da comunidade'};
+   void refreshPrivateAudioPilot(id);
    state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
    const replyTo=readPrivateMessageDraft(privateMessageDraftKey(uid))?.replyTo;
    if(replyTo)state.directReply={id:replyTo};
@@ -5204,6 +5286,7 @@ async function onAction(btn) {
  const id=btn.dataset.id;
  switch(action){
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
+  case 'load-private-audio':await loadPrivateAudio(btn);return;
   case 'load-video-captions':await loadVideoCaptions(btn);return;
   case 'toggle-video-transcript':await toggleVideoTranscript(btn);return;
   case 'seek-video-transcript':seekVideoTranscript(btn);return;
@@ -7044,7 +7127,8 @@ document.addEventListener('submit',async(event)=>{
   },'busy','Não foi possível editar esta mensagem.');return;
   case 'event-chat-share-form':await sendEventChatInvites();return;
   case 'message-form':await attempt(async()=>{
-    const text=val('message');if(!text)return;
+    const audio=state.chatMode==='direct'?selectedPrivateAudio(data.audioFile):null;
+    const text=val('message')||(audio?'Mensagem de áudio':'');if(!text)return;
     const key=form.dataset.draftKey;
     const payload={senderId:me(),senderName:myName(),text,createdAt:now()};
     if(state.chatMode==='direct'){
@@ -7053,7 +7137,11 @@ document.addEventListener('submit',async(event)=>{
       const replyTo=state.directReply?.id||'';
       if(replyTo)payload.replyTo=replyTo;
       savePrivateMessageDraft(draftStorageKey,data.message,replyTo);
-      try{await firebase.addDoc(directMessagesCol(threadId(payload.senderId,peer)),payload);}
+      try{
+        const id=threadId(payload.senderId,peer),target=directMessagesCol(id);
+        if(audio)await sendPrivateAudio(id,firebase.doc(target).id,audio,text,replyTo);
+        else await firebase.addDoc(target,payload);
+      }
       catch(error){
         if(contactPilot.enabled&&error?.code==='permission-denied'&&me()===payload.senderId&&state.chatTarget?.uid===peer){openContactRequest(peer);return;}
         throw error;
