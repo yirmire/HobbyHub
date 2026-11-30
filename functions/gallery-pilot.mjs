@@ -24,19 +24,23 @@ export function galleryPilotHandler(ports) {
     if (!['GET', 'POST', 'DELETE'].includes(req.method)) return fail(405, 'Método indisponível.');
     try {
       const user = await ports.verify(token);
-      const cohort = await ports.settings();
-      if (!user?.email_verified || typeof user.uid !== 'string' || !id.test(user.uid) ||
-          cohort?.enabled !== true || !Array.isArray(cohort.uids) || !cohort.uids.includes(user.uid)) {
-        return fail(403, 'Acesso à galeria de teste indisponível.');
+      if (!user?.email_verified || typeof user.uid !== 'string' || !id.test(user.uid)) {
+        return fail(403, 'Acesso à galeria indisponível.');
       }
-      if (req.method === 'GET' && req.path === '/') return res.status(200).json({ enabled: true });
+      const cohort = await ports.settings(token);
+      if (cohort?.enabled !== true || (!cohort.open && !cohort.uids?.includes(user.uid))) {
+        return fail(403, 'Acesso à galeria indisponível.');
+      }
+      if (req.method === 'GET' && req.path === '/') {
+        return res.status(200).json({ enabled: true, open: cohort.open === true });
+      }
 
       // The storage location follows the owner and the exact document that can expose it.
       const [, scope, owner, recordId, kind, asset, extra] = req.path.split('/');
       if (!['profile', 'posts'].includes(scope) || !id.test(owner || '') || !id.test(recordId || '') ||
           (scope === 'profile' && owner !== recordId) || !Object.hasOwn(limits, kind || '') ||
           !fileId.test(asset || '') || extra !== undefined) return fail(404, 'Arquivo indisponível.');
-      if (!cohort.uids.includes(owner) || (req.method !== 'GET' && user.uid !== owner)) {
+      if ((!cohort.open && !cohort.uids?.includes(owner)) || (req.method !== 'GET' && user.uid !== owner)) {
         return fail(403, 'Arquivo indisponível.');
       }
       const path = [scope, owner, recordId, kind, asset].join('/');
@@ -45,6 +49,9 @@ export function galleryPilotHandler(ports) {
         if (Buffer.isBuffer(bytes) && bytes.length > limits[kind]) return fail(413, 'O arquivo é grande demais.');
         const type = req.get('content-type');
         if (!isSupported(kind, type, bytes)) return fail(415, 'Formato de mídia incompatível.');
+        if (cohort.open && !await ports.reserveUpload(owner)) {
+          return fail(429, 'Você atingiu o limite diário de envios da galeria. Tente novamente amanhã.');
+        }
         if (!await ports.save(path, bytes, type)) return fail(409, 'O arquivo já existe.');
         return res.status(201).json({ asset });
       }
@@ -57,6 +64,10 @@ export function galleryPilotHandler(ports) {
         return res.status(204).send();
       }
       if (!linked) return fail(404, 'Arquivo indisponível.');
+      if (scope === 'posts' && record.groupId !== undefined &&
+          (!id.test(record.groupId) || !await ports.isGroupMember(record.groupId, user.uid, token))) {
+        return fail(404, 'Arquivo indisponível.');
+      }
       const file = await ports.read(path, limits[kind]);
       if (!file) return fail(404, 'Arquivo indisponível.');
       if (!isSupported(kind, file.type, file.bytes)) return fail(415, 'Formato de mídia incompatível.');

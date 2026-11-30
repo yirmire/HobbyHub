@@ -4356,6 +4356,24 @@ test('gallery requires the pilot page and a permitted signed-in account', () => 
   assert.doesNotMatch(run('sharedMediaFields()'),/name="photoFile"|name="videoFile"/);
 });
 
+test('the normal site offers gallery uploads only after the server opens access', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'reader'};
+    auth={currentUser:{uid:'reader',emailVerified:true,getIdToken:async()=> 'test'}};
+    render=()=>{};
+    globalThis.fetch=async()=>({ok:true,json:async()=>({enabled:true,open:false})});
+    refreshGalleryPilot('reader')
+  `);
+  assert.doesNotMatch(run('sharedMediaFields()'),/name="photoFile"/);
+  await run(`
+    globalThis.fetch=async()=>({ok:true,json:async()=>({enabled:true,open:true})});
+    refreshGalleryPilot('reader')
+  `);
+  assert.match(run('sharedMediaFields()'),/name="photoFile"/);
+});
+
 test('gallery cleanup follows successful writes and preserves current uploads on uncertain failures', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
   const run=code=>vm.runInContext(code,context);
