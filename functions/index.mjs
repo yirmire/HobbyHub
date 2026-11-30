@@ -3,20 +3,21 @@ import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import { defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
-import { audioLimit, audioObjectPath, privateAudioHandler } from './private-audio.mjs';
+import { audioLimit, privateAudioHandler } from './private-audio.mjs';
+import { galleryPilotHandler } from './gallery-pilot.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
 const audioBucketName = defineString('HOBBYHUB_PRIVATE_AUDIO_BUCKET', { default: '' });
 const audioPilotParticipants = defineString('HOBBYHUB_AUDIO_PILOT_UIDS', { default: '' });
+const galleryBucketName = defineString('HOBBYHUB_PRIVATE_GALLERY_BUCKET', { default: '' });
+const galleryPilotParticipants = defineString('HOBBYHUB_GALLERY_PILOT_UIDS', { default: '' });
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
-const bucket = () => getStorage(app).bucket(audioBucketName.value());
-const threadsPath = 'artifacts/' + project + '/dm_threads';
-const firestoreUrl = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/' + threadsPath;
+const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 
 async function asMember(path, token, options = {}) {
-  return fetch(firestoreUrl + '/' + path, {
+  return fetch(firestoreRoot + '/' + path, {
     ...options,
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     signal: AbortSignal.timeout(10000)
@@ -46,15 +47,14 @@ const ports = {
       (!record.validSince || Number(record.validSince) <= decoded.auth_time) ? decoded : null;
   },
   async settings() {
-    const uids = [...new Set(audioPilotParticipants.value().split(',').map(uid => uid.trim()).filter(Boolean))];
-    return { enabled: Boolean(audioBucketName.value()) && uids.length === 2 && uids.every(uid => /^[A-Za-z0-9_-]{1,180}$/.test(uid)), uids };
+    return pilotSettings(audioBucketName, audioPilotParticipants);
   },
   async readThread(threadId, token) {
-    const fields = await readFields(threadId, token);
+    const fields = await readFields('dm_threads/' + threadId, token);
     return fields && { participants: fields.participants?.arrayValue?.values?.map(uid => uid.stringValue) };
   },
   async readMessage(threadId, messageId, token) {
-    const fields = await readFields(threadId + '/messages/' + messageId, token);
+    const fields = await readFields('dm_threads/' + threadId + '/messages/' + messageId, token);
     return fields && {
       senderId: fields.senderId?.stringValue,
       audioAsset: fields.audioAsset?.booleanValue === true,
@@ -62,7 +62,7 @@ const ports = {
     };
   },
   async createMessage(threadId, messageId, token, message) {
-    const response = await asMember(threadId + '/messages/' + messageId + '?currentDocument.exists=false', token, {
+    const response = await asMember('dm_threads/' + threadId + '/messages/' + messageId + '?currentDocument.exists=false', token, {
       method: 'PATCH',
       body: JSON.stringify({ fields: {
         senderId: str(message.senderId),
@@ -73,8 +73,17 @@ const ports = {
       } })
     });
     return response.status;
-  },
-  async saveAudio(path, bytes, type) {
+  }
+};
+
+function pilotSettings(bucket, participants) {
+  const uids = [...new Set(participants.value().split(',').map(uid => uid.trim()).filter(Boolean))];
+  return { enabled: Boolean(bucket.value()) && uids.length === 2 && uids.every(uid => /^[A-Za-z0-9_-]{1,180}$/.test(uid)), uids };
+}
+function objects(config) {
+  const bucket = () => getStorage(app).bucket(config.value());
+  return {
+  async save(path, bytes, type) {
     const file = bucket().file(path);
     try {
       await file.save(bytes, {
@@ -89,10 +98,10 @@ const ports = {
       throw error;
     }
   },
-  async readAudio(path) {
+  async read(path, limit) {
     try {
       const [metadata] = await bucket().file(path).getMetadata();
-      if (Number(metadata.size) > audioLimit || !metadata.generation) return null;
+      if (Number(metadata.size) > limit || !metadata.generation) return null;
       const [bytes] = await bucket().file(path, { generation: metadata.generation }).download();
       return { bytes, type: metadata.contentType };
     } catch (error) {
@@ -100,18 +109,37 @@ const ports = {
       throw error;
     }
   },
-  async deleteAudio(path, generation) {
+  async remove(path, generation) {
     await bucket().file(path).delete({
       ...(generation ? { preconditionOpts: { ifGenerationMatch: generation } } : {}),
       ignoreNotFound: true
     });
   }
-};
+  };
+}
 
 const region = 'southamerica-east1';
 const serviceAccount = 'hobbyhub-private-audio@' + project + '.iam.gserviceaccount.com';
+const audioObjects = objects(audioBucketName);
 export const privateAudio = onRequest({
   region, serviceAccount, cors: ['https://www.hobbyhub.app.br'],
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
-}, privateAudioHandler(ports));
+}, privateAudioHandler({
+  ...ports, saveAudio: audioObjects.save, deleteAudio: audioObjects.remove,
+  readAudio: path => audioObjects.read(path, audioLimit)
+}));
+
+export const privateGallery = onRequest({
+  region, serviceAccount: 'hobbyhub-private-gallery@' + project + '.iam.gserviceaccount.com',
+  cors: ['https://www.hobbyhub.app.br'], memory: '256MiB',
+  timeoutSeconds: 45, maxInstances: 2, concurrency: 2
+}, galleryPilotHandler({
+  verify: ports.verify,
+  settings: async () => pilotSettings(galleryBucketName, galleryPilotParticipants),
+  async readRecord(scope, recordId, token) {
+    const fields = await readFields('public/data/' + (scope === 'profile' ? 'members' : 'posts') + '/' + recordId, token);
+    return fields && Object.fromEntries(['uid', 'userId', 'photoAsset', 'videoAsset'].map(name => [name, fields[name]?.stringValue]));
+  },
+  ...objects(galleryBucketName)
+}));
 
