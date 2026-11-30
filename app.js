@@ -12,8 +12,7 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
-const AUDIO_WEB_PILOT=window.location.hostname==='www.hobbyhub.app.br'
- && new URLSearchParams(window.location.search).get('piloto-audio')==='1';
+const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
@@ -2594,6 +2593,8 @@ const pendingCaptionTracks=new WeakMap();
 
 const uploadedMediaLimits={image:5*1024*1024,video:30*1024*1024};
 const galleryTypes={image:/^image\/(jpeg|png|webp)$/,video:/^video\/(mp4|webm|quicktime)$/};
+const galleryTypesByExtension={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',
+ mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'};
 const mediaIdentifier=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function galleryPilotAllowed(){
  return GALLERY_WEB&&Boolean(galleryPilotUid&&galleryPilotUid===me());
@@ -2623,17 +2624,28 @@ async function galleryRequest(path,options={}){
 function selectedMediaFile(data,name,kind){
  const file=data[name];
  if(!galleryPilotAllowed()||!file||typeof file==='string'||!file.name)return null;
- if(!galleryTypes[kind].test(file.type)||!file.size||file.size>uploadedMediaLimits[kind]){
+ const extension=file.name.split('.').pop().toLowerCase();
+ const type=file.type&&file.type!=='application/octet-stream'?file.type:galleryTypesByExtension[extension];
+ if(!galleryTypes[kind].test(type)||!file.size||file.size>uploadedMediaLimits[kind]){
    throw new Error('Escolha um arquivo compatível de até '+uploadedMediaLimits[kind]/1024/1024+' MB.');
  }
- return file;
+ return {file,type};
 }
-async function uploadGalleryMedia(path,file){
+async function uploadGalleryMedia(path,{file,type}){
+ // Read the selected file before passing it to fetch. Mobile gallery providers can supply temporary files.
+ let bytes;
+ try{bytes=await file.arrayBuffer();}
+ catch{throw new Error('Não foi possível ler o arquivo escolhido. Salve uma cópia no celular e selecione-a novamente.');}
+ if(bytes.byteLength!==file.size)throw new Error('O arquivo mudou após a seleção. Escolha-o novamente.');
+ const body=new Blob([bytes],{type});
  let response;
  try{
-   response=await galleryRequest(path,{method:'POST',body:file,headers:{'content-type':file.type}});
+   response=await galleryRequest(path,{method:'POST',body,headers:{'content-type':type}});
  }catch(error){
    rememberInterruptedGalleryUpload(path);
+   if(error?.name==='TypeError'){
+     throw new Error('O envio foi interrompido. Confira sua conexão e tente enviar o arquivo novamente.');
+   }
    throw error;
  }
  if(response.status>=500)rememberInterruptedGalleryUpload(path);
@@ -2807,8 +2819,8 @@ function previewSharedMedia(form){
    }
    status.textContent='Prévia da mídia';
    preview.innerHTML=renderSharedMedia(media,'na prévia',true);
-   if(photo)preview.append(uploadedMediaElement(photo,'image',media.photoDescription||'Prévia da foto'));
-   if(video)preview.append(uploadedMediaElement(video,'video','Prévia do vídeo'));
+   if(photo)preview.append(uploadedMediaElement(photo.file,'image',media.photoDescription||'Prévia da foto'));
+   if(video)preview.append(uploadedMediaElement(video.file,'video','Prévia do vídeo'));
  } catch(error) {
    status.textContent=error.message;
  }
@@ -3718,7 +3730,7 @@ function canEditDirectMessage(message,at=now()){
    message.createdAt<=at&&at<message.createdAt+directMessageEditWindow);
 }
 function privateAudioAllowed(){
- return AUDIO_WEB_PILOT&&Boolean(me()&&state.chatTarget?.uid&&privateAudioThread&&
+ return AUDIO_WEB&&Boolean(me()&&state.chatTarget?.uid&&privateAudioThread&&
    privateAudioThread===threadId(me(),state.chatTarget.uid));
 }
 async function privateAudioRequest(path,options={}){
@@ -3728,7 +3740,7 @@ async function privateAudioRequest(path,options={}){
  });
 }
 async function refreshPrivateAudioPilot(id){
- if(!AUDIO_WEB_PILOT||!auth.currentUser)return;
+ if(!AUDIO_WEB||!auth.currentUser?.emailVerified)return;
  const user=auth.currentUser;
  privateAudioThread='';
  try{
