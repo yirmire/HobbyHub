@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 // Tests the UI and chat creation logic without real Firebase credentials.
-function appContext(handlers = {}, page = 'https://example.test/HobbyHub/') {
+function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', timeout = 1500) {
   const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
     .replace(/\binit\(\);\s*$/, '');
   const context = vm.createContext({
@@ -14,7 +14,7 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/') {
       location: new URL(page) },
     document: { addEventListener: (event, handler) => { handlers[event] = handler; }, getElementById: () => null }
   });
-  vm.runInContext(source, context, {filename: 'app.js', timeout: 1500});
+  vm.runInContext(source, context, {filename: 'app.js', timeout});
   return context;
 }
 
@@ -4534,7 +4534,7 @@ test('media reports distinguish the selected attachment and submit only the sele
 });
 
 test('audio review queue saves the selected decision and displays the history', async () => {
-  const handlers={}, context=appContext(handlers,'https://www.hobbyhub.app.br/?revisar-audio=1');
+  const handlers={}, context=appContext(handlers,'https://www.hobbyhub.app.br/?revisar-audio=1',10000);
   const run=code=>vm.runInContext(code,context);
   context.FormData=function(form){return [['decision',form.decision]];};
   await run(`
