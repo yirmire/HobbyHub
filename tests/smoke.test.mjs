@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 // Tests the UI and chat creation logic without real Firebase credentials.
-function appContext(handlers = {}, page = 'https://example.test/HobbyHub/') {
+function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', timeout = 1500) {
   const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
     .replace(/\binit\(\);\s*$/, '');
   const context = vm.createContext({
@@ -14,7 +14,7 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/') {
       location: new URL(page) },
     document: { addEventListener: (event, handler) => { handlers[event] = handler; }, getElementById: () => null }
   });
-  vm.runInContext(source, context, {filename: 'app.js', timeout: 1500});
+  vm.runInContext(source, context, {filename: 'app.js', timeout});
   return context;
 }
 
@@ -4533,9 +4533,10 @@ test('media reports distinguish the selected attachment and submit only the sele
   assert.doesNotMatch(JSON.stringify(sent),/Outra mensagem|unrelated/);
 });
 
-test('audio review queue loads pending reports and only writes review metadata', async () => {
-  const context=appContext({},'https://www.hobbyhub.app.br/?revisar-audio=1');
+test('audio review queue saves the selected decision and displays the history', async () => {
+  const handlers={}, context=appContext(handlers,'https://www.hobbyhub.app.br/?revisar-audio=1',10000);
   const run=code=>vm.runInContext(code,context);
+  context.FormData=function(form){return [['decision',form.decision]];};
   await run(`
     state.user={uid:'reviewer'};
     auth={currentUser:state.user};render=()=>{};showToast=()=>{};
@@ -4544,9 +4545,10 @@ test('audio review queue loads pending reports and only writes review metadata',
     firebase={collection:(_db,...path)=>path.join('/'),doc:(_db,...path)=>path.join('/'),
       where:(field,operator,value)=>filters.push([field,operator,value]),
       limit:n=>filters.push(['limit',n]),query:()=>({}),
-      getDocsFromServer:async()=>({docs:completed?[]:[{id:'selected',data:()=>({
-        reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1
-      })}]}),
+      getDocsFromServer:async()=>({docs:filters.at(-4)[2]==='reviewed'
+        ?[{id:'selected',data:()=>({reason:'áudio · Outro',createdAt:1,decision:'refer'})},
+          {id:'legacy',data:()=>({reason:'áudio · Outro',createdAt:1})}]
+        :completed?[]:[{id:'selected',data:()=>({reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1})}]}),
       updateDoc:async(path,data)=>{globalThis.reviewWrite={path,data};completed=true;},
       serverTimestamp:()=> 'server-time'};
     loadAudioReviewQueue()
@@ -4557,7 +4559,14 @@ test('audio review queue loads pending reports and only writes review metadata',
   assert.deepEqual(Array.from(run('filters[0]')),['status','==','pending']);
   assert.deepEqual(Array.from(run('filters[1]')),['targetType','==','privateMessage']);
   assert.deepEqual(Array.from(run('filters[3]')),['limit',25]);
-  await run("onAction({dataset:{action:'complete-audio-review',id:'selected'}})");
-  assert.deepEqual({...context.reviewWrite.data},{status:'reviewed',reviewedAt:'server-time',reviewedBy:'reviewer'});
+  const submit=decision=>handlers.submit({target:{id:'review-audio-item-form-selected',decision,hasAttribute:()=>true},preventDefault(){}});
+  await submit('invalid');
+  assert.equal(context.reviewWrite,undefined);
+  await submit('refer');
+  assert.deepEqual({...context.reviewWrite.data},{status:'reviewed',decision:'refer',reviewedAt:'server-time',reviewedBy:'reviewer'});
   assert.match(run('renderAudioReviewQueue()'),/Nenhuma denúncia/);
+  await run("onAction({dataset:{action:'load-audio-review-history'}})");
+  assert.match(run('renderAudioReviewQueue()'),/Encaminhar para análise/);
+  assert.match(run('renderAudioReviewQueue()'),/Decisão não registrada/);
+  assert.doesNotMatch(run('renderAudioReviewQueue()'),/Concluir revisão/);
 });

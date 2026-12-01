@@ -1350,14 +1350,15 @@ service cloud.firestore {
         return appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true
           && exists(/databases/$(database)/documents/artifacts/$(appId)/audioReportReviewers/$(request.auth.uid));
       }
-      function pendingAudioReport(report) {
-        return report.status == 'pending' && report.targetType == 'privateMessage'
+      function audioReport(report) {
+        return report.targetType == 'privateMessage'
           && report.reason in ['áudio · Spam', 'áudio · Assédio ou ofensa', 'áudio · Golpe ou fraude',
             'áudio · Conteúdo impróprio', 'áudio · Outro'];
       }
       function validAudioReviewCompletion(data) {
-        return changedOnly(['status', 'reviewedAt', 'reviewedBy'])
-          && data.status == 'reviewed' && data.reviewedAt == request.time && data.reviewedBy == request.auth.uid;
+        return changedOnly(['status', 'reviewedAt', 'reviewedBy', 'decision'])
+          && data.status == 'reviewed' && data.reviewedAt == request.time && data.reviewedBy == request.auth.uid
+          && data.decision in ['no_action', 'refer'];
       }
       function reviewableAudio(report) {
         let message = get(/databases/$(database)/documents/artifacts/$(appId)/dm_threads/$(report.parentId)/messages/$(report.targetId)).data;
@@ -1367,8 +1368,9 @@ service cloud.firestore {
       allow get: if audioReviewer() && resource.data.targetType == 'privateMessage'
         && resource.data.reason.matches('áudio · .*')
         && reviewableAudio(resource.data);
-      allow list: if audioReviewer() && request.query.limit <= 25 && pendingAudioReport(resource.data);
-      allow update: if audioReviewer() && pendingAudioReport(resource.data)
+      allow list: if audioReviewer() && request.query.limit <= 25 && audioReport(resource.data)
+        && resource.data.status in ['pending', 'reviewed'];
+      allow update: if audioReviewer() && audioReport(resource.data) && resource.data.status == 'pending'
         && validAudioReviewCompletion(request.resource.data);
       allow create: if loggedIn()
         && request.resource.data.reporterId == request.auth.uid

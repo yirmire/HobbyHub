@@ -17,6 +17,7 @@ const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions
 const audioReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('revisar-audio')==='1';
 const audioReviewReasons=['Spam','Assédio ou ofensa','Golpe ou fraude','Conteúdo impróprio','Outro'];
+const audioReviewDecisions=Object.freeze({no_action:'Nenhuma ação necessária',refer:'Encaminhar para análise'});
 let audioReviewQueue=null;
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
@@ -3787,34 +3788,46 @@ async function reviewReportedAudio(form,id){
 }
 function renderAudioReviewQueue(){
  const queue=audioReviewQueue;
+ const history=queue?.status==='reviewed';
  return `<div class="form-stack">
- <button class="btn btn-soft" type="button" data-action="load-audio-review-queue" ${queue?.loading?'disabled':''}>${queue?'Atualizar pendências':'Ver denúncias pendentes'}</button>
+ <div class="toggle-row">
+ <button class="btn btn-soft" type="button" data-action="load-audio-review-queue" aria-pressed="${Boolean(queue&&!history)}" ${queue?.loading?'disabled':''}>Pendentes</button>
+ <button class="btn btn-soft" type="button" data-action="load-audio-review-history" aria-pressed="${history}" ${queue?.loading?'disabled':''}>Histórico</button>
+ </div>
  ${queue?.loading?'<p role="status">Carregando denúncias…</p>':''}
  ${queue?.error?`<p role="status">${esc(queue.error)}</p>`:''}
- ${queue&&!queue.loading&&!queue.error&&!queue.items.length?'<p role="status">Nenhuma denúncia de áudio pendente.</p>':''}
+ ${queue&&!queue.loading&&!queue.error&&!queue.items.length?`<p role="status">${history?'Nenhuma denúncia de áudio revisada.':'Nenhuma denúncia de áudio pendente.'}</p>`:''}
  ${queue?.items.map(item=>`<article class="card" style="padding:12px">
  <strong>${esc(item.reason)}</strong> <small>${esc(when(item.createdAt))}</small>
  ${item.details?`<p>${esc(item.details)}</p>`:''}
+ ${history?`<p><strong>${esc(audioReviewDecisions[item.decision]||'Decisão não registrada')}</strong>
+ ${item.reviewedAt?`<small>Revisada em ${esc(item.reviewedAt.toDate().toLocaleString('pt-BR'))}</small>`:''}</p>`:''}
  <form id="review-audio-item-form-${esc(item.id)}" data-audio-review-item class="form-stack">
  <button class="btn btn-outline btn-small" type="button" data-action="play-audio-review-item" data-id="${esc(item.id)}">Ouvir áudio denunciado</button>
  <p role="status" class="muted"></p><div data-review-player></div>
- <button class="btn btn-soft btn-small" type="button" data-action="complete-audio-review" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Marcar como revisada</button>
- </form></article>`).join('')||''}</div>`;
+ ${history?'':`<label class="field">Decisão
+ <select class="select" name="decision" required><option value="">Escolher decisão</option>
+ ${Object.entries(audioReviewDecisions).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
+ <button class="btn btn-soft btn-small" type="submit" ${state.busy?'disabled':''}>Concluir revisão</button>`}
+ </form></article>`).join('')||''}
+ ${history&&queue.cursor?`<button class="btn btn-soft" type="button" data-action="load-more-audio-reviews">Ver próximas revisões</button>`:''}</div>`;
 }
-async function loadAudioReviewQueue(){
+async function loadAudioReviewQueue(status='pending',cursor=null){
  const user=auth.currentUser;
  if(!audioReviewPage||!user||audioReviewQueue?.loading)return;
- const queue={loading:true,items:[],error:''};
+ const queue={status,loading:true,items:[],error:''};
  audioReviewQueue=queue;
  render();
  try{
-   const reports=firebase.query(col('reports'),firebase.where('status','==','pending'),
+   const reports=firebase.query(col('reports'),firebase.where('status','==',status),
      firebase.where('targetType','==','privateMessage'),
-     firebase.where('reason','in',audioReviewReasons.map(reason=>'áudio · '+reason)),firebase.limit(25));
+     firebase.where('reason','in',audioReviewReasons.map(reason=>'áudio · '+reason)),firebase.limit(25),
+     ...(cursor?[firebase.startAfter(cursor)]:[]));
    const snapshot=await firebase.getDocsFromServer(reports);
    if(auth.currentUser!==user||audioReviewQueue!==queue)return;
    queue.items=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}))
-     .sort((a,b)=>b.createdAt-a.createdAt);
+     .sort((a,b)=>status==='reviewed'?Number(b.reviewedAt?.toMillis?.()||0)-Number(a.reviewedAt?.toMillis?.()||0):b.createdAt-a.createdAt);
+   queue.cursor=snapshot.docs.length===25?snapshot.docs.at(-1):null;
  }catch(error){
    if(audioReviewQueue===queue)queue.error=error.code==='permission-denied'
      ?'A fila está disponível apenas para a conta autorizada.':'Não foi possível carregar as denúncias. Tente novamente.';
@@ -5647,13 +5660,9 @@ async function onAction(btn) {
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'load-audio-review-queue':await loadAudioReviewQueue();return;
+  case 'load-audio-review-history':await loadAudioReviewQueue('reviewed');return;
+  case 'load-more-audio-reviews':if(audioReviewQueue?.status==='reviewed'&&audioReviewQueue.cursor)await loadAudioReviewQueue('reviewed',audioReviewQueue.cursor);return;
   case 'play-audio-review-item':if(btn.form)await reviewReportedAudio(btn.form,id);return;
-  case 'complete-audio-review':await attempt(async()=>{
-    if(!audioReviewPage||!audioReviewQueue?.items.some(item=>item.id===id)||!me())return;
-    await firebase.updateDoc(ref('reports',id),{status:'reviewed',reviewedAt:firebase.serverTimestamp(),reviewedBy:me()});
-    await loadAudioReviewQueue();
-    showToast('Denúncia marcada como revisada.');
-  });return;
   case 'stop-voice':if(voiceDraft?.recorder?.state==='recording')voiceDraft.recorder.stop();return;
   case 'discard-voice':if(!state.busy){clearVoiceDraft();render();}return;
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
@@ -7151,6 +7160,17 @@ document.addEventListener('submit',async(event)=>{
  event.preventDefault();
  const data=Object.fromEntries(new FormData(form));
  const val=(key)=>String(data[key]||'').trim();
+ if(form.hasAttribute?.('data-audio-review-item')){
+   const id=form.id.slice('review-audio-item-form-'.length),decision=val('decision');
+   await attempt(async()=>{
+     if(!audioReviewPage||audioReviewQueue?.status!=='pending'||!me()||
+        !audioReviewQueue.items.some(item=>item.id===id)||!Object.hasOwn(audioReviewDecisions,decision))return;
+     await firebase.updateDoc(ref('reports',id),{status:'reviewed',decision,reviewedAt:firebase.serverTimestamp(),reviewedBy:me()});
+     await loadAudioReviewQueue();
+     showToast('Decisão registrada.');
+   });
+   return;
+ }
  switch(form.id){
   case 'review-audio-form':await reviewReportedAudio(form,val('reportId'));return;
   case 'reset-form':await attempt(async()=>{
