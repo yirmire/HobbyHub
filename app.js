@@ -22,15 +22,16 @@ function supportsMobilePush(){
  return window.location.hostname==='www.hobbyhub.app.br'&&typeof Notification!=='undefined'&&
    Boolean(navigator.serviceWorker)&&typeof PushManager!=='undefined'&&Boolean(globalThis.crypto?.subtle);
 }
-async function enableMobilePush(quiet=false){
+async function enableMobilePush(){
  const user=auth.currentUser;
  if(!user||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
- if((quiet?Notification.permission:await Notification.requestPermission())!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
+ if(await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
  const sdk=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js');
  if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
  const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
  const token=await sdk.getToken(sdk.getMessaging(firebase.getApp()),{vapidKey:webPushKey,serviceWorkerRegistration:worker});
- if(!token||auth.currentUser!==user)return;
+ if(auth.currentUser!==user)return;
+ if(!token)throw new Error('Não foi possível registrar este aparelho. Tente novamente.');
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
  if(auth.currentUser!==user)return;
  const id=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -41,25 +42,33 @@ async function enableMobilePush(quiet=false){
  await batch.commit();
  localStorage.setItem(pushDeviceKey(user.uid),id);
  localStorage.setItem(pushDeviceKey(user.uid)+':renewed',String(Date.now()));
- if(!quiet)showToast('Avisos neste aparelho ativados.');
+ showToast('Avisos neste aparelho ativados.');
 }
 async function disableMobilePush(uid){
  const id=currentPushDevice(uid);
  if(!id)return;
+ if(navigator.onLine===false)throw new Error('Conecte-se à internet para desativar os avisos neste aparelho.');
+ let timer;
  try{
-   await firebase.deleteDoc(pushDeviceRef(id));
- }catch(error){
-   const sdk=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js');
-   if(!await sdk.deleteToken(sdk.getMessaging(firebase.getApp())))throw error;
+   await Promise.race([firebase.deleteDoc(pushDeviceRef(id)),new Promise((_,reject)=>{
+     timer=setTimeout(()=>reject(new Error('Não foi possível desativar os avisos. Tente novamente.')),4000);
+   })]);
+ }finally{
+   clearTimeout(timer);
  }
  localStorage.removeItem(pushDeviceKey(uid));
  localStorage.removeItem(pushDeviceKey(uid)+':renewed');
 }
 function renewMobilePush(uid){
- if(!supportsMobilePush()||Notification.permission!=='granted'||!currentPushDevice(uid))return;
+ const id=currentPushDevice(uid);
+ if(!id||!supportsMobilePush()||Notification.permission!=='granted')return;
  try{
    const renewed=Number(localStorage.getItem(pushDeviceKey(uid)+':renewed')||0);
-   if(Date.now()-renewed>86400000)void enableMobilePush(true).catch(()=>{});
+   if(Date.now()-renewed>86400000){
+     void firebase.updateDoc(pushDeviceRef(id),{updatedAt:firebase.serverTimestamp()}).then(()=>{
+       if(currentPushDevice(uid)===id)localStorage.setItem(pushDeviceKey(uid)+':renewed',String(Date.now()));
+     }).catch(()=>{});
+   }
  }catch{}
 }
 const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
