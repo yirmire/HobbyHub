@@ -34,6 +34,17 @@ export function privateAudioHandler(ports) {
         return fail(403, 'Áudio indisponível.');
       }
       const [, threadId, messageId, extra] = req.path.split('/');
+      if (threadId === '_review' && req.method === 'GET' && id.test(messageId || '') && extra === undefined) {
+        const report = await ports.readAudioReport(messageId, token);
+        if (!report || ![report.sender, report.thread, report.message].every(value => typeof value === 'string' && id.test(value))) {
+          return fail(404, 'Áudio denunciado indisponível.');
+        }
+        const audio = await ports.readAudio(audioObjectPath(report.sender, report.thread, report.message));
+        if (!audio || !matchesAudioHeader(audio.type, audio.bytes) || audio.bytes.length > audioLimit) {
+          return fail(404, 'Áudio denunciado indisponível.');
+        }
+        return res.status(200).type(audio.type).send(audio.bytes);
+      }
       if (!id.test(threadId || '') || extra !== undefined) return fail(404, 'Conversa indisponível.');
       const thread = await ports.readThread(threadId, token);
       const participants = thread?.participants;

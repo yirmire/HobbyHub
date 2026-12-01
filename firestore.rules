@@ -1346,6 +1346,16 @@ service cloud.firestore {
 
     // Usuários podem enviar denúncias; a análise é administrativa no Firebase.
     match /artifacts/{appId}/public/data/reports/{reportId} {
+      function reviewableAudio(report) {
+        let message = get(/databases/$(database)/documents/artifacts/$(appId)/dm_threads/$(report.parentId)/messages/$(report.targetId)).data;
+        return message.get('audioAsset', false) == true && !('deletedAt' in message)
+          && message.senderId == report.targetUserId && message.senderId != report.reporterId;
+      }
+      allow get: if appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/artifacts/$(appId)/audioReportReviewers/$(request.auth.uid))
+        && resource.data.targetType == 'privateMessage'
+        && resource.data.reason.matches('áudio · .*')
+        && reviewableAudio(resource.data);
       allow create: if loggedIn()
         && request.resource.data.reporterId == request.auth.uid
         && validText(request.resource.data.targetId, 1, 200)
@@ -1356,7 +1366,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'createdAt'])
             && request.resource.data.createdAt is number)
           || validModerationReport(appId, request.resource.data));
-      allow read, update, delete: if false;
+      allow list, update, delete: if false;
     }
 
     function canTriageProductFeedback(appId) {
