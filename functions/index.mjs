@@ -64,6 +64,14 @@ const ports = {
       deletedAt: Object.hasOwn(fields, 'deletedAt')
     };
   },
+  async readAudioReport(reportId, token) {
+    const fields = await readFields('public/data/reports/' + reportId, token, true);
+    return fields && {
+      sender: fields.targetUserId?.stringValue,
+      thread: fields.parentId?.stringValue,
+      message: fields.targetId?.stringValue
+    };
+  },
   async createMessage(threadId, messageId, token, message) {
     const response = await asMember('dm_threads/' + threadId + '/messages/' + messageId + '?currentDocument.exists=false', token, {
       method: 'PATCH',

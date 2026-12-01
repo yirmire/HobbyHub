@@ -14,6 +14,8 @@ const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostna
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
+const audioReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
+ new URLSearchParams(window.location.search).get('revisar-audio')==='1';
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
 let voiceDraft=null;
@@ -1249,6 +1251,14 @@ function renderEventNotices() {
 }
 function renderLayout() {
  if(!state.profile)return `<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
+ if(audioReviewPage)return `<main class="main-column"><section class="card" style="max-width:560px;margin:2rem auto;padding:20px">
+ <h1>Revisar áudio denunciado</h1>
+ <form id="review-audio-form" class="form-stack">
+ <label class="field">Código da denúncia<input class="input" name="reportId" maxlength="180" pattern="[A-Za-z0-9_\\-]+" required></label>
+ <button class="btn btn-primary" type="submit">Carregar áudio</button>
+ <p role="status" class="muted"></p><div data-review-player></div></form>
+ <a href="./">Voltar ao HobbyHub</a>
+ </section></main>`;
  const content={home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
@@ -3745,6 +3755,30 @@ async function privateAudioRequest(path,options={}){
  return fetch(audioPilotOrigin+'/'+path,{
    ...options, cache:'no-store', headers:{...options.headers,authorization:'Bearer '+token}
  });
+}
+async function reviewReportedAudio(form,id){
+ if(!audioReviewPage||!auth.currentUser?.emailVerified||!/^[A-Za-z0-9_-]{1,180}$/.test(id))return;
+ const user=auth.currentUser;
+ const status=form.querySelector('[role=status]');
+ const panel=form.querySelector('[data-review-player]');
+ const previous=panel.querySelector('audio');
+ if(previous){URL.revokeObjectURL(previous.src);privateMediaUrls.delete(previous.src);}
+ panel.replaceChildren();
+ const button=form.querySelector('button');
+ button.disabled=true;
+ status.textContent='Carregando áudio…';
+ try{
+   const response=await privateAudioRequest('_review/'+id);
+   if(!response.ok)throw new Error('Áudio indisponível ou acesso restrito.');
+   const audio=await response.blob();
+   if(auth.currentUser!==user||!form.isConnected)return;
+   panel.replaceChildren(uploadedMediaElement(audio,'audio','Áudio denunciado'));
+   status.textContent='';
+ }catch{
+   if(form.isConnected)status.textContent='Áudio indisponível ou acesso restrito.';
+ }finally{
+   if(form.isConnected)button.disabled=false;
+ }
 }
 async function refreshPrivateAudioPilot(id){
  if(!AUDIO_WEB||!auth.currentUser?.emailVerified)return;
@@ -7068,6 +7102,7 @@ document.addEventListener('submit',async(event)=>{
  const data=Object.fromEntries(new FormData(form));
  const val=(key)=>String(data[key]||'').trim();
  switch(form.id){
+  case 'review-audio-form':await reviewReportedAudio(form,val('reportId'));return;
   case 'reset-form':await attempt(async()=>{
     await firebase.sendPasswordResetEmail(auth,val('email'),accountEmailSettings());
     state.authMode='login';state.drafts.clear();

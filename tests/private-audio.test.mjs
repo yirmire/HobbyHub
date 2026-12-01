@@ -7,13 +7,14 @@ wav.write('RIFF', 0);
 wav.write('WAVE', 8);
 const fields = { status: 'permitted' };
 
-async function call({ method = 'POST', path = '/one_two/message', token = 'session', config, message, participants, written = 200, verified = true, quota = true } = {}) {
+async function call({ method = 'POST', path = '/one_two/message', token = 'session', config, message, participants, written = 200, verified = true, quota = true, report } = {}) {
   const calls = [];
   const handler = privateAudioHandler({
     verify: async () => ({ uid: 'one', email_verified: verified }),
     settings: async () => config,
     readThread: async () => ({ participants: participants ?? ['one', 'two'] }),
     readMessage: async () => message,
+    readAudioReport: async reportId => { calls.push(['report', reportId]); return report; },
     reserveAudioUpload: async () => quota,
     saveAudio: async object => { calls.push(['save', object]); return '5'; },
     deleteAudio: async (object, generation) => calls.push(['delete', object, generation]),
@@ -40,6 +41,15 @@ async function call({ method = 'POST', path = '/one_two/message', token = 'sessi
 }
 
 const pilot = { enabled: true, uids: ['one', 'two'] };
+test('a reviewer can read only the object resolved from an authorized report', async () => {
+  const options={method:'GET',path:'/_review/report',config:{enabled:true,open:true}};
+  const denied=await call(options);
+  assert.equal(denied.res.code,404);
+  assert.deepEqual(denied.calls,[['report','report']]);
+  const allowed=await call({...options,report:{sender:'other',thread:'other_peer',message:'selected'}});
+  assert.equal(allowed.res.code,200);
+  assert.deepEqual(allowed.calls,[['report','report'],['read','directAudio/other/other_peer/selected']]);
+});
 test('general audio access requires verification, conversation membership and available upload quota', async () => {
   const config = { enabled: true, open: true };
   const options = { config, participants: ['one', 'new-member'] };
