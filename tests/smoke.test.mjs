@@ -4595,3 +4595,23 @@ test('audio review queue saves the selected decision and displays the history', 
   assert.deepEqual({...context.statusWrite.data},{status:'completed',updatedAt:'server-time'});
   assert.match(run('renderAudioReviewQueue()'),/Nenhum caso em acompanhamento/);
 });
+
+test('mobile notification list includes relevant posts and unread direct conversations', () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/',10000);
+  const run=code=>vm.runInContext(code,context);
+  const types=()=>Array.from(run('notificationItems().map(item=>item.type)'));
+  run(`
+    state.user={uid:'reader'};state.profile={location:'Brasil'};
+    state.followingIds=['author'];state.groupNewsReadsLoaded=true;
+    state.groups=[{id:'joined',members:['reader']},{id:'outside',members:['author']}];
+    state.posts=[{id:'feed',userId:'author',createdAt:now()-100},
+      {id:'community',userId:'other',groupId:'joined',createdAt:now()-200},
+      {id:'unrelated',userId:'author',groupId:'outside',createdAt:now()-300}];
+    state.threads=[{id:'author_reader',participants:['author','reader']}];
+    state.latestInboundAt.set('author_reader',now()-400);
+  `);
+  for(const type of ['direct-inbound','group-publication','followed-publication'])assert.ok(types().includes(type));
+  assert.equal(run("notificationItems().some(item=>item.postId==='unrelated')"),false);
+  run("state.mutedCommunityIds.add('joined');state.blockedIds=['author'];");
+  for(const type of ['direct-inbound','group-publication','followed-publication'])assert.equal(types().includes(type),false);
+});

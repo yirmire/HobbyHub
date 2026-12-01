@@ -907,7 +907,7 @@ const notificationCategoryByType=new Map([
  ['poll-open','polls'],['poll-result','polls'],['event-bulletin','bulletins'],
  ['saved-event-change','savedEvents'],['follow','interactions'],['comment','interactions'],['comment-reply','interactions'],['testimonial','interactions'],['group-welcome','interactions']
 ]);
-const communityNoticeTypes=new Set(['event-hobby-alert','poll-open','poll-result','event-bulletin','saved-event-change','weekly-question']);
+const communityNoticeTypes=new Set(['event-hobby-alert','poll-open','poll-result','event-bulletin','saved-event-change','weekly-question','group-publication']);
 function watchFollowedPosts(){
  const uid=me(),available=new Set(state.posts.map(post=>post.id));
  const watches=state.followedPostWatches;
@@ -1002,6 +1002,33 @@ function renderEventHobbyAlerts(){
 function notificationItems(){
  const items=state.notifications.map(item=>({...item,key:item.id}));
  const uid=me();
+ if(uid){
+   for(const thread of state.threads){
+     const actorId=thread.participants?.find(id=>id!==uid),createdAt=state.latestInboundAt.get(thread.id);
+     if(actorId&&createdAt&&unreadThread(thread.id)&&!directThreadMuted(thread.id)&&!isArchivedDirectThread(thread.id)){
+       items.push({type:'direct-inbound',actorId,createdAt,key:'direct-inbound:'+thread.id});
+     }
+   }
+   const followed=new Set(state.followingIds);
+   const joined=new Set(state.groups.filter(group=>group.members?.includes(uid)).map(group=>group.id));
+   const recent=now()-7*86400000;
+   const blocked=new Set(state.blockedIds);
+   for(const post of state.posts){
+     if(post.userId===uid||!Number.isFinite(post.createdAt)||post.createdAt<recent||post.createdAt>now())continue;
+     const isGroup=joined.has(post.groupId);
+     if(isGroup?!isUnseenGroupPost(post,uid,blocked,now()):post.groupId||!followed.has(post.userId))continue;
+     items.push({type:isGroup?'group-publication':'followed-publication',actorId:post.userId,
+       groupId:post.groupId,postId:post.id,createdAt:post.createdAt,key:'publication:'+post.id});
+   }
+   for(const mode of ['global','community']){
+     const position=readCommunityPosition(communityReadingKey(mode));
+     if(!position)continue;
+     const latest=chatMessages(mode).findLast(message=>message.id&&message.senderId!==uid&&!blocked.has(message.senderId)
+       &&compareCommunityPositions(communityMessagePosition(message),position)>0);
+     if(latest)items.push({type:'community-inbound',mode,actorId:latest.senderId,
+       createdAt:latest.createdAt,key:'community-inbound:'+mode+':'+latest.id});
+   }
+ }
  if(uid&&state.notificationSettings.interactions!==false){
    const blocked=new Set(state.blockedIds);
    for(const post of state.posts){
@@ -1135,6 +1162,10 @@ function renderNotifications(){
    const group=state.groups.find(group=>group.id===item.groupId);
    const message={
      follow:actor+' começou a seguir você.',
+     'direct-inbound':actor+' enviou uma mensagem direta.',
+     'community-inbound':item.mode==='global'?'Nova mensagem no chat global.':'Nova mensagem no chat da sua comunidade.',
+     'followed-publication':actor+' fez uma nova publicação.',
+     'group-publication':'Nova publicação em '+(group?.name||'uma comunidade')+'.',
      comment:actor+' comentou na sua publicação.',
      'comment-reply':actor+' respondeu ao seu comentário.',
      'followed-comment':actor+' comentou em uma publicação que você acompanha.',
@@ -1156,9 +1187,11 @@ function renderNotifications(){
      'event-answer':'Sua pergunta foi respondida · '+(state.events.find(event=>event.id===item.eventId)?.title||'Evento')
    }[item.type];
    const label={follow:'Abrir perfil',comment:'Abrir comentários','comment-reply':'Ver resposta','followed-comment':'Ver comentário',testimonial:'Ver depoimentos','group-welcome':'Abrir apresentação','weekly-question':'Abrir conversa',report:'Abrir denúncias','poll-open':'Abrir enquete','poll-result':'Ver resultado','event-answer':'Ver resposta','event-seat':'Ver vaga','event-reminder':'Ver evento','event-hobby-alert':'Ver evento','event-bulletin':'Ler recado','saved-event-change':'Ver evento','confirmed-event-cancellation':'Ver evento','feedback-resolved':item.hasResolution?'Ver resposta':'Ver feedback','feedback-resumed':'Ver feedback','product-news':'Ver novidades'}[item.type];
+   const actionLabel=label||({ 'direct-inbound':'Abrir conversa','community-inbound':'Abrir chat',
+     'followed-publication':'Abrir publicação','group-publication':'Abrir publicação' })[item.type];
    const changes=item.event?eventChangeDescriptions(item.event).map(change=>`<li>${esc(change)}</li>`).join(''):'';
    const date=item.type==='product-news'?productNewsDate.format(item.time):when(item.time);
-   return `<div class="card" style="padding:12px"><p>${isUnread?'<strong>Novo · </strong>':''}${esc(message)}</p>${changes?`<ul class="mini" style="padding-left:20px">${changes}</ul>`:''}<div class="toggle-row" style="flex-wrap:wrap"><small>${date}</small><button class="text-action" data-action="open-notification" data-id="${esc(item.readKey)}">${label}</button>
+   return `<div class="card" style="padding:12px"><p>${isUnread?'<strong>Novo · </strong>':''}${esc(message)}</p>${changes?`<ul class="mini" style="padding-left:20px">${changes}</ul>`:''}<div class="toggle-row" style="flex-wrap:wrap"><small>${date}</small><button class="text-action" data-action="open-notification" data-id="${esc(item.readKey)}">${actionLabel}</button>
    ${item.searchId?`<button type="button" class="text-action" data-action="view-saved-event-search-news" data-id="${esc(item.searchId)}">Ver novidades</button>`:''}
    ${isUnread?`<button class="text-action" data-action="read-notification" data-id="${esc(item.readKey)}" aria-label="Marcar como lida: ${esc(message)}">Marcar como lida</button>`:''}</div></div>`;
  }).join('');
@@ -4649,10 +4682,10 @@ function renderModal() {
  if(state.modal==='my-audio-reports'){
    const labels={received:'Recebida',in_review:'Em análise',completed:'Concluída'};
    const statuses=myAudioReports?.items||[];
-   return modalWrap('Minhas denúncias',`<p class="muted">Acompanhe o andamento das suas denúncias de áudio.</p>
+   return modalWrap('Minhas denúncias',`<p class="muted">Acompanhe denúncias de áudio e de mídia em publicações das suas comunidades.</p>
    ${myAudioReports?.loading?'<p role="status">Carregando…</p>':myAudioReports?.error?'<p role="status">Não foi possível carregar as denúncias.</p>':
-    statuses.length?`<div class="form-stack">${statuses.map(item=>`<div class="card" style="padding:12px"><strong>${esc(labels[item.status])}</strong>
-     <small>${esc(item.updatedAt?.toDate?.().toLocaleString('pt-BR')||'')}</small></div>`).join('')}</div>`:'<p role="status">Nenhuma denúncia de áudio para acompanhar.</p>'}
+    statuses.length?`<div class="form-stack">${statuses.map(item=>`<div class="card" style="padding:12px"><strong>${item.groupId?'Mídia da comunidade':'Áudio'} · ${esc(labels[item.status])}</strong>
+     <small>${esc(item.updatedAt?.toDate?.().toLocaleString('pt-BR')||'')}</small></div>`).join('')}</div>`:'<p role="status">Nenhuma denúncia para acompanhar.</p>'}
    <button type="button" class="btn btn-soft" data-action="my-audio-reports">Atualizar</button>`);
  }
  if(state.modal==='contact-request-send'&&contactPilot.enabled){
@@ -5657,6 +5690,11 @@ function openReport(type,id,media='') {
  state.reportTarget=Object.hasOwn(mediaReportLabels,media)?{...target,media}:target;
  openModal('report');
 }
+function trackGroupMediaReport(write,groupId,id,report,status){
+ if(report.targetType!=='post'||!report.reporterId||!(/^(foto|vídeo) · .+/.test(report.reason)))return;
+ write.set(ref('members',report.reporterId,'groupMediaReportStatuses',id),
+   {groupId,status,updatedAt:firebase.serverTimestamp()});
+}
 async function loadPersonTestimonials(uid) {
  const author=me();
  try {
@@ -5685,9 +5723,10 @@ async function onAction(btn) {
     const loading={loading:true};
     myAudioReports=loading;openModal('my-audio-reports');
     try{
-      const query=firebase.query(col('members',uid,'audioReportStatuses'),firebase.orderBy('updatedAt','desc'),firebase.limit(25));
-      const snapshot=await firebase.getDocsFromServer(query);
-      if(myAudioReports===loading&&me()===uid)myAudioReports={items:snapshot.docs.map(doc=>doc.data())};
+      const snapshots=await Promise.all(['audioReportStatuses','groupMediaReportStatuses'].map(collection=>
+        firebase.getDocsFromServer(firebase.query(col('members',uid,collection),firebase.orderBy('updatedAt','desc'),firebase.limit(25)))));
+      if(myAudioReports===loading&&me()===uid)myAudioReports={items:snapshots.flatMap(snapshot=>snapshot.docs.map(doc=>doc.data()))
+        .sort((a,b)=>(b.updatedAt?.toMillis?.()||0)-(a.updatedAt?.toMillis?.()||0)).slice(0,25)};
     }catch{if(myAudioReports===loading)myAudioReports={error:true};}
     if(me()===uid&&state.modal==='my-audio-reports')render();
     return;
@@ -6089,12 +6128,14 @@ async function onAction(btn) {
     }
     const reportRef=ref('groups',group.id,'reports',id);
     const status=await firebase.runTransaction(db,async transaction=>{
-      if((await transaction.get(reportRef)).data()?.status!=='pending')throw new Error('Esta denúncia já foi revisada.');
+      const current=(await transaction.get(reportRef)).data();
+      if(current?.status!=='pending')throw new Error('Esta denúncia já foi revisada.');
       const post=(await transaction.get(ref('posts',report.postId))).data();
       const visible=post?.groupId===group.id
         && (!report.commentId||(await transaction.get(ref('posts',report.postId,'comments',report.commentId))).exists());
       const status=visible?'kept':'unavailable';
       transaction.update(reportRef,{status,reviewedBy:uid,reviewedAt:firebase.serverTimestamp(),moderationId:''});
+      trackGroupMediaReport(transaction,group.id,id,current,'completed');
       return status;
     });
     if(me()!==uid)return;
@@ -6289,6 +6330,9 @@ async function onAction(btn) {
     if(!notice)return;
     if(notice.type==='event-answer'&&!state.eventsLoaded){showToast('Aguarde a agenda carregar para abrir a resposta.');return;}
     markNotificationsRead([notice]);
+    if(notice.type==='direct-inbound'){closeModal();await startDirect(notice.actorId);return;}
+    if(notice.type==='community-inbound'){closeModal();await onAction({dataset:{action:'chat-community',value:notice.mode}});return;}
+    if(['group-publication','followed-publication'].includes(notice.type)){openComments(notice.postId);return;}
     if(notice.type==='product-news'){openModal('product-news');return;}
     if(notice.type==='feedback-resolved'||notice.type==='feedback-resumed'){openMyProductFeedback(notice.feedbackId);return;}
     if(notice.type==='event-bulletin'){
@@ -7503,11 +7547,15 @@ document.addEventListener('submit',async(event)=>{
       const snapshot=target.commentId?(await transaction.get(content)).data():post;
       if(!snapshot)throw new Error('Este comentário já está indisponível.');
       const reportRef=target.reportId?ref('groups',target.groupId,'reports',target.reportId):null;
-      if(reportRef&&(await transaction.get(reportRef)).data()?.status!=='pending')throw new Error('Esta denúncia já foi revisada.');
+      const report=reportRef?(await transaction.get(reportRef)).data():null;
+      if(reportRef&&report?.status!=='pending')throw new Error('Esta denúncia já foi revisada.');
       transaction.set(entryRef,{postId:target.postId,...(target.commentId?{commentId:target.commentId,comment:snapshot}:{post}),reason,removedBy:uid,removedAt:firebase.serverTimestamp()});
       transaction.set(pointer,{groupId:target.groupId,entryId:entryRef.id});
       transaction.delete(content);
-      if(reportRef)transaction.update(reportRef,{status:'removed',reviewedBy:uid,reviewedAt:firebase.serverTimestamp(),moderationId:entryRef.id});
+      if(reportRef){
+        transaction.update(reportRef,{status:'removed',reviewedBy:uid,reviewedAt:firebase.serverTimestamp(),moderationId:entryRef.id});
+        trackGroupMediaReport(transaction,target.groupId,target.reportId,report,'completed');
+      }
     });
     if(me()!==uid)return;
     if(state.groupRemoval===target&&state.modal==='moderate-post'){
@@ -7683,10 +7731,17 @@ document.addEventListener('submit',async(event)=>{
     const {media,...record}=target;
     const reason=media?`${mediaReportLabels[media]} · ${val('reason')}`:val('reason');
     const fields={reporterId:me(),reason,details:val('details')};
-    if(target.groupId)await firebase.addDoc(col('groups',target.groupId,'reports'),{
-      ...fields,targetType:target.targetType,postId:target.postId,commentId:target.commentId,
-      text:target.targetText,createdAt:firebase.serverTimestamp(),status:'pending'
-    });
+    if(target.groupId){
+      const reports=col('groups',target.groupId,'reports');
+      const payload={...fields,targetType:target.targetType,postId:target.postId,commentId:target.commentId,
+        text:target.targetText,createdAt:firebase.serverTimestamp(),status:'pending'};
+      if(media==='photo'||media==='video'){
+        const report=firebase.doc(reports),batch=firebase.writeBatch(db);
+        batch.set(report,payload);
+        trackGroupMediaReport(batch,target.groupId,report.id,payload,'received');
+        await batch.commit();
+      }else await firebase.addDoc(reports,payload);
+    }
     else if(record.targetType==='privateMessage'&&media==='audio'){
       const report=firebase.doc(col('reports'));
       const batch=firebase.writeBatch(db);
