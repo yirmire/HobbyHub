@@ -1,10 +1,14 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import { defineBoolean, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
+import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
+import { createMobilePushSender } from './mobile-push.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -130,6 +134,46 @@ function objects(config) {
 }
 
 const region = 'southamerica-east1';
+const pushOptions = {
+  region, serviceAccount: 'hobbyhub-mobile-push@' + project + '.iam.gserviceaccount.com',
+  maxInstances: 2, concurrency: 4, timeoutSeconds: 120
+};
+const pushRoot = 'artifacts/' + project + '/';
+const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project);
+const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
+
+export const pushDirectMessage = pushOnCreate('dm_threads/{threadId}/messages/{messageId}', event => {
+  const data = event.data?.data();
+  if (!data || data.deletedAt) return;
+  return sendPush({ kind:'direct', actor:data.senderId, threadId:event.params.threadId, tag:'direct-'+event.params.threadId });
+});
+export const pushPublication = pushOnCreate('public/data/posts/{postId}', event => {
+  const data = event.data?.data();
+  if (!data) return;
+  return sendPush({ kind:data.groupId?'group':'post', actor:data.userId, groupId:data.groupId,
+    tag:data.groupId?'group-'+data.groupId:'feed' });
+});
+export const pushGlobalMessage = pushOnCreate('public/data/messages/{messageId}', event => {
+  const data = event.data?.data();
+  if (data?.scope !== 'global') return;
+  return sendPush({ kind:'global', actor:data.senderId, tag:'global-chat' });
+});
+export const pushCommunityMessage = pushOnCreate('localChatRooms/{cityId}/messages/{messageId}', event => {
+  const data = event.data?.data();
+  if (!data) return;
+  return sendPush({ kind:'local', actor:data.senderId, cityId:event.params.cityId, tag:'community-chat' });
+});
+export const pushGroupEvent = pushOnCreate('public/data/events/{eventId}', event => {
+  const data = event.data?.data();
+  if (!data?.groupId || data.cancelled) return;
+  return sendPush({ kind:'group', actor:data.createdBy, groupId:data.groupId, tag:'group-event-'+data.groupId });
+});
+export const pushGroupEventChange = onDocumentUpdated({...pushOptions,document:pushRoot+'public/data/events/{eventId}'}, event => {
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if(!before||!after?.groupId||after.revision===before.revision)return;
+  return sendPush({kind:'group',actor:after.createdBy,groupId:after.groupId,tag:'group-event-'+after.groupId});
+});
+
 const serviceAccount = 'hobbyhub-private-audio@' + project + '.iam.gserviceaccount.com';
 const audioObjects = objects(audioBucketName);
 const galleryObjects = objects(galleryBucketName);
