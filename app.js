@@ -19,6 +19,7 @@ const audioReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
 const audioReviewReasons=['Spam','Assédio ou ofensa','Golpe ou fraude','Conteúdo impróprio','Outro'];
 const audioReviewDecisions=Object.freeze({no_action:'Nenhuma ação necessária',refer:'Encaminhar para análise'});
 let audioReviewQueue=null;
+let myAudioReports=null;
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
 let voiceDraft=null;
@@ -163,6 +164,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ myAudioReports=null;
  audioReviewQueue=null;
  clearVoiceDraft();
  galleryPilotUid='';
@@ -3017,7 +3019,7 @@ function renderProfile() {
  ${renderProfileMedia(p)}
  ${(p.hobbies||[]).length?`<div class="interest-row">${p.hobbies.map(h=>`<span class="pill">${emoji(h)} ${esc(h)}</span>`).join('')}</div>`:''}
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
- <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
+ <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
  <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
  <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>
@@ -4644,6 +4646,15 @@ function renderMyCommentActivity(){
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
 function renderModal() {
+ if(state.modal==='my-audio-reports'){
+   const labels={received:'Recebida',in_review:'Em análise',completed:'Concluída'};
+   const statuses=myAudioReports?.items||[];
+   return modalWrap('Minhas denúncias',`<p class="muted">Acompanhe o andamento das suas denúncias de áudio.</p>
+   ${myAudioReports?.loading?'<p role="status">Carregando…</p>':myAudioReports?.error?'<p role="status">Não foi possível carregar as denúncias.</p>':
+    statuses.length?`<div class="form-stack">${statuses.map(item=>`<div class="card" style="padding:12px"><strong>${esc(labels[item.status])}</strong>
+     <small>${esc(item.updatedAt?.toDate?.().toLocaleString('pt-BR')||'')}</small></div>`).join('')}</div>`:'<p role="status">Nenhuma denúncia de áudio para acompanhar.</p>'}
+   <button type="button" class="btn btn-soft" data-action="my-audio-reports">Atualizar</button>`);
+ }
  if(state.modal==='contact-request-send'&&contactPilot.enabled){
    return modalWrap('Pedir contato',`<div class="form-stack"><p>Enviar um pedido de contato para ${esc(member(contactPilot.peer)?.name||'esta pessoa')}?</p><button type="button" class="btn btn-primary" data-action="send-contact-request">Enviar pedido</button></div>`);
  }
@@ -5668,6 +5679,19 @@ async function onAction(btn) {
  const id=btn.dataset.id;
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
+  case 'my-audio-reports':{
+    const uid=me();
+    if(!uid)return;
+    const loading={loading:true};
+    myAudioReports=loading;openModal('my-audio-reports');
+    try{
+      const query=firebase.query(col('members',uid,'audioReportStatuses'),firebase.orderBy('updatedAt','desc'),firebase.limit(25));
+      const snapshot=await firebase.getDocsFromServer(query);
+      if(myAudioReports===loading&&me()===uid)myAudioReports={items:snapshot.docs.map(doc=>doc.data())};
+    }catch{if(myAudioReports===loading)myAudioReports={error:true};}
+    if(me()===uid&&state.modal==='my-audio-reports')render();
+    return;
+  }
   case 'load-audio-review-queue':await loadAudioReviewQueue();return;
   case 'load-audio-review-history':await loadAudioReviewQueue('reviewed');return;
   case 'load-audio-review-followup':await loadAudioReviewQueue('followup');return;
@@ -7174,18 +7198,26 @@ document.addEventListener('submit',async(event)=>{
    const id=form.id.slice('review-audio-item-form-'.length),decision=val('decision');
    await attempt(async()=>{
      const queue=audioReviewQueue;
-     if(!audioReviewPage||!me()||!queue?.items.some(item=>item.id===id))return;
+     const item=queue?.items.find(item=>item.id===id);
+     if(!audioReviewPage||!me()||!item)return;
+     const saveStatus=async(fields,status)=>{
+       const batch=firebase.writeBatch(db);
+       batch.update(ref('reports',id),fields);
+       batch.set(ref('members',item.reporterId,'audioReportStatuses',id),{status,updatedAt:firebase.serverTimestamp()});
+       await batch.commit();
+     };
      if(queue.status==='followup'){
        const resolve=event.submitter?.value==='resolve',note=val('followupNote');
        if(note.length>500)return;
-       await firebase.updateDoc(ref('reports',id),{followupNote:note,followupAt:firebase.serverTimestamp(),
-         followupBy:me(),...(resolve?{status:'resolved'}:{})});
+       const fields={followupNote:note,followupAt:firebase.serverTimestamp(),followupBy:me()};
+       if(resolve)await saveStatus({...fields,status:'resolved'},'completed');
+       else await firebase.updateDoc(ref('reports',id),fields);
        await loadAudioReviewQueue('followup');
        showToast(resolve?'Caso marcado como resolvido.':'Nota interna salva.');
        return;
      }
      if(queue.status!=='pending'||!Object.hasOwn(audioReviewDecisions,decision))return;
-     await firebase.updateDoc(ref('reports',id),{status:'reviewed',decision,reviewedAt:firebase.serverTimestamp(),reviewedBy:me()});
+     await saveStatus({status:'reviewed',decision,reviewedAt:firebase.serverTimestamp(),reviewedBy:me()},decision==='refer'?'in_review':'completed');
      await loadAudioReviewQueue();
      showToast('Decisão registrada.');
    });
@@ -7655,7 +7687,13 @@ document.addEventListener('submit',async(event)=>{
       ...fields,targetType:target.targetType,postId:target.postId,commentId:target.commentId,
       text:target.targetText,createdAt:firebase.serverTimestamp(),status:'pending'
     });
-    else await firebase.addDoc(col('reports'),{...record,...fields,createdAt:now()});
+    else if(record.targetType==='privateMessage'&&media==='audio'){
+      const report=firebase.doc(col('reports'));
+      const batch=firebase.writeBatch(db);
+      batch.set(report,{...record,...fields,createdAt:now()});
+      batch.set(ref('members',me(),'audioReportStatuses',report.id),{status:'received',updatedAt:firebase.serverTimestamp()});
+      await batch.commit();
+    }else await firebase.addDoc(col('reports'),{...record,...fields,createdAt:now()});
     if(state.modal==='report'&&state.reportTarget===target)closeModal();
     showToast('Denúncia registrada para análise.');
   });return;

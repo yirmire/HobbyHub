@@ -1344,17 +1344,47 @@ service cloud.firestore {
       }
     }
 
+    function audioReviewer(appId) {
+      return appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/artifacts/$(appId)/audioReportReviewers/$(request.auth.uid));
+    }
+    function audioReport(report) {
+      return report.targetType == 'privateMessage'
+        && report.reason in ['áudio · Spam', 'áudio · Assédio ou ofensa', 'áudio · Golpe ou fraude',
+          'áudio · Conteúdo impróprio', 'áudio · Outro'];
+    }
+    function audioReportPublicStatus(report) {
+      return report.status == 'pending' ? 'received'
+        : (report.status == 'reviewed' && report.get('decision', '') == 'refer' ? 'in_review' : 'completed');
+    }
+    function audioReportStatusPath(appId, uid, reportId) {
+      return /databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(uid)/audioReportStatuses/$(reportId);
+    }
+    function matchingAudioReportStatus(appId, reportId, report) {
+      let status = getAfter(audioReportStatusPath(appId, report.reporterId, reportId)).data;
+      return status.status == audioReportPublicStatus(report) && status.updatedAt == request.time;
+    }
+    match /artifacts/{appId}/public/data/members/{uid}/audioReportStatuses/{reportId} {
+      function validStatus(data, report) {
+        return data.keys().hasOnly(['status', 'updatedAt']) && data.updatedAt == request.time
+          && report.reporterId == uid && audioReport(report)
+          && report.status in ['pending', 'reviewed', 'resolved']
+          && data.status == audioReportPublicStatus(report);
+      }
+      function reportPath() {
+        return /databases/$(database)/documents/artifacts/$(appId)/public/data/reports/$(reportId);
+      }
+      allow get, list: if isMe(uid);
+      allow create: if validStatus(request.resource.data, getAfter(reportPath()).data)
+        && ((isMe(uid) && !exists(reportPath()) && request.resource.data.status == 'received')
+          || (audioReviewer(appId) && exists(reportPath()) && request.resource.data.status != 'received'));
+      allow update: if audioReviewer(appId) && validStatus(request.resource.data, getAfter(reportPath()).data)
+        && ((resource.data.status == 'received' && request.resource.data.status in ['in_review', 'completed'])
+          || (resource.data.status == 'in_review' && request.resource.data.status == 'completed'));
+      allow delete: if false;
+    }
     // Usuários podem enviar denúncias; a análise é administrativa no Firebase.
     match /artifacts/{appId}/public/data/reports/{reportId} {
-      function audioReviewer() {
-        return appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true
-          && exists(/databases/$(database)/documents/artifacts/$(appId)/audioReportReviewers/$(request.auth.uid));
-      }
-      function audioReport(report) {
-        return report.targetType == 'privateMessage'
-          && report.reason in ['áudio · Spam', 'áudio · Assédio ou ofensa', 'áudio · Golpe ou fraude',
-            'áudio · Conteúdo impróprio', 'áudio · Outro'];
-      }
       function validAudioReviewCompletion(data) {
         return changedOnly(['status', 'reviewedAt', 'reviewedBy', 'decision'])
           && data.status == 'reviewed' && data.reviewedAt == request.time && data.reviewedBy == request.auth.uid
@@ -1371,15 +1401,17 @@ service cloud.firestore {
         return message.get('audioAsset', false) == true && !('deletedAt' in message)
           && message.senderId == report.targetUserId && message.senderId != report.reporterId;
       }
-      allow get: if audioReviewer() && resource.data.targetType == 'privateMessage'
+      allow get: if audioReviewer(appId) && resource.data.targetType == 'privateMessage'
         && resource.data.reason.matches('áudio · .*')
         && reviewableAudio(resource.data);
-      allow list: if audioReviewer() && request.query.limit <= 25 && audioReport(resource.data)
+      allow list: if audioReviewer(appId) && request.query.limit <= 25 && audioReport(resource.data)
         && resource.data.status in ['pending', 'reviewed', 'resolved'];
-      allow update: if audioReviewer() && audioReport(resource.data)
+      allow update: if audioReviewer(appId) && audioReport(resource.data)
         && ((resource.data.status == 'pending' && validAudioReviewCompletion(request.resource.data))
           || (resource.data.status == 'reviewed' && resource.data.get('decision', '') == 'refer'
-            && validAudioFollowup(request.resource.data)));
+            && validAudioFollowup(request.resource.data)))
+        && (resource.data.status == request.resource.data.status
+          || matchingAudioReportStatus(appId, reportId, request.resource.data));
       allow create: if loggedIn()
         && request.resource.data.reporterId == request.auth.uid
         && validText(request.resource.data.targetId, 1, 200)
