@@ -1360,6 +1360,12 @@ service cloud.firestore {
           && data.status == 'reviewed' && data.reviewedAt == request.time && data.reviewedBy == request.auth.uid
           && data.decision in ['no_action', 'refer'];
       }
+      function validAudioFollowup(data) {
+        return validText(data.followupNote, 0, 500)
+          && data.followupAt == request.time && data.followupBy == request.auth.uid
+          && ((data.status == 'reviewed' && changedOnly(['followupNote', 'followupAt', 'followupBy']))
+            || (data.status == 'resolved' && changedOnly(['status', 'followupNote', 'followupAt', 'followupBy'])));
+      }
       function reviewableAudio(report) {
         let message = get(/databases/$(database)/documents/artifacts/$(appId)/dm_threads/$(report.parentId)/messages/$(report.targetId)).data;
         return message.get('audioAsset', false) == true && !('deletedAt' in message)
@@ -1369,9 +1375,11 @@ service cloud.firestore {
         && resource.data.reason.matches('áudio · .*')
         && reviewableAudio(resource.data);
       allow list: if audioReviewer() && request.query.limit <= 25 && audioReport(resource.data)
-        && resource.data.status in ['pending', 'reviewed'];
-      allow update: if audioReviewer() && audioReport(resource.data) && resource.data.status == 'pending'
-        && validAudioReviewCompletion(request.resource.data);
+        && resource.data.status in ['pending', 'reviewed', 'resolved'];
+      allow update: if audioReviewer() && audioReport(resource.data)
+        && ((resource.data.status == 'pending' && validAudioReviewCompletion(request.resource.data))
+          || (resource.data.status == 'reviewed' && resource.data.get('decision', '') == 'refer'
+            && validAudioFollowup(request.resource.data)));
       allow create: if loggedIn()
         && request.resource.data.reporterId == request.auth.uid
         && validText(request.resource.data.targetId, 1, 200)

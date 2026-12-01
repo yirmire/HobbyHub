@@ -4536,20 +4536,26 @@ test('media reports distinguish the selected attachment and submit only the sele
 test('audio review queue saves the selected decision and displays the history', async () => {
   const handlers={}, context=appContext(handlers,'https://www.hobbyhub.app.br/?revisar-audio=1',10000);
   const run=code=>vm.runInContext(code,context);
-  context.FormData=function(form){return [['decision',form.decision]];};
+  context.FormData=function(form){return [['decision',form.decision],['followupNote',form.followupNote]];};
   await run(`
     state.user={uid:'reviewer'};
     auth={currentUser:state.user};render=()=>{};showToast=()=>{};
     const filters=[];
-    let completed=false;
+    let completed=false,resolved=false,note='';
     firebase={collection:(_db,...path)=>path.join('/'),doc:(_db,...path)=>path.join('/'),
       where:(field,operator,value)=>filters.push([field,operator,value]),
       limit:n=>filters.push(['limit',n]),query:()=>({}),
-      getDocsFromServer:async()=>({docs:filters.at(-4)[2]==='reviewed'
+      getDocsFromServer:async()=>({docs:filters.at(-1)[0]==='decision'
+        ?resolved?[]:[{id:'selected',data:()=>({reason:'áudio · Outro',createdAt:1,decision:'refer',followupNote:note})}]
+        :Array.isArray(filters.at(-4)[2])
         ?[{id:'selected',data:()=>({reason:'áudio · Outro',createdAt:1,decision:'refer'})},
           {id:'legacy',data:()=>({reason:'áudio · Outro',createdAt:1})}]
         :completed?[]:[{id:'selected',data:()=>({reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1})}]}),
-      updateDoc:async(path,data)=>{globalThis.reviewWrite={path,data};completed=true;},
+      updateDoc:async(path,data)=>{
+        globalThis.reviewWrite={path,data};completed=true;
+        if(data.followupNote!==undefined)note=data.followupNote;
+        if(data.status==='resolved')resolved=true;
+      },
       serverTimestamp:()=> 'server-time'};
     loadAudioReviewQueue()
   `);
@@ -4569,4 +4575,16 @@ test('audio review queue saves the selected decision and displays the history', 
   assert.match(run('renderAudioReviewQueue()'),/Encaminhar para análise/);
   assert.match(run('renderAudioReviewQueue()'),/Decisão não registrada/);
   assert.doesNotMatch(run('renderAudioReviewQueue()'),/Concluir revisão/);
+  await run("onAction({dataset:{action:'load-audio-review-followup'}})");
+  assert.match(run('renderAudioReviewQueue()'),/Nota interna/);
+  const followup=value=>handlers.submit({
+    target:{id:'review-audio-item-form-selected',followupNote:'Nota de teste',hasAttribute:()=>true},
+    submitter:{value},preventDefault(){}
+  });
+  await followup('save');
+  assert.deepEqual({...context.reviewWrite.data},{followupNote:'Nota de teste',followupAt:'server-time',followupBy:'reviewer'});
+  assert.match(run('renderAudioReviewQueue()'),/Nota de teste/);
+  await followup('resolve');
+  assert.equal(context.reviewWrite.data.status,'resolved');
+  assert.match(run('renderAudioReviewQueue()'),/Nenhum caso em acompanhamento/);
 });
