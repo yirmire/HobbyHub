@@ -3789,28 +3789,34 @@ async function reviewReportedAudio(form,id){
 function renderAudioReviewQueue(){
  const queue=audioReviewQueue;
  const history=queue?.status==='reviewed';
+ const followup=queue?.status==='followup';
  return `<div class="form-stack">
  <div class="toggle-row">
- <button class="btn btn-soft" type="button" data-action="load-audio-review-queue" aria-pressed="${Boolean(queue&&!history)}" ${queue?.loading?'disabled':''}>Pendentes</button>
+ <button class="btn btn-soft" type="button" data-action="load-audio-review-queue" aria-pressed="${queue?.status==='pending'}" ${queue?.loading?'disabled':''}>Pendentes</button>
+ <button class="btn btn-soft" type="button" data-action="load-audio-review-followup" aria-pressed="${followup}" ${queue?.loading?'disabled':''}>Acompanhamento</button>
  <button class="btn btn-soft" type="button" data-action="load-audio-review-history" aria-pressed="${history}" ${queue?.loading?'disabled':''}>Histórico</button>
  </div>
  ${queue?.loading?'<p role="status">Carregando denúncias…</p>':''}
  ${queue?.error?`<p role="status">${esc(queue.error)}</p>`:''}
- ${queue&&!queue.loading&&!queue.error&&!queue.items.length?`<p role="status">${history?'Nenhuma denúncia de áudio revisada.':'Nenhuma denúncia de áudio pendente.'}</p>`:''}
+ ${queue&&!queue.loading&&!queue.error&&!queue.items.length?`<p role="status">${history?'Nenhuma denúncia de áudio revisada.':followup?'Nenhum caso em acompanhamento.':'Nenhuma denúncia de áudio pendente.'}</p>`:''}
  ${queue?.items.map(item=>`<article class="card" style="padding:12px">
  <strong>${esc(item.reason)}</strong> <small>${esc(when(item.createdAt))}</small>
  ${item.details?`<p>${esc(item.details)}</p>`:''}
+ ${history&&item.status==='resolved'?'<p><strong>Resolvido</strong></p>':''}
+ ${history&&item.followupNote?`<p><strong>Nota interna</strong> ${esc(item.followupNote)}</p>`:''}
  ${history?`<p><strong>${esc(audioReviewDecisions[item.decision]||'Decisão não registrada')}</strong>
  ${item.reviewedAt?`<small>Revisada em ${esc(item.reviewedAt.toDate().toLocaleString('pt-BR'))}</small>`:''}</p>`:''}
  <form id="review-audio-item-form-${esc(item.id)}" data-audio-review-item class="form-stack">
  <button class="btn btn-outline btn-small" type="button" data-action="play-audio-review-item" data-id="${esc(item.id)}">Ouvir áudio denunciado</button>
  <p role="status" class="muted"></p><div data-review-player></div>
- ${history?'':`<label class="field">Decisão
+ ${followup?`<label class="field">Nota interna<textarea class="textarea" name="followupNote" maxlength="500">${esc(item.followupNote||'')}</textarea></label>
+ <div class="toggle-row"><button class="btn btn-soft btn-small" type="submit" value="save">Salvar nota</button>
+ <button class="btn btn-primary btn-small" type="submit" value="resolve">Marcar como resolvido</button></div>`:history?'':`<label class="field">Decisão
  <select class="select" name="decision" required><option value="">Escolher decisão</option>
  ${Object.entries(audioReviewDecisions).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
  <button class="btn btn-soft btn-small" type="submit" ${state.busy?'disabled':''}>Concluir revisão</button>`}
  </form></article>`).join('')||''}
- ${history&&queue.cursor?`<button class="btn btn-soft" type="button" data-action="load-more-audio-reviews">Ver próximas revisões</button>`:''}</div>`;
+ ${(history||followup)&&queue.cursor?`<button class="btn btn-soft" type="button" data-action="load-more-audio-reviews">Ver mais casos</button>`:''}</div>`;
 }
 async function loadAudioReviewQueue(status='pending',cursor=null){
  const user=auth.currentUser;
@@ -3819,9 +3825,12 @@ async function loadAudioReviewQueue(status='pending',cursor=null){
  audioReviewQueue=queue;
  render();
  try{
-   const reports=firebase.query(col('reports'),firebase.where('status','==',status),
+   const statusFilter=status==='reviewed'?firebase.where('status','in',['reviewed','resolved'])
+     :firebase.where('status','==',status==='followup'?'reviewed':status);
+   const reports=firebase.query(col('reports'),statusFilter,
      firebase.where('targetType','==','privateMessage'),
      firebase.where('reason','in',audioReviewReasons.map(reason=>'áudio · '+reason)),firebase.limit(25),
+     ...(status==='followup'?[firebase.where('decision','==','refer')]:[]),
      ...(cursor?[firebase.startAfter(cursor)]:[]));
    const snapshot=await firebase.getDocsFromServer(reports);
    if(auth.currentUser!==user||audioReviewQueue!==queue)return;
@@ -5661,7 +5670,8 @@ async function onAction(btn) {
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'load-audio-review-queue':await loadAudioReviewQueue();return;
   case 'load-audio-review-history':await loadAudioReviewQueue('reviewed');return;
-  case 'load-more-audio-reviews':if(audioReviewQueue?.status==='reviewed'&&audioReviewQueue.cursor)await loadAudioReviewQueue('reviewed',audioReviewQueue.cursor);return;
+  case 'load-audio-review-followup':await loadAudioReviewQueue('followup');return;
+  case 'load-more-audio-reviews':if(audioReviewQueue?.cursor)await loadAudioReviewQueue(audioReviewQueue.status,audioReviewQueue.cursor);return;
   case 'play-audio-review-item':if(btn.form)await reviewReportedAudio(btn.form,id);return;
   case 'stop-voice':if(voiceDraft?.recorder?.state==='recording')voiceDraft.recorder.stop();return;
   case 'discard-voice':if(!state.busy){clearVoiceDraft();render();}return;
@@ -7163,8 +7173,18 @@ document.addEventListener('submit',async(event)=>{
  if(form.hasAttribute?.('data-audio-review-item')){
    const id=form.id.slice('review-audio-item-form-'.length),decision=val('decision');
    await attempt(async()=>{
-     if(!audioReviewPage||audioReviewQueue?.status!=='pending'||!me()||
-        !audioReviewQueue.items.some(item=>item.id===id)||!Object.hasOwn(audioReviewDecisions,decision))return;
+     const queue=audioReviewQueue;
+     if(!audioReviewPage||!me()||!queue?.items.some(item=>item.id===id))return;
+     if(queue.status==='followup'){
+       const resolve=event.submitter?.value==='resolve',note=val('followupNote');
+       if(note.length>500)return;
+       await firebase.updateDoc(ref('reports',id),{followupNote:note,followupAt:firebase.serverTimestamp(),
+         followupBy:me(),...(resolve?{status:'resolved'}:{})});
+       await loadAudioReviewQueue('followup');
+       showToast(resolve?'Caso marcado como resolvido.':'Nota interna salva.');
+       return;
+     }
+     if(queue.status!=='pending'||!Object.hasOwn(audioReviewDecisions,decision))return;
      await firebase.updateDoc(ref('reports',id),{status:'reviewed',decision,reviewedAt:firebase.serverTimestamp(),reviewedBy:me()});
      await loadAudioReviewQueue();
      showToast('Decisão registrada.');
