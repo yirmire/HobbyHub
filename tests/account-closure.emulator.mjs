@@ -10,7 +10,7 @@ const url = 'http://' + store + '/v1/' + documentRoot;
 const root = '/artifacts/hubbyhub-98c71';
 const authUrl = 'http://' + auth + '/identitytoolkit.googleapis.com/v1';
 const json = (method, token, body) => ({ method, headers: {
-  'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {})
+  'content-type': 'application/json', connection: 'close', ...(token ? { authorization: 'Bearer ' + token } : {})
 }, ...(body ? { body: JSON.stringify(body) } : {}) });
 const str = stringValue => ({ stringValue });
 
@@ -27,7 +27,9 @@ async function account() {
   return verified.json();
 }
 
-const [owner, reviewer, other] = await Promise.all([account(), account(), account()]);
+const owner = await account();
+const reviewer = await account();
+const other = await account();
 const request = root + '/accountClosureRequests/' + owner.localId;
 const marker = root + '/closedAccounts/' + owner.localId;
 const role = root + '/accountClosureReviewers/' + reviewer.localId;
