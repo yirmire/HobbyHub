@@ -4521,8 +4521,9 @@ test('media reports distinguish the selected attachment and submit only the sele
   assert.equal(run('state.reportTarget.parentId'),'author_reader');
   run(`
     render=()=>{};showToast=()=>{};
-    firebase={collection:(_db,...parts)=>parts.join('/'),
-      addDoc:async(path,fields)=>{globalThis.submitted=fields;}};
+    firebase={collection:(_db,...parts)=>parts.join('/'),doc:(_db,...parts)=>parts.length?parts.join('/'):{id:'report'},
+      serverTimestamp:()=> 'server-time',
+      writeBatch:()=>({set:(path,fields)=>{if(typeof path==='string')globalThis.statusWrite=fields;else globalThis.submitted=fields;},commit:async()=>{}})};
   `);
   await handlers.submit({target:{id:'report-form'},preventDefault(){}});
   const sent=context.submitted;
@@ -4531,6 +4532,7 @@ test('media reports distinguish the selected attachment and submit only the sele
   assert.equal(sent.targetText,'Mensagem de áudio');
   assert.equal(Object.hasOwn(sent,'media'),false);
   assert.doesNotMatch(JSON.stringify(sent),/Outra mensagem|unrelated/);
+  assert.deepEqual({...context.statusWrite},{status:'received',updatedAt:'server-time'});
 });
 
 test('audio review queue saves the selected decision and displays the history', async () => {
@@ -4546,17 +4548,19 @@ test('audio review queue saves the selected decision and displays the history', 
       where:(field,operator,value)=>filters.push([field,operator,value]),
       limit:n=>filters.push(['limit',n]),query:()=>({}),
       getDocsFromServer:async()=>({docs:filters.at(-1)[0]==='decision'
-        ?resolved?[]:[{id:'selected',data:()=>({reason:'áudio · Outro',createdAt:1,decision:'refer',followupNote:note})}]
+        ?resolved?[]:[{id:'selected',data:()=>({reporterId:'reporter',reason:'áudio · Outro',createdAt:1,decision:'refer',followupNote:note})}]
         :Array.isArray(filters.at(-4)[2])
         ?[{id:'selected',data:()=>({reason:'áudio · Outro',createdAt:1,decision:'refer'})},
           {id:'legacy',data:()=>({reason:'áudio · Outro',createdAt:1})}]
-        :completed?[]:[{id:'selected',data:()=>({reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1})}]}),
+        :completed?[]:[{id:'selected',data:()=>({reporterId:'reporter',reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1})}]}),
       updateDoc:async(path,data)=>{
         globalThis.reviewWrite={path,data};completed=true;
         if(data.followupNote!==undefined)note=data.followupNote;
         if(data.status==='resolved')resolved=true;
       },
       serverTimestamp:()=> 'server-time'};
+    firebase.writeBatch=()=>({update:firebase.updateDoc,
+      set:(path,data)=>{globalThis.statusWrite={path,data};},commit:async()=>{}});
     loadAudioReviewQueue()
   `);
   const view=run('renderAudioReviewQueue()');
@@ -4570,6 +4574,8 @@ test('audio review queue saves the selected decision and displays the history', 
   assert.equal(context.reviewWrite,undefined);
   await submit('refer');
   assert.deepEqual({...context.reviewWrite.data},{status:'reviewed',decision:'refer',reviewedAt:'server-time',reviewedBy:'reviewer'});
+  assert.deepEqual({...context.statusWrite.data},{status:'in_review',updatedAt:'server-time'});
+  assert.match(context.statusWrite.path,/members\/reporter\/audioReportStatuses\/selected$/);
   assert.match(run('renderAudioReviewQueue()'),/Nenhuma denúncia/);
   await run("onAction({dataset:{action:'load-audio-review-history'}})");
   assert.match(run('renderAudioReviewQueue()'),/Encaminhar para análise/);
@@ -4586,5 +4592,6 @@ test('audio review queue saves the selected decision and displays the history', 
   assert.match(run('renderAudioReviewQueue()'),/Nota de teste/);
   await followup('resolve');
   assert.equal(context.reviewWrite.data.status,'resolved');
+  assert.deepEqual({...context.statusWrite.data},{status:'completed',updatedAt:'server-time'});
   assert.match(run('renderAudioReviewQueue()'),/Nenhum caso em acompanhamento/);
 });
