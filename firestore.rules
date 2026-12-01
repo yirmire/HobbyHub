@@ -1,7 +1,13 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function loggedIn() { return request.auth != null; }
+    function loggedIn() {
+      return request.auth != null
+        && !exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/closedAccounts/$(request.auth.uid));
+    }
+    match /artifacts/hubbyhub-98c71/closedAccounts/{uid} {
+      allow read, write: if false;
+    }
     function isMe(uid) { return loggedIn() && request.auth.uid == uid; }
     match /artifacts/{appId}/mobilePushDevices/{deviceId} {
       function validDevice(data) {
@@ -29,7 +35,7 @@ service cloud.firestore {
     function galleryPilotMember(appId) {
       let rollout = /databases/$(database)/documents/artifacts/$(appId)/galleryConfig/rollout;
       return appId == 'demo-hobbyhub'
-        || (appId == 'hubbyhub-98c71' && request.auth != null && request.auth.token.email_verified == true
+        || (appId == 'hubbyhub-98c71' && loggedIn() && request.auth.token.email_verified == true
           && (exists(/databases/$(database)/documents/artifacts/$(appId)/galleryPilotMembers/$(request.auth.uid))
             || (exists(rollout) && get(rollout).data.get('open', false) == true)));
     }

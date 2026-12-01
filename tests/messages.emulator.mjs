@@ -1334,4 +1334,17 @@ await request({idToken:'owner'},'PATCH',`${pollPath}?updateMask.fieldPaths=endsA
 await request(sender,'GET',totalsPath,200);
 await moderate(recipient,[ballot(recipient,'a'),countChanges({a:1,b:-1})],403);
 
-console.log('Permissões de mensagens, perfis, denúncias e publicações fixadas testadas no emulador.');
+const closureMarker=`http://${storeHost}/v1/projects/${project}/databases/(default)/documents/artifacts/hubbyhub-98c71/closedAccounts/${sender.localId}`;
+const writeClosureMarker=token=>fetch(closureMarker,{method:'PATCH',headers:{
+  'content-type':'application/json',authorization:'Bearer '+token
+},body:JSON.stringify({fields:{blockedAt:{timestampValue:new Date().toISOString()}}})});
+await request(sender,'GET',thread,200);
+assert.equal((await writeClosureMarker(sender.idToken)).status,403);
+assert.equal((await writeClosureMarker('owner')).status,200);
+await request(sender,'GET',thread,403);
+await request(sender,'PATCH',thread+'/messages/closure-test',403,{
+  senderId:str(sender.localId),text:str('Mensagem após encerramento'),createdAt:integer(Date.now())
+});
+await request(recipient,'GET',thread,200);
+
+console.log('Permissões de mensagens, perfis, denúncias, publicações fixadas e encerramento testadas no emulador.');
