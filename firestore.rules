@@ -1360,6 +1360,38 @@ service cloud.firestore {
     function audioReportStatusPath(appId, uid, reportId) {
       return /databases/$(database)/documents/artifacts/$(appId)/public/data/members/$(uid)/audioReportStatuses/$(reportId);
     }
+    function groupMediaReport(report) {
+      return report.targetType == 'post' && report.reason.matches('(foto|vídeo) · .+');
+    }
+    match /artifacts/{appId}/public/data/members/{uid}/groupMediaReportStatuses/{reportId} {
+      function reportPath(groupId) {
+        return /databases/$(database)/documents/artifacts/$(appId)/public/data/groups/$(groupId)/reports/$(reportId);
+      }
+      function matchingStatus(data, report) {
+        return data.keys().hasOnly(['groupId', 'status', 'updatedAt'])
+          && data.updatedAt == request.time && report.reporterId == uid && groupMediaReport(report)
+          && ((report.status == 'pending' && data.status == 'received')
+            || (report.status in ['kept', 'removed', 'unavailable'] && data.status == 'completed'));
+      }
+      function reporterCreates(data) {
+        return isMe(uid) && data.status == 'received' && !exists(reportPath(data.groupId));
+      }
+      function moderatorCompletes(data) {
+        return data.status == 'completed' && get(reportPath(data.groupId)).data.status == 'pending'
+          && managesGroup(appId, data.groupId,
+            get(/databases/$(database)/documents/artifacts/$(appId)/public/data/groups/$(data.groupId)).data);
+      }
+      allow get, list: if isMe(uid);
+      allow create: if loggedIn() && validText(request.resource.data.groupId, 1, 120)
+        && request.resource.data.groupId.matches('[^/]+')
+        && matchingStatus(request.resource.data, getAfter(reportPath(request.resource.data.groupId)).data)
+        && (reporterCreates(request.resource.data) || moderatorCompletes(request.resource.data));
+      allow update: if loggedIn() && resource.data.status == 'received'
+        && request.resource.data.groupId == resource.data.groupId
+        && matchingStatus(request.resource.data, getAfter(reportPath(resource.data.groupId)).data)
+        && moderatorCompletes(request.resource.data);
+      allow delete: if false;
+    }
     function matchingAudioReportStatus(appId, reportId, report) {
       let status = getAfter(audioReportStatusPath(appId, report.reporterId, reportId)).data;
       return status.status == audioReportPublicStatus(report) && status.updatedAt == request.time;
