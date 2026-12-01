@@ -12,6 +12,11 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+const closureReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
+ new URLSearchParams(window.location.search).get('encerramentos')==='1';
+const closureLabels=Object.freeze({received:'Recebido',verified:'Titularidade confirmada',blocked:'Conta bloqueada',completed:'Concluído'});
+const closureRequestRef=uid=>firebase.doc(db,'artifacts',PROJECT,'accountClosureRequests',uid);
+let closureView=null;
 const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26TWVbuE8GvSiU2RTJ56jN8dkLs';
 const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
 const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
@@ -223,6 +228,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ closureView=null;
  myAudioReports=null;
  audioReviewQueue=null;
  clearVoiceDraft();
@@ -1355,6 +1361,7 @@ function renderEventNotices() {
 }
 function renderLayout() {
  if(!state.profile)return `<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
+ if(closureReviewPage)return renderClosureQueue();
  if(audioReviewPage)return `<main class="main-column"><section class="card" style="max-width:560px;margin:2rem auto;padding:20px">
  <h1>Revisar áudio denunciado</h1>
  ${renderAudioReviewQueue()}
@@ -1370,6 +1377,40 @@ function renderLayout() {
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
  ${titleBar()}<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
+}
+function renderClosureQueue(){
+ const queue=closureView;
+ const actionLabels={received:'Confirmar titularidade',verified:'Bloquear sessões',blocked:'Registrar conclusão'};
+ return `<main class="main-column"><section class="card form-stack" style="max-width:620px;margin:2rem auto;padding:20px">
+ <h1>Pedidos de exclusão</h1>
+ <button type="button" class="btn btn-soft" data-action="load-closure-queue" ${queue?.loading?'disabled':''}>Carregar pedidos</button>
+ ${queue?.loading?'<p role="status">Carregando…</p>':queue?.error?'<p role="status">A fila está disponível para a equipe autorizada.</p>':
+    queue?.items?.map(item=>`<article class="card form-stack" style="padding:12px">
+     <strong>${esc(closureLabels[item.status])}</strong>
+     <small>Conta ${esc(item.id)} · ${esc(item.createdAt?.toDate?.().toLocaleString('pt-BR')||'')}</small>
+     ${item.status==='blocked'?'<p class="muted">Confirme no Firebase que a exclusão dos dados selecionados e da conta foi concluída antes de registrar.</p>':''}
+     <button class="btn btn-outline" type="button" data-action="advance-closure" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>${actionLabels[item.status]}</button>
+     </article>`).join('')||(queue?'<p role="status">Nenhum pedido pendente.</p>':'')}
+ <a href="./">Voltar ao HobbyHub</a></section></main>`;
+}
+async function loadClosureView(admin=false){
+ const uid=me(),view={loading:true};
+ if(!uid)return;
+ closureView=view;
+ if(admin)render();else openModal('account-closure');
+ try{
+   if(admin){
+     const collection=firebase.collection(db,'artifacts',PROJECT,'accountClosureRequests');
+     const query=firebase.query(collection,firebase.where('status','in',['received','verified','blocked']),firebase.limit(25));
+     const snapshot=await firebase.getDocsFromServer(query);
+     view.items=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}))
+       .sort((a,b)=>(a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0));
+   }else{
+     view.status=(await firebase.getDocFromServer(closureRequestRef(uid))).data()?.status;
+   }
+ }catch{view.error=true;}
+ view.loading=false;
+ if(closureView===view&&me()===uid&&(admin||state.modal==='account-closure'))render();
 }
 function topicButtons(selected,action='topic') {return `<div class="topics" aria-label="Interesses">${[{name:'Todos',emoji:'✨'},...TOPICS].map(t=>`<button data-action="${action}" data-topic="${esc(t.name)}" class="topic ${selected===t.name?'active':''}"><span>${t.emoji}</span> ${esc(t.name)}</button>`).join('')}</div>`;}
 function recapEventButton(post){
@@ -3114,6 +3155,7 @@ function renderProfile() {
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
  return `<div class="card" style="overflow:hidden"><div class="profile-cover"></div><div class="profile-info">${avatar(p,true)}<div class="profile-topline"><div><h2>${esc(p.name)}</h2><p style="margin-top:7px">${icon('map')} ${esc(p.location)}</p></div><div class="toggle-row"><button class="btn btn-outline btn-small" data-action="edit-profile">${icon('edit')} Editar</button><button class="circle-btn" data-action="logout" title="Sair da conta" aria-label="Sair">${icon('logout')}</button></div></div>
  <p>${esc(p.bio||'Um mundo de hobbies para descobrir.')}</p>
+ <button type="button" class="text-action" data-action="my-account-closure">Solicitar exclusão de conta</button>
  ${renderProfileMedia(p)}
  ${(p.hobbies||[]).length?`<div class="interest-row">${p.hobbies.map(h=>`<span class="pill">${emoji(h)} ${esc(h)}</span>`).join('')}</div>`:''}
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
@@ -4744,6 +4786,16 @@ function renderMyCommentActivity(){
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
 function renderModal() {
+ if(state.modal==='account-closure'){
+   const request=closureView;
+   return modalWrap('Exclusão de conta',`<div class="form-stack">
+   <p>Seu pedido será analisado pela equipe. Quando o bloqueio for aplicado, o acompanhamento continua pelo suporte.</p>
+   ${request?.loading?'<p role="status">Consultando pedido…</p>':request?.error?'<p role="status">Não foi possível consultar seu pedido.</p>':
+     request?.status?`<p role="status"><strong>${esc(closureLabels[request.status])}</strong></p>`:
+     state.user?.emailVerified?`<button class="btn btn-outline" type="button" data-action="submit-account-closure" ${state.busy?'disabled':''}>Enviar pedido de exclusão</button>`:
+     '<p>Confirme seu e-mail no perfil para enviar um pedido por aqui.</p>'}
+   <a href="mailto:hobbyhubsuporte@gmail.com">Contatar o suporte de privacidade</a></div>`);
+ }
  if(state.modal==='my-audio-reports'){
    const labels={received:'Recebida',in_review:'Em análise',completed:'Concluída'};
    const statuses=myAudioReports?.items||[];
@@ -5782,6 +5834,30 @@ async function onAction(btn) {
  const id=btn.dataset.id;
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
+  case 'my-account-closure':await loadClosureView();return;
+  case 'submit-account-closure':await attempt(async()=>{
+    const uid=me();
+    if(!uid||!state.user?.emailVerified||state.modal!=='account-closure'||closureView?.status||closureView?.loading||closureView?.error)return;
+    await firebase.setDoc(closureRequestRef(uid),{status:'received',createdAt:firebase.serverTimestamp(),updatedAt:firebase.serverTimestamp()});
+    if(me()===uid){closureView={status:'received'};showToast('Pedido de exclusão registrado.');}
+  });return;
+  case 'load-closure-queue':if(closureReviewPage)await loadClosureView(true);return;
+  case 'advance-closure':await attempt(async()=>{
+    const item=closureReviewPage&&closureView?.items?.find(record=>record.id===id);
+    if(!item||id===me())return;
+    const next={received:'verified',verified:'blocked',blocked:'completed'}[item.status];
+    if(!next)return;
+    const prompts={verified:'Confirma que verificou a titularidade com a pessoa?',blocked:'Bloquear a conta solicitante e encerrar o acesso das sessões abertas?',completed:'Confirma que a conta e os dados selecionados foram tratados no Firebase?'};
+    if(!window.confirm(prompts[next]))return;
+    const fields={status:next,updatedAt:firebase.serverTimestamp()};
+    if(next==='blocked'){
+      const batch=firebase.writeBatch(db);
+      batch.update(closureRequestRef(id),fields);
+      batch.set(firebase.doc(db,'artifacts',PROJECT,'closedAccounts',id),{blockedAt:firebase.serverTimestamp()});
+      await batch.commit();
+    }else await firebase.updateDoc(closureRequestRef(id),fields);
+    await loadClosureView(true);
+  });return;
   case 'my-audio-reports':{
     const uid=me();
     if(!uid)return;

@@ -4615,3 +4615,40 @@ test('mobile notification list includes relevant posts and unread direct convers
   run("state.mutedCommunityIds.add('joined');state.blockedIds=['author'];");
   for(const type of ['direct-inbound','group-publication','followed-publication'])assert.equal(types().includes(type),false);
 });
+
+test('an authenticated profile can request account closure without triggering deletion', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/',10000);
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'reader',emailVerified:true};
+    render=()=>{};showToast=()=>{};openModal=alias=>state.modal=alias;
+    firebase={doc:(_db,...path)=>path.join('/'),
+      getDocFromServer:async()=>({data:()=>undefined}),serverTimestamp:()=> 'server-time',
+      setDoc:async(path,data)=>{globalThis.closureWrite={path,data};}};
+    onAction({dataset:{action:'my-account-closure'}})
+  `);
+  assert.match(run('renderModal()'),/Enviar pedido de exclusão/);
+  await run("onAction({dataset:{action:'submit-account-closure'}})");
+  assert.equal(context.closureWrite.path,'artifacts/hubbyhub-98c71/accountClosureRequests/reader');
+  assert.deepEqual({...context.closureWrite.data},{status:'received',createdAt:'server-time',updatedAt:'server-time'});
+  assert.match(run('renderModal()'),/Recebido/);
+  assert.doesNotMatch(run('renderModal()'),/Enviar pedido de exclusão/);
+});
+
+test('administrative closure marks the requested account only in the blocking step', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?encerramentos=1',10000);
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'operator',emailVerified:true};
+    window.confirm=()=>true;render=()=>{};
+    closureView={items:[{id:'requester',status:'verified'}]};
+    const writes=[];
+    firebase={doc:(_db,...path)=>path.join('/'),serverTimestamp:()=> 'server-time',
+      writeBatch:()=>({update:(...args)=>writes.push(args),set:(...args)=>writes.push(args),commit:async()=>{}})};
+    loadClosureView=async()=>{};
+    onAction({dataset:{action:'advance-closure',id:'requester'}})
+  `);
+  assert.equal(run('writes.length'),2);
+  assert.deepEqual({...run('writes[0][1]')},{status:'blocked',updatedAt:'server-time'});
+  assert.equal(run('writes[1][0]'),'artifacts/hubbyhub-98c71/closedAccounts/requester');
+});

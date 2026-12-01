@@ -5,8 +5,43 @@ service cloud.firestore {
       return request.auth != null
         && !exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/closedAccounts/$(request.auth.uid));
     }
+    function closureReviewer() {
+      return loggedIn() && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/accountClosureReviewers/$(request.auth.uid));
+    }
+    function closureRequestPath(uid) {
+      return /databases/$(database)/documents/artifacts/hubbyhub-98c71/accountClosureRequests/$(uid);
+    }
+    function closureMarkerPath(uid) {
+      return /databases/$(database)/documents/artifacts/hubbyhub-98c71/closedAccounts/$(uid);
+    }
     match /artifacts/hubbyhub-98c71/closedAccounts/{uid} {
-      allow read, write: if false;
+      allow create: if closureReviewer() && uid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['blockedAt'])
+        && request.resource.data.blockedAt == request.time
+        && get(closureRequestPath(uid)).data.status == 'verified'
+        && getAfter(closureRequestPath(uid)).data.status == 'blocked';
+      allow read, update, delete: if false;
+    }
+    match /artifacts/hubbyhub-98c71/accountClosureRequests/{uid} {
+      function validRequest(data) {
+        return data.keys().hasOnly(['status', 'createdAt', 'updatedAt'])
+          && data.updatedAt == request.time;
+      }
+      allow get: if isMe(uid) || closureReviewer();
+      allow list: if closureReviewer() && request.query.limit <= 25;
+      allow create: if isMe(uid) && request.auth.token.email_verified == true
+        && validRequest(request.resource.data) && request.resource.data.status == 'received'
+        && request.resource.data.createdAt == request.time;
+      allow update: if closureReviewer() && uid != request.auth.uid && validRequest(request.resource.data)
+        && changedOnly(['status','updatedAt'])
+        && ((resource.data.status == 'received' && request.resource.data.status == 'verified')
+          || (resource.data.status == 'verified' && request.resource.data.status == 'blocked'
+            && existsAfter(closureMarkerPath(uid))
+            && getAfter(closureMarkerPath(uid)).data.blockedAt == request.time)
+          || (resource.data.status == 'blocked' && request.resource.data.status == 'completed'
+            && !exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/public/data/members/$(uid))));
+      allow delete: if false;
     }
     function isMe(uid) { return loggedIn() && request.auth.uid == uid; }
     match /artifacts/{appId}/mobilePushDevices/{deviceId} {
