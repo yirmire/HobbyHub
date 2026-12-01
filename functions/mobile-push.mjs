@@ -1,0 +1,89 @@
+const origin = 'https://www.hobbyhub.app.br';
+const validId = /^[A-Za-z0-9_-]{1,180}$/;
+const deviceLifetime = 60 * 86400000;
+
+export function pushMessage(kind, tag, tokens) {
+  const body = {
+    direct: 'Você recebeu uma mensagem direta.',
+    post: 'Há uma nova publicação no seu feed.',
+    group: 'Uma das suas comunidades tem novidades.',
+    global: 'Há uma nova mensagem no chat global.',
+    local: 'Há uma nova mensagem no chat da sua comunidade.'
+  }[kind];
+  return {
+    tokens,
+    notification: { title: 'HobbyHub', body },
+    webpush: {
+      headers: { TTL: '3600' },
+      notification: { tag, icon: origin + '/icon-192.png' },
+      fcmOptions: { link: origin + '/?notificacoes=1' }
+    }
+  };
+}
+
+export function createMobilePushSender(db, messaging, project) {
+  const root = db.collection('artifacts').doc(project);
+  const devices = root.collection('mobilePushDevices');
+  const member = uid => root.doc('public/data/members/' + uid);
+  return async function send({ kind, actor, groupId, threadId, cityId, tag }) {
+    if (typeof actor !== 'string' || !validId.test(actor)) return;
+    let recipients;
+    if (kind === 'direct') {
+      if (!validId.test(threadId || '')) return;
+      const thread = (await root.doc('dm_threads/' + threadId).get()).data();
+      if (!thread?.participants?.includes(actor)) return;
+      recipients = thread.participants.filter(uid => uid !== actor && validId.test(uid));
+    } else if (kind === 'group') {
+      if (!validId.test(groupId || '')) return;
+      const group = (await root.doc('public/data/groups/' + groupId).get()).data();
+      recipients = [...new Set(group?.members || [])].filter(uid => uid !== actor && validId.test(uid));
+    }
+    if (recipients && !recipients.length) return;
+    const audiences = [];
+    if (!recipients) audiences.push(devices);
+    else for (let index = 0; index < recipients.length; index += 25) {
+      audiences.push(devices.where('uid', 'in', recipients.slice(index, index + 25)));
+    }
+
+    const sentTokens = new Set();
+    for (const audience of audiences) {
+      let cursor;
+      do {
+        const ordered = audience.orderBy('__name__').limit(100);
+        const page = await (cursor ? ordered.startAfter(cursor) : ordered).get();
+        const eligible = page.docs.flatMap(doc => {
+          const data = doc.data();
+          return data.uid !== actor && typeof data.uid === 'string' && validId.test(data.uid) && typeof data.token === 'string' &&
+            (data.updatedAt?.toMillis?.() || 0) > Date.now() - deviceLifetime ? [data] : [];
+        });
+        const accountIds = [...new Set(eligible.map(device => device.uid))];
+        const preferences = new Map(await Promise.all(accountIds.map(async uid => {
+          const refs = [member(uid).collection('blocked').doc(actor)];
+          if (kind === 'direct') refs.push(member(uid).collection('privateMuted').doc(threadId), member(actor).collection('blocked').doc(uid));
+          if (kind === 'group') refs.push(member(uid).collection('mutedCommunities').doc(groupId));
+          if (kind === 'post') refs.push(member(uid).collection('following').doc(actor), member(uid).collection('notificationSettings').doc('main'));
+          if (kind === 'local') refs.push(root.collection('localChatMemberships').doc(uid));
+          const [blocked, setting, extra] = await db.getAll(...refs);
+          if (blocked.exists) return [uid, false];
+          if (kind === 'direct') {
+            const mute = setting.data();
+            return [uid, !extra.exists && !(mute?.muted && (!mute.until || mute.until > Date.now()))];
+          }
+          if (kind === 'group') return [uid, !setting.exists];
+          if (kind === 'post') return [uid, setting.exists && extra.data()?.interactions !== false];
+          if (kind === 'local') return [uid, setting.data()?.cityId === cityId];
+          return [uid, true];
+        })));
+        const batch = eligible.filter(device => {
+          if (!preferences.get(device.uid) || sentTokens.has(device.token)) return false;
+          sentTokens.add(device.token);
+          return true;
+        });
+        if (batch.length) {
+          await messaging.sendEachForMulticast(pushMessage(kind, tag, batch.map(item => item.token)));
+        }
+        cursor = page.docs.length === 100 ? page.docs.at(-1) : null;
+      } while (cursor);
+    }
+  };
+}

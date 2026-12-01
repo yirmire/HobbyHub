@@ -12,6 +12,65 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26TWVbuE8GvSiU2RTJ56jN8dkLs';
+const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
+const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
+function currentPushDevice(uid){
+ try{return localStorage.getItem(pushDeviceKey(uid))||'';}catch{return '';}
+}
+function supportsMobilePush(){
+ return window.location.hostname==='www.hobbyhub.app.br'&&typeof Notification!=='undefined'&&
+   Boolean(navigator.serviceWorker)&&typeof PushManager!=='undefined'&&Boolean(globalThis.crypto?.subtle);
+}
+async function enableMobilePush(){
+ const user=auth.currentUser;
+ if(!user||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
+ if(await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
+ const sdk=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js');
+ if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
+ const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
+ const token=await sdk.getToken(sdk.getMessaging(firebase.getApp()),{vapidKey:webPushKey,serviceWorkerRegistration:worker});
+ if(auth.currentUser!==user)return;
+ if(!token)throw new Error('Não foi possível registrar este aparelho. Tente novamente.');
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+ if(auth.currentUser!==user)return;
+ const id=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+ const previous=currentPushDevice(user.uid);
+ const batch=firebase.writeBatch(db);
+ if(previous&&previous!==id)batch.delete(pushDeviceRef(previous));
+ batch.set(pushDeviceRef(id),{uid:user.uid,token,updatedAt:firebase.serverTimestamp()});
+ await batch.commit();
+ localStorage.setItem(pushDeviceKey(user.uid),id);
+ localStorage.setItem(pushDeviceKey(user.uid)+':renewed',String(Date.now()));
+ showToast('Avisos neste aparelho ativados.');
+}
+async function disableMobilePush(uid){
+ const id=currentPushDevice(uid);
+ if(!id)return;
+ if(navigator.onLine===false)throw new Error('Conecte-se à internet para desativar os avisos neste aparelho.');
+ let timer;
+ try{
+   await Promise.race([firebase.deleteDoc(pushDeviceRef(id)),new Promise((_,reject)=>{
+     timer=setTimeout(()=>reject(new Error('Não foi possível desativar os avisos. Tente novamente.')),4000);
+   })]);
+ }finally{
+   clearTimeout(timer);
+ }
+ localStorage.removeItem(pushDeviceKey(uid));
+ localStorage.removeItem(pushDeviceKey(uid)+':renewed');
+}
+function renewMobilePush(uid){
+ const id=currentPushDevice(uid);
+ if(!id||!supportsMobilePush()||Notification.permission!=='granted')return;
+ try{
+   const renewed=Number(localStorage.getItem(pushDeviceKey(uid)+':renewed')||0);
+   if(Date.now()-renewed>86400000){
+     void firebase.updateDoc(pushDeviceRef(id),{updatedAt:firebase.serverTimestamp()}).then(()=>{
+       if(currentPushDevice(uid)===id)localStorage.setItem(pushDeviceKey(uid)+':renewed',String(Date.now()));
+     }).catch(()=>{});
+   }
+ }catch{}
+}
 const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const audioReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
@@ -749,6 +808,8 @@ async function init() {
         const profile=await ensureMember(user);
         if(me()!==user.uid)return;
         state.profile=profile;state.pendingSignup=null;startSession();
+        renewMobilePush(user.uid);
+        if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
       }catch(error){console.error(error);state.alerts=[`Não foi possível abrir seu perfil: ${friendlyError(error)}`];}}
       state.boot=false;render();
     },(error)=>{state.boot=false;state.initError=friendlyError(error);render();});
@@ -1211,6 +1272,10 @@ function renderNotificationSettings(){
  <span>${esc(name)}</span><button class="text-action" data-action="restore-community-notices" data-id="${esc(id)}"
  aria-label="Reativar avisos de ${esc(name)}" ${state.busy?'disabled':''}>Reativar avisos</button></div>`).join('');
  return modalWrap('Configurar avisos',`<div class="form-stack">
+ <section class="card" style="padding:12px"><strong>Avisos neste aparelho</strong>
+ ${supportsMobilePush()?`<p>Receba avisos mesmo com o HobbyHub fechado. Você pode desativar neste aparelho a qualquer momento.</p>
+ <button type="button" class="btn btn-soft btn-small" data-action="${currentPushDevice(me())?'disable-mobile-push':'enable-mobile-push'}" ${state.busy?'disabled':''}>${currentPushDevice(me())?'Desativar avisos':'Ativar avisos'}</button>`
+ :'<p class="muted">No iPhone, adicione o HobbyHub à tela inicial e abra pelo ícone para ativar os avisos.</p>'}</section>
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
  ${Object.entries(notificationCategories).map(([id,label])=>{
    const enabled=state.notificationSettings[id]!==false;
@@ -6280,6 +6345,10 @@ async function onAction(btn) {
       :{welcomedBy:firebase.arrayUnion(uid),welcomesChangedAt:firebase.serverTimestamp()});
   },'changingGroupWelcome');return;
   case 'notifications':openModal('notifications');return;
+  case 'enable-mobile-push':await attempt(enableMobilePush);return;
+  case 'disable-mobile-push':await attempt(async()=>{
+    await disableMobilePush(me());showToast('Avisos neste aparelho desativados.');
+  });return;
   case 'notification-settings':openModal('notification-settings');return;
   case 'event-hobby-alerts':openModal('event-hobby-alerts');return;
   case 'edit-event-hobby-alert':{
@@ -6784,7 +6853,10 @@ async function onAction(btn) {
     }catch(error){if(error?.name!=='AbortError'){console.error(error);showToast('Não foi possível compartilhar esta publicação.',true);}}
     return;
   }
-  case 'logout':await attempt(async()=>{unsubscribeAll();await firebase.signOut(auth);showToast('Você saiu da sua conta. Até logo!');});return;
+  case 'logout':await attempt(async()=>{
+    try{await disableMobilePush(me());}catch{ /* O aparelho pode estar offline. */ }
+    unsubscribeAll();await firebase.signOut(auth);showToast('Você saiu da sua conta. Até logo!');
+  });return;
   case 'follow':await attempt(async()=>{
     if(!id||id===me())return;
     const target=ref('members',me(),'following',id);
