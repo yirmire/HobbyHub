@@ -16,6 +16,8 @@ const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const audioPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateAudio';
 const audioReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('revisar-audio')==='1';
+const audioReviewReasons=['Spam','Assédio ou ofensa','Golpe ou fraude','Conteúdo impróprio','Outro'];
+let audioReviewQueue=null;
 const privateAudioTypes=new Set(['audio/mp4','audio/mpeg','audio/aac','audio/ogg','audio/webm','audio/wav']);
 let privateAudioThread='';
 let voiceDraft=null;
@@ -160,6 +162,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ audioReviewQueue=null;
  clearVoiceDraft();
  galleryPilotUid='';
  privateAudioThread='';
@@ -1253,10 +1256,12 @@ function renderLayout() {
  if(!state.profile)return `<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
  if(audioReviewPage)return `<main class="main-column"><section class="card" style="max-width:560px;margin:2rem auto;padding:20px">
  <h1>Revisar áudio denunciado</h1>
+ ${renderAudioReviewQueue()}
+ <details><summary>Buscar pelo código da denúncia</summary>
  <form id="review-audio-form" class="form-stack">
  <label class="field">Código da denúncia<input class="input" name="reportId" maxlength="180" pattern="[A-Za-z0-9_\\-]+" required></label>
  <button class="btn btn-primary" type="submit">Carregar áudio</button>
- <p role="status" class="muted"></p><div data-review-player></div></form>
+ <p role="status" class="muted"></p><div data-review-player></div></form></details>
  <a href="./">Voltar ao HobbyHub</a>
  </section></main>`;
  const content={home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
@@ -3780,6 +3785,43 @@ async function reviewReportedAudio(form,id){
    if(form.isConnected)button.disabled=false;
  }
 }
+function renderAudioReviewQueue(){
+ const queue=audioReviewQueue;
+ return `<div class="form-stack">
+ <button class="btn btn-soft" type="button" data-action="load-audio-review-queue" ${queue?.loading?'disabled':''}>${queue?'Atualizar pendências':'Ver denúncias pendentes'}</button>
+ ${queue?.loading?'<p role="status">Carregando denúncias…</p>':''}
+ ${queue?.error?`<p role="status">${esc(queue.error)}</p>`:''}
+ ${queue&&!queue.loading&&!queue.error&&!queue.items.length?'<p role="status">Nenhuma denúncia de áudio pendente.</p>':''}
+ ${queue?.items.map(item=>`<article class="card" style="padding:12px">
+ <strong>${esc(item.reason)}</strong> <small>${esc(when(item.createdAt))}</small>
+ ${item.details?`<p>${esc(item.details)}</p>`:''}
+ <form id="review-audio-item-form-${esc(item.id)}" data-audio-review-item class="form-stack">
+ <button class="btn btn-outline btn-small" type="button" data-action="play-audio-review-item" data-id="${esc(item.id)}">Ouvir áudio denunciado</button>
+ <p role="status" class="muted"></p><div data-review-player></div>
+ <button class="btn btn-soft btn-small" type="button" data-action="complete-audio-review" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Marcar como revisada</button>
+ </form></article>`).join('')||''}</div>`;
+}
+async function loadAudioReviewQueue(){
+ const user=auth.currentUser;
+ if(!audioReviewPage||!user||audioReviewQueue?.loading)return;
+ const queue={loading:true,items:[],error:''};
+ audioReviewQueue=queue;
+ render();
+ try{
+   const reports=firebase.query(col('reports'),firebase.where('status','==','pending'),
+     firebase.where('targetType','==','privateMessage'),
+     firebase.where('reason','in',audioReviewReasons.map(reason=>'áudio · '+reason)),firebase.limit(25));
+   const snapshot=await firebase.getDocsFromServer(reports);
+   if(auth.currentUser!==user||audioReviewQueue!==queue)return;
+   queue.items=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}))
+     .sort((a,b)=>b.createdAt-a.createdAt);
+ }catch(error){
+   if(audioReviewQueue===queue)queue.error=error.code==='permission-denied'
+     ?'A fila está disponível apenas para a conta autorizada.':'Não foi possível carregar as denúncias. Tente novamente.';
+ }finally{
+   if(audioReviewQueue===queue){queue.loading=false;render();}
+ }
+}
 async function refreshPrivateAudioPilot(id){
  if(!AUDIO_WEB||!auth.currentUser?.emailVerified)return;
  const user=auth.currentUser;
@@ -5604,6 +5646,14 @@ async function onAction(btn) {
  const id=btn.dataset.id;
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
+  case 'load-audio-review-queue':await loadAudioReviewQueue();return;
+  case 'play-audio-review-item':if(btn.form)await reviewReportedAudio(btn.form,id);return;
+  case 'complete-audio-review':await attempt(async()=>{
+    if(!audioReviewPage||!audioReviewQueue?.items.some(item=>item.id===id)||!me())return;
+    await firebase.updateDoc(ref('reports',id),{status:'reviewed',reviewedAt:firebase.serverTimestamp(),reviewedBy:me()});
+    await loadAudioReviewQueue();
+    showToast('Denúncia marcada como revisada.');
+  });return;
   case 'stop-voice':if(voiceDraft?.recorder?.state==='recording')voiceDraft.recorder.stop();return;
   case 'discard-voice':if(!state.busy){clearVoiceDraft();render();}return;
   case 'preview-shared-media':previewSharedMedia(btn.form);return;

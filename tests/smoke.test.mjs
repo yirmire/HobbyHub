@@ -4532,3 +4532,32 @@ test('media reports distinguish the selected attachment and submit only the sele
   assert.equal(Object.hasOwn(sent,'media'),false);
   assert.doesNotMatch(JSON.stringify(sent),/Outra mensagem|unrelated/);
 });
+
+test('audio review queue loads pending reports and only writes review metadata', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?revisar-audio=1');
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'reviewer'};
+    auth={currentUser:state.user};render=()=>{};showToast=()=>{};
+    const filters=[];
+    let completed=false;
+    firebase={collection:(_db,...path)=>path.join('/'),doc:(_db,...path)=>path.join('/'),
+      where:(field,operator,value)=>filters.push([field,operator,value]),
+      limit:n=>filters.push(['limit',n]),query:()=>({}),
+      getDocsFromServer:async()=>({docs:completed?[]:[{id:'selected',data:()=>({
+        reason:'áudio · Outro',details:'<b>Detalhes</b>',createdAt:1
+      })}]}),
+      updateDoc:async(path,data)=>{globalThis.reviewWrite={path,data};completed=true;},
+      serverTimestamp:()=> 'server-time'};
+    loadAudioReviewQueue()
+  `);
+  const view=run('renderAudioReviewQueue()');
+  assert.match(view,/Ouvir áudio denunciado/);
+  assert.match(view,/&lt;b&gt;Detalhes&lt;\/b&gt;/);
+  assert.deepEqual(Array.from(run('filters[0]')),['status','==','pending']);
+  assert.deepEqual(Array.from(run('filters[1]')),['targetType','==','privateMessage']);
+  assert.deepEqual(Array.from(run('filters[3]')),['limit',25]);
+  await run("onAction({dataset:{action:'complete-audio-review',id:'selected'}})");
+  assert.deepEqual({...context.reviewWrite.data},{status:'reviewed',reviewedAt:'server-time',reviewedBy:'reviewer'});
+  assert.match(run('renderAudioReviewQueue()'),/Nenhuma denúncia/);
+});
