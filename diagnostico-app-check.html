@@ -22,6 +22,7 @@
   <main>
     <h1>Diagnóstico do App Check</h1>
     <p>Verifique se este navegador consegue obter um token de segurança do HobbyHub. O teste leva até 45 segundos e dispensa login.</p>
+    <p>Versão em teste: Firebase 13.4.0.</p>
     <button type="button" id="run">Testar App Check</button>
     <output id="result" role="status" aria-live="polite">Pronto para testar.</output>
     <a href="./">Voltar ao HobbyHub</a>
@@ -29,7 +30,7 @@
   <script type="module">
     const button = document.querySelector('#run');
     const result = document.querySelector('#result');
-    const sdk = 'https://www.gstatic.com/firebasejs/11.6.1/';
+    const sdk = 'https://www.gstatic.com/firebasejs/13.4.0/';
     let client;
     let pending;
     async function requestToken() {
