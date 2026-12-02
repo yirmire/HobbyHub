@@ -1,5 +1,5 @@
-importScripts('https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js',
-  'https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
   apiKey: 'AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q',

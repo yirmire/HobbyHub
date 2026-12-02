@@ -34,7 +34,7 @@ async function enableMobilePush(){
  const user=auth.currentUser;
  if(!user||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
  if(await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
- const sdk=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js');
+ const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');
  if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
  const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
  const token=await sdk.getToken(sdk.getMessaging(firebase.getApp()),{vapidKey:webPushKey,serviceWorkerRegistration:worker});
@@ -754,16 +754,16 @@ async function init() {
   render();
   try {
     const [appModule,authModule,storeModule]=await Promise.all([
-      import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
-      import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
-      import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js')
     ]);
     firebase={...appModule,...authModule,...storeModule};
     const app=firebase.initializeApp(LOCAL_CHAT_PILOT?{...FIREBASE_CONFIG,apiKey:'demo',projectId:PROJECT}:FIREBASE_CONFIG);
     const appCheckKey=document.querySelector('meta[name="firebase-app-check-site-key"]')?.content.trim();
     if(appCheckKey&&!LOCAL_CHAT_PILOT){
       try{
-        const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app-check.js');
+        const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js');
         initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(appCheckKey),isTokenAutoRefreshEnabled:true});
       }catch(error){console.warn('HobbyHub: App Check indisponível.',error);}
     }
