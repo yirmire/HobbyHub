@@ -12,6 +12,9 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
+ new URLSearchParams(window.location.search).get('operacao')==='1';
+let operationsAccess=null;
 const closureReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('encerramentos')==='1';
 const closureLabels=Object.freeze({received:'Recebido',verified:'Titularidade confirmada',blocked:'Conta bloqueada',completed:'Concluído'});
@@ -228,6 +231,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ operationsAccess=null;
  closureView=null;
  myAudioReports=null;
  audioReviewQueue=null;
@@ -814,6 +818,7 @@ async function init() {
         const profile=await ensureMember(user);
         if(me()!==user.uid)return;
         state.profile=profile;state.pendingSignup=null;startSession();
+        if(operationsPage)void loadOperationsAccess();
         renewMobilePush(user.uid);
         if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
       }catch(error){console.error(error);state.alerts=[`Não foi possível abrir seu perfil: ${friendlyError(error)}`];}}
@@ -1361,6 +1366,7 @@ function renderEventNotices() {
 }
 function renderLayout() {
  if(!state.profile)return `<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Preparando seu perfil...</p>${state.alerts.length?`<div class="error-banner">${esc(state.alerts[0])}</div><button data-action="logout" class="btn btn-outline">Sair da conta</button>`:''}</div>`;
+ if(operationsPage)return renderOperationsCenter();
  if(closureReviewPage)return renderClosureQueue();
  if(audioReviewPage)return `<main class="main-column"><section class="card" style="max-width:560px;margin:2rem auto;padding:20px">
  <h1>Revisar áudio denunciado</h1>
@@ -1370,13 +1376,50 @@ function renderLayout() {
  <label class="field">Código da denúncia<input class="input" name="reportId" maxlength="180" pattern="[A-Za-z0-9_\\-]+" required></label>
  <button class="btn btn-primary" type="submit">Carregar áudio</button>
  <p role="status" class="muted"></p><div data-review-player></div></form></details>
- <a href="./">Voltar ao HobbyHub</a>
+ <a href="./?operacao=1">Central de operação</a><a href="./">Voltar ao HobbyHub</a>
  </section></main>`;
  const content={home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
  ${titleBar()}<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
+}
+async function loadOperationsAccess(){
+ const uid=me();
+ if(!operationsPage||!uid||operationsAccess?.loading)return;
+ const access={loading:true};
+ operationsAccess=access;
+ render();
+ const onlyProbe=firebase.where(firebase.documentId(),'==','hobbyhub-operations-probe');
+ const closureCollection=firebase.collection(db,'artifacts',PROJECT,'accountClosureRequests');
+ // Use the same server-side restrictions as the two queues and avoid fetching real records.
+ const checks=[
+   firebase.query(col('reports'),onlyProbe,firebase.where('status','==','pending'),
+     firebase.where('targetType','==','privateMessage'),
+     firebase.where('reason','in',audioReviewReasons.map(reason=>'áudio · '+reason)),firebase.limit(1)),
+   firebase.query(closureCollection,onlyProbe,firebase.limit(1))
+ ];
+ const results=await Promise.allSettled(checks.map(query=>firebase.getDocsFromServer(query)));
+ if(operationsAccess!==access||me()!==uid)return;
+ [access.audio,access.closure]=results.map(result=>result.status==='fulfilled');
+ access.error=results.some(result=>result.status==='rejected'&&result.reason?.code!=='permission-denied');
+ access.loading=false;
+ render();
+}
+function renderOperationsCenter(){
+ const access=operationsAccess;
+ const links=[
+   access?.audio&&['./?revisar-audio=1','Denúncias de áudio','Abra a fila para ouvir a mídia denunciada e acompanhar a revisão.'],
+   access?.closure&&['./?encerramentos=1','Pedidos de exclusão','Acompanhe os pedidos, o bloqueio de sessões e a conclusão.'],
+   (access?.audio||access?.closure)&&['mailto:hobbyhubsuporte@gmail.com','Suporte e privacidade','Abra o e-mail publicado para atendimento.']
+ ].filter(Boolean);
+ return `<main class="main-column"><section class="card form-stack" style="max-width:640px;margin:2rem auto;padding:20px">
+ <h1>Central de operação</h1>
+ ${access?.loading||!access?'<p role="status">Verificando permissões…</p>':''}
+ ${access?.error?'<p role="status">Não foi possível confirmar todas as permissões.</p><button type="button" class="btn btn-soft" data-action="retry-operations-access">Tentar novamente</button>':''}
+ ${access&&!access.loading&&!access.error&&!links.length?'<p role="status">A Central está disponível para contas autorizadas.</p>':''}
+ ${links.map(([url,title,description])=>`<article class="card form-stack" style="padding:12px"><a class="text-action" href="${url}">${title}</a><p class="muted">${description}</p></article>`).join('')}
+ <a href="./">Voltar ao HobbyHub</a></section></main>`;
 }
 function renderClosureQueue(){
  const queue=closureView;
@@ -1391,7 +1434,7 @@ function renderClosureQueue(){
      ${item.status==='blocked'?'<p class="muted">Confirme no Firebase que a exclusão dos dados selecionados e da conta foi concluída antes de registrar.</p>':''}
      <button class="btn btn-outline" type="button" data-action="advance-closure" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>${actionLabels[item.status]}</button>
      </article>`).join('')||(queue?'<p role="status">Nenhum pedido pendente.</p>':'')}
- <a href="./">Voltar ao HobbyHub</a></section></main>`;
+ <a href="./?operacao=1">Central de operação</a><a href="./">Voltar ao HobbyHub</a></section></main>`;
 }
 async function loadClosureView(admin=false){
  const uid=me(),view={loading:true};
@@ -5834,6 +5877,7 @@ async function onAction(btn) {
  const id=btn.dataset.id;
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
+  case 'retry-operations-access':await loadOperationsAccess();return;
   case 'my-account-closure':await loadClosureView();return;
   case 'submit-account-closure':await attempt(async()=>{
     const uid=me();
