@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Diagnóstico do App Check · HobbyHub</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #211a32; background: #f5f1ff; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 34rem; margin: 8vh auto; border-radius: 20px; padding: clamp(20px, 5vw, 36px); background: white; }
+    h1 { line-height: 1.15; margin: 0 0 1rem; }
+    p { line-height: 1.55; }
+    button { min-height: 44px; border: 0; border-radius: 10px; padding: 0 18px; font: inherit; font-weight: 600; color: white; background: #5427bb; }
+    button:disabled { opacity: .65; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #5427bb; outline-offset: 3px; }
+    output { display: block; min-height: 3em; margin: 1rem 0; line-height: 1.55; }
+    a { color: #5427bb; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Diagnóstico do App Check</h1>
+    <p>Verifique se este navegador consegue obter um token de segurança do HobbyHub. O teste leva até 45 segundos e dispensa login.</p>
+    <button type="button" id="run">Testar App Check</button>
+    <output id="result" role="status" aria-live="polite">Pronto para testar.</output>
+    <a href="./">Voltar ao HobbyHub</a>
+  </main>
+  <script type="module">
+    const button = document.querySelector('#run');
+    const result = document.querySelector('#result');
+    const sdk = 'https://www.gstatic.com/firebasejs/11.6.1/';
+    let client;
+    let pending;
+    async function requestToken() {
+      if (!client) {
+        const [{ initializeApp }, checks] = await Promise.all([
+          import(sdk + 'firebase-app.js'),
+          import(sdk + 'firebase-app-check.js')
+        ]);
+        const app = initializeApp({
+          apiKey: 'AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q',
+          projectId: 'hubbyhub-98c71',
+          appId: '1:97040838158:web:47070af0ff42a9817fd65f'
+        });
+        const instance = checks.initializeAppCheck(app, {
+          provider: new checks.ReCaptchaEnterpriseProvider('6Led2jYuAAAAADvDZ-1DXPkGzhZUHrxsXcTP4HWC'),
+          isTokenAutoRefreshEnabled: false
+        });
+        client = () => checks.getToken(instance, true);
+      }
+      return Boolean((await client()).token);
+    }
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      result.textContent = 'Solicitando o token…';
+      const start = performance.now();
+      const timeout = Symbol('timeout');
+      let timer;
+      const attempt = requestToken();
+      pending = attempt;
+      try {
+        const issued = await Promise.race([
+          attempt,
+          new Promise(resolve => { timer = setTimeout(() => resolve(timeout), 45_000); })
+        ]);
+        const seconds = ((performance.now() - start) / 1000).toFixed(1).replace('.', ',');
+        if (issued === timeout) {
+          result.textContent = 'A solicitação não terminou em 45 segundos. Recarregue a página para tentar de novo.';
+        } else {
+          result.textContent = issued ? `Token emitido em ${seconds} s.` : 'Nenhum token foi emitido.';
+        }
+      } catch (error) {
+        const code = /^appCheck\/[a-z-]+$/.test(error?.code) ? ` (${error.code})` : '';
+        result.textContent = `Não foi possível emitir o token${code}.`;
+      } finally {
+        clearTimeout(timer);
+        attempt.catch(() => {}).then(() => {
+          if (pending === attempt) button.disabled = false;
+        });
+      }
+    });
+  </script>
+</body>
+</html>
