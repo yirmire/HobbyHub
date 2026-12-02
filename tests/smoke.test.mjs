@@ -4652,3 +4652,28 @@ test('administrative closure marks the requested account only in the blocking st
   assert.deepEqual({...run('writes[0][1]')},{status:'blocked',updatedAt:'server-time'});
   assert.equal(run('writes[1][0]'),'artifacts/hubbyhub-98c71/closedAccounts/requester');
 });
+
+test('operations center only links to queues authorized by the server', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?operacao=1',10000);
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'operator',emailVerified:true};render=()=>{};
+    const probes=[];
+    const denied=Object.assign(new Error('denied'),{code:'permission-denied'});
+    firebase={collection:(_db,...parts)=>parts.join('/'),documentId:()=> '__name__',
+      where:(...args)=>args,limit:n=>n,query:(path,...filters)=>({path,filters}),
+      getDocsFromServer:async query=>{
+        probes.push(query);
+        if(query.path.endsWith('accountClosureRequests'))throw denied;
+        return {docs:[]};
+      }};
+    loadOperationsAccess()
+  `);
+  assert.match(run('renderOperationsCenter()'),/Denúncias de áudio/);
+  assert.match(run('renderOperationsCenter()'),/Suporte e privacidade/);
+  assert.doesNotMatch(run('renderOperationsCenter()'),/Pedidos de exclusão/);
+  assert.equal(run('probes.length'),2);
+  assert.ok(run("probes.every(probe=>probe.filters[0][2]==='hobbyhub-operations-probe')"));
+  await run("firebase.getDocsFromServer=async()=>{throw denied;};loadOperationsAccess()");
+  assert.doesNotMatch(run('renderOperationsCenter()'),/Denúncias de áudio|Pedidos de exclusão|Suporte e privacidade/);
+});
