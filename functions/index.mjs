@@ -1,4 +1,6 @@
 import { initializeApp } from 'firebase-admin/app';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -20,11 +22,34 @@ const galleryPilotParticipants = defineString('HOBBYHUB_GALLERY_PILOT_UIDS', { d
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
+const mediaAppCheck = new AsyncLocalStorage();
+
+function monitorMediaAppCheck(service, handler) {
+  return async (req, res) => {
+    const token = req.get('X-Firebase-AppCheck');
+    let status = 'missing';
+    if (token) {
+      try {
+        await getAppCheck(app).verifyToken(token);
+        status = 'valid';
+      } catch {
+        status = 'invalid';
+      }
+    }
+    console.info(JSON.stringify({ event: 'media_app_check', service, status }));
+    return mediaAppCheck.run(status === 'valid' ? token : undefined, () => handler(req, res));
+  };
+}
 
 async function asMember(path, token, options = {}) {
+  const appCheckToken = mediaAppCheck.getStore();
   return fetch(firestoreRoot + '/' + path, {
     ...options,
-    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json',
+      ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {})
+    },
     signal: AbortSignal.timeout(10000)
   });
 }
@@ -188,17 +213,17 @@ async function reserveUploadSlot(storage, uid, dailyLimit) {
 export const privateAudio = onRequest({
   region, serviceAccount, cors: ['https://www.hobbyhub.app.br'],
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
-}, privateAudioHandler({
+}, monitorMediaAppCheck('audio', privateAudioHandler({
   ...ports, saveAudio: audioObjects.save, deleteAudio: audioObjects.remove,
   reserveAudioUpload: uid => reserveUploadSlot(audioObjects, uid, 10),
   readAudio: path => audioObjects.read(path, audioLimit)
-}));
+})));
 
 export const privateGallery = onRequest({
   region, serviceAccount: 'hobbyhub-private-gallery@' + project + '.iam.gserviceaccount.com',
   cors: ['https://www.hobbyhub.app.br'], memory: '256MiB',
   timeoutSeconds: 45, maxInstances: 2, concurrency: 2
-}, galleryPilotHandler({
+}, monitorMediaAppCheck('gallery', galleryPilotHandler({
   verify: ports.verify,
   async settings(token) {
     const pilot = pilotSettings(galleryBucketName, galleryPilotParticipants);
@@ -220,5 +245,5 @@ export const privateGallery = onRequest({
   },
   reserveUpload: uid => reserveUploadSlot(galleryObjects, uid, 10),
   ...galleryObjects
-}));
+})));
 

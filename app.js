@@ -193,6 +193,18 @@ const state = {
   sessionUnsubs:[], messageUnsub:null, commentUnsub:null, drafts:new Map()
 };
 let firebase = null; let auth = null; let db = null; let toastTimer = null;
+let requestAppCheckToken;
+async function mediaRequestHeaders(user, headers){
+ const result={...headers,authorization:'Bearer '+await user.getIdToken()};
+ if(!requestAppCheckToken)return result;
+ let timer;
+ try{
+   const token=await Promise.race([requestAppCheckToken(),new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);
+   if(token)result['X-Firebase-AppCheck']=token;
+ }catch{ /* O monitoramento do App Check não exige token aqui. */ }
+ finally{clearTimeout(timer);}
+ return result;
+}
 const root = () => document.getElementById('app');
 const col = (...segments) => firebase.collection(db,...BASE,...segments);
 const ref = (...segments) => firebase.doc(db,...BASE,...segments);
@@ -770,8 +782,9 @@ async function init() {
     const appCheckKey=document.querySelector('meta[name="firebase-app-check-site-key"]')?.content.trim();
     if(appCheckKey&&!LOCAL_CHAT_PILOT){
       try{
-        const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js');
-        initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(appCheckKey),isTokenAutoRefreshEnabled:true});
+        const {getToken,initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js');
+        const check=initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(appCheckKey),isTokenAutoRefreshEnabled:true});
+        requestAppCheckToken=async()=> (await getToken(check)).token;
       }catch(error){console.warn('HobbyHub: App Check indisponível.',error);}
     }
     auth=firebase.getAuth(app);auth.languageCode='pt-BR';db=firebase.getFirestore(app);
@@ -2813,7 +2826,7 @@ async function refreshGalleryPilot(uid){
  if(!GALLERY_WEB||!auth.currentUser||auth.currentUser.uid!==uid||!auth.currentUser.emailVerified)return;
  const user=auth.currentUser;
  try{
-   const response=await fetch(galleryPilotOrigin+'/',{cache:'no-store',headers:{authorization:'Bearer '+await user.getIdToken()}});
+   const response=await fetch(galleryPilotOrigin+'/',{cache:'no-store',headers:await mediaRequestHeaders(user)});
    const permissions=response.ok?await response.json():null;
    if(permissions?.enabled===true&&(permissions.open===true||GALLERY_WEB_PILOT)&&auth.currentUser===user&&me()===uid){
      galleryPilotUid=uid;
@@ -2827,8 +2840,8 @@ function galleryEndpoint(path){
  return galleryPilotOrigin+'/'+scope+'/'+owner+'/'+(scope==='profile'?owner+'/':'')+parts.join('/');
 }
 async function galleryRequest(path,options={}){
- const token=await auth.currentUser.getIdToken();
- return fetch(galleryEndpoint(path),{...options,cache:'no-store',headers:{...options.headers,authorization:'Bearer '+token}});
+ const headers=await mediaRequestHeaders(auth.currentUser,options.headers);
+ return fetch(galleryEndpoint(path),{...options,cache:'no-store',headers});
 }
 
 function selectedMediaFile(data,name,kind){
@@ -3950,9 +3963,9 @@ function privateAudioAllowed(){
    privateAudioThread===threadId(me(),state.chatTarget.uid));
 }
 async function privateAudioRequest(path,options={}){
- const token=await auth.currentUser.getIdToken();
+ const headers=await mediaRequestHeaders(auth.currentUser,options.headers);
  return fetch(audioPilotOrigin+'/'+path,{
-   ...options, cache:'no-store', headers:{...options.headers,authorization:'Bearer '+token}
+   ...options, cache:'no-store', headers
  });
 }
 async function reviewReportedAudio(form,id){
