@@ -144,3 +144,13 @@
 .chat-send:has(.chat-audio-field){flex-wrap:wrap}
 .chat-audio-field{flex-basis:100%;order:1;min-width:0;margin:0}
 .chat-audio-field input,.chat-audio-field audio,.chat-bubble audio{max-width:100%}
+.chat-panel-head strong,.chat-panel-head small{overflow-wrap:anywhere}
+.chat-send .chat-audio-field .btn,.mobile-push-categories [role="switch"]{min-height:44px}
+.mobile-push-categories [role="switch"]{white-space:normal;text-align:left;overflow-wrap:anywhere}
+@media(max-width:850px){
+ .chat-panel-head>[data-action],.chat-mobile-navigation .circle-btn,
+ .mobile-header [data-action="notifications"],.post-actions [data-action="post-options"]{min-width:44px;min-height:44px;flex-shrink:0}
+ .chat-panel-head{flex-wrap:wrap}
+ .chat-panel-head div:has(>strong){min-width:0;flex:1 1 8rem}
+ .chat-audio-field .btn-small{font-size:.875rem}
+}

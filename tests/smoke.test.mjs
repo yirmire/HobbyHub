@@ -18,6 +18,37 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
+test('chat fields, recording controls, and notification switches have accessible names', () => {
+  const context = appContext();
+  const run = code => vm.runInContext(code, context);
+  run("state.user={uid:'reader'};state.chatMode='global';state.notificationSettingsLoaded=true;state.notificationSettings={pushGlobal:false};");
+  assert.match(run('renderMessages()'), /<label class="sr-only" for="message-text">Mensagem<\/label>/);
+  assert.match(run('renderMessages()'), /aria-label="Enviar mensagem"/);
+  run("voiceDraft={recorder:{}};");
+  assert.match(run('voiceComposer()'), /aria-label="Parar gravação de áudio"/);
+  assert.match(run('voiceComposer()'), /aria-label="Cancelar gravação de áudio"/);
+  run("voiceDraft={url:'blob:fixture'};");
+  assert.match(run('voiceComposer()'), /aria-label="Descartar gravação de áudio"/);
+  assert.match(run('renderNotificationSettings()'), /role="switch" aria-checked="false" aria-label="Chat global"/);
+  assert.match(run('renderNotificationSettings()'), /role="switch" aria-checked="true" aria-label="Mensagens privadas"/);
+});
+
+test('successes and errors are passed to separate screen reader announcement regions', () => {
+  const context = appContext();
+  const nodes = {toast:{}, 'toast-status':{}, 'toast-error':{}};
+  context.document.getElementById = id => nodes[id];
+  context.setTimeout = () => 1;
+  vm.runInContext("showToast('Mensagem enviada.');", context);
+  assert.equal(nodes['toast-status'].textContent, 'Mensagem enviada.');
+  assert.equal(nodes['toast-error'].textContent, '');
+  vm.runInContext("showToast('Não foi possível enviar.',true);", context);
+  assert.equal(nodes['toast-error'].textContent, 'Não foi possível enviar.');
+  assert.equal(nodes['toast-status'].textContent, '');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="toast-status"[^>]*role="status"/);
+  assert.match(html, /id="toast-error"[^>]*role="alert"/);
+});
+
 test('signup and profile controls send and refresh email verification without blocking access', async () => {
   const handlers={}, context=appContext(handlers), actions=[];
   context.actions=actions;

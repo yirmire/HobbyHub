@@ -1,5 +1,5 @@
 /* Cache apenas dos arquivos públicos da interface. Dados de usuários nunca entram aqui. */
-const CACHE = 'hobbyhub-shell-v2-9';
+const CACHE = 'hobbyhub-shell-v2-10';
 const ASSETS = ['./', './index.html', './termos.html', './privacidade.html', './styles.css', './app.js', './favicon.svg', './manifest.webmanifest', './brand/logo.svg', './brand/logo-light.svg', './brand/symbol.svg', './brand/symbol-light.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(()=>self.skipWaiting()));

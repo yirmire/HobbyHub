@@ -221,7 +221,21 @@ const cityKey = (location) => norm(String(location ?? '').split(/\s+[-–]\s+|,/
 const locate = (location) => Boolean(cityKey(location)) && cityKey(location) === cityKey(myLocation());
 const member = (uid) => state.members.find((p) => p.uid===uid);
 const authorName = (record) => member(record.userId || record.senderId)?.name || record.userName || record.senderName || 'Pessoa da comunidade';
-function showToast(message, error=false) {const n=document.getElementById('toast');n.textContent=message;n.className=`toast show ${error?'error':''}`;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{n.className='toast';},4000);}
+function showToast(message, error=false) {
+ const toast=document.getElementById('toast');
+ const status=document.getElementById('toast-status');
+ const alert=document.getElementById('toast-error');
+ if(status)status.textContent=error?'':message;
+ if(alert)alert.textContent=error?message:'';
+ toast.textContent=message;
+ toast.className=`toast show ${error?'error':''}`;
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>{
+   toast.className='toast';
+   if(status)status.textContent='';
+   if(alert)alert.textContent='';
+ },4000);
+}
 function friendlyError(error) {
   const key = error?.code || '';
   const labels = {
@@ -1321,7 +1335,7 @@ function renderNotificationSettings(){
  <button type="button" class="btn btn-soft btn-small" data-action="${currentPushDevice(me())?'disable-mobile-push':'enable-mobile-push'}" ${state.busy?'disabled':''}>${currentPushDevice(me())?'Desativar avisos':'Ativar avisos'}</button>
  ${currentPushDevice(me())?`<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display" ${state.busy?'disabled':''}>Testar aviso neste aparelho</button>`:''}`
  :'<p class="muted">No iPhone, adicione o HobbyHub à tela inicial e abra pelo ícone para ativar os avisos.</p>'}</section>
- <section class="form-stack" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
+ <section class="form-stack mobile-push-categories" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
  <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
  ${renderMobilePushCategories()}</section>
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
@@ -4148,10 +4162,10 @@ async function startVoiceRecording(button){
 }
 function voiceComposer(){
  if(voiceDraft?.url)return `<div class="chat-audio-field"><audio controls src="${esc(voiceDraft.url)}" aria-label="Prévia da gravação"></audio>
- <button type="button" class="btn btn-soft btn-small" data-action="discard-voice">Descartar</button></div>`;
+ <button type="button" class="btn btn-soft btn-small" data-action="discard-voice" aria-label="Descartar gravação de áudio">Descartar</button></div>`;
  if(voiceDraft)return `<div class="chat-audio-field"><span role="status">${voiceDraft.recorder?'Gravando por até 1 minuto…':'Aguardando o microfone…'}</span>
- ${voiceDraft.recorder?`<button type="button" class="btn btn-soft btn-small" data-action="stop-voice">Parar</button>`:''}
- <button type="button" class="btn btn-soft btn-small" data-action="discard-voice">Cancelar</button></div>`;
+ ${voiceDraft.recorder?`<button type="button" class="btn btn-soft btn-small" data-action="stop-voice" aria-label="Parar gravação de áudio">Parar</button>`:''}
+ <button type="button" class="btn btn-soft btn-small" data-action="discard-voice" aria-label="Cancelar gravação de áudio">Cancelar</button></div>`;
  return `${navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined'?`<button type="button" class="btn btn-soft" data-action="start-voice" aria-label="Gravar áudio">🎙️</button>`:''}
  <label class="field chat-audio-field">Anexar áudio<input class="input" type="file" name="audioFile" accept="audio/*"></label>`;
 }
@@ -4300,7 +4314,7 @@ function renderMessages() {
  ${protectedLocalChat&&community&&!global&&pilotCityReview.allowed?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="open-pilot-city-review">Revisar trocas de cidade</button></div>`:''}
  ${community&&!communitySearch&&!showingCommunitySaved&&messages.length?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="latest-community-messages" aria-controls="chat-log">Ir para o fim ↓</button></div>`:''}
  ${replying?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">Respondendo a</span>${directQuote(replying,community)}<button type="button" class="btn btn-soft btn-small" data-action="cancel-${community?'community':'direct'}-reply">Cancelar resposta</button></div>`:''}
- ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem...">${!community&&privateAudioAllowed()?voiceComposer():''}<button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button></form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
+ ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><label class="sr-only" for="message-text">Mensagem</label><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem..."><button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button>${!community&&privateAudioAllowed()?voiceComposer():''}</form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
 }
 function topicSelect(selected='Arte') {return `<select name="hobby" class="select" required>${TOPICS.map(t=>`<option value="${esc(t.name)}" ${selected===t.name?'selected':''}>${t.emoji} ${esc(t.name)}</option>`).join('')}</select>`;}
 function modalWrap(title,content){
@@ -7929,7 +7943,7 @@ document.addEventListener('submit',async(event)=>{
       if(state.communityReply===reply)state.communityReply=null;
       clearSubmittedDraft(form.id,key,'message',data.message);
     }
-    if(me()===payload.senderId)showToast('Mensagem enviada.');
+    if(me()===payload.senderId)showToast(audio?'Áudio enviado.':'Mensagem enviada.');
   },'busy',state.chatMode==='direct'?'Não foi possível enviar uma mensagem nesta conversa.':undefined);return;
   case 'feedback-supplement-form':await attempt(async()=>{
     const detail=state.feedbackSupplements,uid=me(),message=val('message');
