@@ -1,6 +1,10 @@
 const origin = 'https://www.hobbyhub.app.br';
 const validId = /^[A-Za-z0-9_-]{1,180}$/;
 const deviceLifetime = 60 * 86400000;
+const pushPreference = Object.freeze({
+  direct: 'pushDirect', post: 'pushFeed', group: 'pushCommunities',
+  local: 'pushCommunities', global: 'pushGlobal'
+});
 
 export function pushMessage(kind, tag, tokens) {
   const body = {
@@ -26,7 +30,7 @@ export function createMobilePushSender(db, messaging, project) {
   const devices = root.collection('mobilePushDevices');
   const member = uid => root.doc('public/data/members/' + uid);
   return async function send({ kind, actor, groupId, threadId, cityId, tag }) {
-    if (typeof actor !== 'string' || !validId.test(actor)) return;
+    if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor)) return;
     let recipients;
     if (kind === 'direct') {
       if (!validId.test(threadId || '')) return;
@@ -58,19 +62,20 @@ export function createMobilePushSender(db, messaging, project) {
         });
         const accountIds = [...new Set(eligible.map(device => device.uid))];
         const preferences = new Map(await Promise.all(accountIds.map(async uid => {
-          const refs = [member(uid).collection('blocked').doc(actor)];
+          const refs = [member(uid).collection('notificationSettings').doc('main'), member(uid).collection('blocked').doc(actor)];
           if (kind === 'direct') refs.push(member(uid).collection('privateMuted').doc(threadId), member(actor).collection('blocked').doc(uid));
           if (kind === 'group') refs.push(member(uid).collection('mutedCommunities').doc(groupId));
-          if (kind === 'post') refs.push(member(uid).collection('following').doc(actor), member(uid).collection('notificationSettings').doc('main'));
+          if (kind === 'post') refs.push(member(uid).collection('following').doc(actor));
           if (kind === 'local') refs.push(root.collection('localChatMemberships').doc(uid));
-          const [blocked, setting, extra] = await db.getAll(...refs);
-          if (blocked.exists) return [uid, false];
+          const [notificationSettings, blocked, setting, extra] = await db.getAll(...refs);
+          const choices = notificationSettings.data();
+          if (blocked.exists || choices?.[pushPreference[kind]] === false) return [uid, false];
           if (kind === 'direct') {
             const mute = setting.data();
             return [uid, !extra.exists && !(mute?.muted && (!mute.until || mute.until > Date.now()))];
           }
           if (kind === 'group') return [uid, !setting.exists];
-          if (kind === 'post') return [uid, setting.exists && extra.data()?.interactions !== false];
+          if (kind === 'post') return [uid, setting.exists && choices?.interactions !== false];
           if (kind === 'local') return [uid, setting.data()?.cityId === cityId];
           return [uid, true];
         })));

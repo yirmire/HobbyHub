@@ -1295,6 +1295,19 @@ function renderNotifications(){
  ${unread.length?'<button class="btn btn-outline btn-small" data-action="read-notifications">Marcar todas como lidas</button>':''}
  ${list||`<p class="tip">${emptyMessage}</p>`}</div>`);
 }
+const mobilePushCategories=Object.freeze({
+ pushDirect:'Mensagens privadas',
+ pushFeed:'Publicações do feed',
+ pushCommunities:'Comunidades e grupos',
+ pushGlobal:'Chat global'
+});
+function renderMobilePushCategories(){
+ return Object.entries(mobilePushCategories).map(([id,label])=>{
+   const enabled=state.notificationSettings[id]!==false;
+   return `<button type="button" class="btn btn-outline" role="switch" aria-checked="${enabled}" aria-label="${esc(label)}"
+   data-action="toggle-mobile-push-category" data-id="${id}" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>${esc(label)} · ${enabled?'Ligado':'Desligado'}</button>`;
+ }).join('');
+}
 function renderNotificationSettings(){
  const groupNames=new Map(state.groups.map(group=>[group.id,group.name]));
  const muted=[...state.mutedCommunityIds].map(id=>({id,name:String(groupNames.get(id)||'Comunidade indisponível')}));
@@ -1308,6 +1321,9 @@ function renderNotificationSettings(){
  <button type="button" class="btn btn-soft btn-small" data-action="${currentPushDevice(me())?'disable-mobile-push':'enable-mobile-push'}" ${state.busy?'disabled':''}>${currentPushDevice(me())?'Desativar avisos':'Ativar avisos'}</button>
  ${currentPushDevice(me())?`<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display" ${state.busy?'disabled':''}>Testar aviso neste aparelho</button>`:''}`
  :'<p class="muted">No iPhone, adicione o HobbyHub à tela inicial e abra pelo ícone para ativar os avisos.</p>'}</section>
+ <section class="form-stack" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
+ <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
+ ${renderMobilePushCategories()}</section>
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
  ${Object.entries(notificationCategories).map(([id,label])=>{
    const enabled=state.notificationSettings[id]!==false;
@@ -6487,6 +6503,11 @@ async function onAction(btn) {
   },'changingGroupWelcome');return;
   case 'notifications':openModal('notifications');return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
+  case 'toggle-mobile-push-category':await attempt(async()=>{
+    const uid=me();
+    if(!uid||!state.notificationSettingsLoaded||state.modal!=='notification-settings'||!Object.hasOwn(mobilePushCategories,id))return;
+    await firebase.setDoc(ref('members',uid,'notificationSettings','main'),{[id]:state.notificationSettings[id]===false},{merge:true});
+  });return;
   case 'test-mobile-push-display':await attempt(testMobilePushDisplay);return;
   case 'disable-mobile-push':await attempt(async()=>{
     await disableMobilePush(me());showToast('Avisos neste aparelho desativados.');

@@ -336,9 +336,12 @@ service cloud.firestore {
       }
       match /notificationSettings/main {
         function validSettings(data) {
-          return data.keys().hasOnly(['polls','bulletins','savedEvents','interactions','eventReminders'])
+          return data.keys().hasOnly(['polls','bulletins','savedEvents','interactions','eventReminders',
+              'pushDirect','pushFeed','pushCommunities','pushGlobal'])
             && data.get('polls', true) is bool && data.get('bulletins', true) is bool
             && data.get('savedEvents', true) is bool && data.get('interactions', true) is bool
+            && data.get('pushDirect', true) is bool && data.get('pushFeed', true) is bool
+            && data.get('pushCommunities', true) is bool && data.get('pushGlobal', true) is bool
             && data.get('eventReminders','eve') in ['eve','day','both','off'];
         }
         allow get: if isMe(uid);
