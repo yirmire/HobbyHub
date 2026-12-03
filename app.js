@@ -2183,6 +2183,7 @@ function eventCard(event, inGroup=false, detail=false) {
  <div class="card-meta" style="flex-wrap:wrap">${icon('map')} ${eventFormat(event)==='online'?'Online':esc(eventLocationWithCity(event)||'Local a combinar')} ${eventDirectionsLink(event)}</div>
  <button class="text-action" data-action="save-event" data-id="${esc(event.id)}" data-value="${saved?'remove':'save'}" aria-pressed="${saved}">${icon('bookmark')} ${saved?'Remover dos salvos':'Salvar evento'}</button>
  ${!detail&&event.cancelled!==true?`<button class="text-action" data-action="share-event" data-id="${esc(event.id)}">Compartilhar evento</button>`:''}
+ ${!detail&&canRepeatEvent(event)?`<button type="button" class="btn btn-outline btn-small" data-action="repeat-event" data-id="${esc(event.id)}">Criar nova edição</button>`:''}
  ${detail?'':eventCalendarButton(event)}
  ${group&&!inGroup?`<button class="text-action" data-action="view-group" data-id="${esc(group.id)}">${esc(group.name)}</button>`:''}
  ${hasPersonalCheckin(event)?'<p class="pill">Presença registrada</p>':''}
@@ -5090,7 +5091,7 @@ function renderModal() {
    <div class="toggle-row" style="margin-top:14px;flex-wrap:wrap"><button class="btn btn-outline btn-small" data-action="copy-event-link" data-id="${esc(event.id)}">Copiar link do evento</button>${!event.cancelled?'<button type="button" class="btn btn-outline btn-small" data-action="share-event-in-chat">Compartilhar no chat</button>':''}${eventRecapButton(event)}${eventCalendarButton(event)}${googleCalendarButton(event)}</div>
    ${renderEventRoom(event)}
    ${canExportEventCalendar(event)?'<p class="tip" style="margin-top:12px">Abra o arquivo .ics baixado para salvar o evento no seu calendário.</p>':''}
-   ${canRepeatEvent(event)?`<button class="btn btn-primary btn-small" data-action="repeat-event" data-id="${esc(event.id)}">Repetir evento</button>`:''}
+   ${canRepeatEvent(event)?`<button type="button" class="btn btn-primary btn-small" data-action="repeat-event" data-id="${esc(event.id)}">Criar nova edição</button>`:''}
    ${event.createdBy===me()&&event.cancelled!==true?`<button class="btn btn-outline btn-small" data-action="edit-event" data-id="${esc(event.id)}">Editar evento</button><button class="btn btn-ghost btn-small" data-action="cancel-event" data-id="${esc(event.id)}">Cancelar evento</button>`:''}</div>
    ${event.cancelled===true||event.revision>0?'<p class="tip" style="margin-top:12px">Se você adicionou este evento a um calendário, atualize ou remova a cópia por lá.</p>':''}
    ${renderEventOrganizerPanel(event)}${renderEventBulletins(event)}${renderEventQuestions(event)}${event.createdBy!==me()?renderEventFeedback(event):''}`);

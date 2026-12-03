@@ -3394,7 +3394,11 @@ test('the organizer can repeat a finished event with a new date and fresh confir
     state.selectedEvent='old';state.modal='event-detail';renderModal()
   `, context);
   assert.match(organizer, /data-action="repeat-event"/);
+  assert.match(vm.runInContext('eventCard(state.events[0], true)', context), /data-action="repeat-event"[^>]*>Criar nova edição/);
+  assert.doesNotMatch(vm.runInContext('eventCard(state.events[0], true, true)', context), /data-action="repeat-event"/);
+  assert.doesNotMatch(vm.runInContext("eventCard({...state.events[0],cancelled:true}, true)", context), /data-action="repeat-event"/);
   assert.doesNotMatch(vm.runInContext(`state.user={uid:'guest'};renderModal()`, context), /data-action="repeat-event"/);
+  assert.doesNotMatch(vm.runInContext('eventCard(state.events[0], true)', context), /data-action="repeat-event"/);
   await vm.runInContext(`state.user={uid:'owner'};onAction({dataset:{action:'repeat-event',id:'old'}})`, context);
   const form = vm.runInContext('renderModal()', context);
   assert.match(form, /value="Caminhada"/);
