@@ -4332,10 +4332,13 @@ function renderFirstVisit() {
  const suggestions=suggestedWelcomeGroups();
  const hobbies=[...new Set(state.groups.map(group=>group.hobby).filter(hobby=>typeof hobby==='string'&&hobby))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const chosen=state.welcomeHobby,added=chosen&&state.profile?.hobbies?.some(hobby=>norm(hobby)===norm(chosen));
+ const emptySuggestions=chosen
+  ? '<p class="tip" role="status">Não há novas comunidades para este hobby.</p><button type="button" class="text-action" data-action="clear-welcome-hobby">Limpar filtro de hobby</button>'
+  : '<p class="tip" role="status">Ainda não há novas comunidades sugeridas. Você pode explorar todas as comunidades ou ir ao feed.</p>';
  return modalWrap('Boas-vindas ao HobbyHub',`<p>Escolha um hobby para encontrar comunidades. Você também pode adicioná-lo ao seu perfil.</p>
  <label class="field">Explorar por hobby<select class="select" id="welcome-hobby"><option value="">Todos os hobbies</option>${hobbies.map(hobby=>`<option value="${esc(hobby)}" ${state.welcomeHobby===hobby?'selected':''}>${esc(hobby)}</option>`).join('')}</select></label>
  ${chosen?added?'<p class="mini muted" role="status">Este hobby está no seu perfil.</p>':`<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-small" data-action="save-welcome-hobby" ${state.busy?'disabled':''}>Adicionar hobby ao perfil</button></div>`:''}
- <div class="form-stack" style="margin:14px 0">${suggestions.length?suggestions.map(({group,local,shared})=>`<article class="card" style="padding:12px"><button type="button" class="text-action" data-action="view-welcome-group" data-id="${esc(group.id)}">${esc(group.name)}</button><p class="mini muted" style="margin:4px 0">${esc(group.hobby)} · ${esc(group.location||'Online')}${local?' · Da sua cidade':''}${shared?' · Hobby em comum':''}</p></article>`).join(''):'<p class="tip">Ainda não há sugestões com esse filtro.</p>'}</div>
+ <div class="form-stack" style="margin:14px 0">${suggestions.length?suggestions.map(({group,local,shared})=>`<article class="card" style="padding:12px"><button type="button" class="text-action" data-action="view-welcome-group" data-id="${esc(group.id)}">${esc(group.name)}</button><p class="mini muted" style="margin:4px 0">${esc(group.hobby)} · ${esc(group.location||'Online')}${local?' · Da sua cidade':''}${shared?' · Hobby em comum':''}</p></article>`).join(''):emptySuggestions}</div>
  <div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary" data-action="welcome-discover-groups">Ver comunidades</button><button type="button" class="btn btn-ghost" data-action="tab" data-tab="home">Pular e ir ao feed</button></div>`);
 }
 function feedbackAvailable(event) {
@@ -6036,6 +6039,13 @@ async function onAction(btn) {
     if(me()===uid)showToast(saved?'Grupo removido dos guardados.':'Grupo guardado para conhecer depois.');
   },'changingSavedDiscoveryGroup');return;
   case 'discover-groups':state.groupView='discover';setTab('groups');return;
+  case 'clear-welcome-hobby':
+    if(state.modal==='first-visit'){
+      state.welcomeHobby='';
+      render();
+      document.getElementById('welcome-hobby')?.focus();
+    }
+    return;
   case 'welcome-discover-groups':
     if(state.modal==='first-visit'){
       state.groupHobby=state.welcomeHobby;state.groupMyInterests=false;state.savedDiscoveryOnly=false;

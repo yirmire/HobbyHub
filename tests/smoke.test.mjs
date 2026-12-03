@@ -2730,6 +2730,27 @@ test('new group members can choose the introduction or skip straight to conversa
   assert.doesNotMatch(vm.runInContext('renderModal()',context),/Primeiros passos no grupo/);
 });
 
+test('first visit explains an empty hobby filter and restores the unfiltered suggestions', async () => {
+  const context=appContext();
+  let focused=false;
+  context.document.getElementById=id=>id==='welcome-hobby'?{focus(){focused=true;}}:null;
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};state.profile={hobbies:[]};state.modal='first-visit';
+    state.groups=[{id:'joined',name:'Arte em grupo',hobby:'Arte',members:['reader']},
+      {id:'other',name:'Grupo de Corrida',hobby:'Corrida',members:[]}];
+    state.welcomeHobby='Arte';render=()=>{};
+  `);
+  assert.match(run('renderFirstVisit()'),/Limpar filtro de hobby/);
+  assert.doesNotMatch(run('renderFirstVisit()'),/Grupo de Corrida/);
+  await run("onAction({dataset:{action:'clear-welcome-hobby'}})");
+  assert.equal(run('state.welcomeHobby'),'');
+  assert.match(run('renderFirstVisit()'),/Grupo de Corrida/);
+  assert.equal(focused,true);
+  run('state.groups=[]');
+  assert.match(run('renderFirstVisit()'),/explorar todas as comunidades ou ir ao feed/);
+});
+
 test('first visit saves the chosen hobby and carries the selection into discovery', async () => {
   const context=appContext();
   vm.runInContext(`
