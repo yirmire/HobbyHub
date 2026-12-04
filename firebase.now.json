@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "hobbyhub-now-pilot",
+    "rules": "firestore.now.rules"
+  }
+}

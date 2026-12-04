@@ -14,10 +14,11 @@ const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
+const pilotDb = getFirestore(app, 'hobbyhub-now-pilot');
 const auth = getAuth(app);
 const groupId = 'wGYz0ohk0Svhb1MLtpZ8';
 const base = 'artifacts/' + projectId;
-const storePath = 'http://' + firestoreHost + '/v1/projects/' + projectId + '/databases/(default)/documents/';
+const storePath = 'http://' + firestoreHost + '/v1/projects/' + projectId + '/databases/';
 
 async function register() {
   const response = await fetch('http://' + authHost + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo', {
@@ -36,7 +37,7 @@ try {
     name: 'Conversas aleatórias 🍃', hobby: 'Outros',
     members: [first.localId, second.localId, outsider.localId]
   });
-  const service = hobbyHubNowPilot(db, { projectId, groupId });
+  const service = hobbyHubNowPilot(pilotDb, { projectId, groupId, accessDb: db });
   const handler = hobbyHubNowHandler({
     verify: async token => {
       const account = await auth.verifyIdToken(token);
@@ -62,13 +63,17 @@ try {
   assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
   assert.deepEqual((await request(first, 'status', { matchId:match.id })).body, {state:'mutual',peer:second.localId});
   const privatePath = base + '/nowPilots/' + groupId + '/nowIntentions/' + first.localId;
-  const directRead = await fetch(storePath + privatePath, { headers:{authorization:'Bearer ' + first.idToken} });
+  assert.equal((await pilotDb.doc(privatePath).get()).exists, true);
+  assert.equal((await db.doc(privatePath).get()).exists, false);
+  // The CLI loads rules for the default emulator database only. Named database rules are verified on deployment.
+  const directRead = await fetch(storePath + '(default)/documents/' + privatePath, { headers:{authorization:'Bearer ' + first.idToken} });
   assert.equal(directRead.status, 403);
   await db.doc(base + '/closedAccounts/' + second.localId).set({});
   assert.equal((await request(first, 'status', { matchId:match.id })).body.state, 'unavailable');
   assert.equal((await request(second, 'suggest')).code, 404);
-  console.log('Login real no emulador, piloto fechado, hobby escolhido, aceite mútuo, conta encerrada e registros privados verificados.');
+  console.log('Login no emulador, banco separado, hobby escolhido, aceite mútuo e conta encerrada verificados.');
 } finally {
+  await pilotDb.terminate();
   await db.terminate();
   await deleteApp(app);
 }

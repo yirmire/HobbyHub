@@ -179,7 +179,7 @@ export const hobbyHubNow = onRequest({
     return user && nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid) ? user : null;
   },
   serviceFor: groupId => groupId && groupId === nowPilotGroup.value()
-    ? hobbyHubNowPilot(getFirestore(app), { projectId: project, groupId })
+    ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), { projectId: project, groupId, accessDb: getFirestore(app) })
     : null
 }), () => true));
 const pushOptions = {
