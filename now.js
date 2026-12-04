@@ -110,7 +110,7 @@ export function createNowController({context,esc,render,toast,member,blockButton
   async function submit(data){
     const v=view;if(!v||!has(NOW_ACTIVITIES,data.activity)||!has(NOW_WINDOWS,data.window)||!has(NOW_GOALS,data.goal))return;
     if(!window.confirm('Publicar esta intenção para os participantes aprovados da sua cidade? Não compartilhe endereço nem dados pessoais.'))return;
-    await run(v,()=>v.f.setDoc(intentRef(v,v.uid),{activity:data.activity,window:data.window,goal:data.goal,createdAt:v.f.serverTimestamp(),expiresAt:v.f.Timestamp.fromMillis(expiration(data.window))}),'Intenção publicada.');
+    await run(v,()=>v.f.setDoc(intentRef(v,v.uid),{activity:data.activity,window:data.window,goal:data.goal,createdAt:v.f.serverTimestamp(),expiresAt:v.f.Timestamp.fromMillis(expiration(data.window)-1000)}),'Intenção publicada.');
   }
   async function action(action,id){
     if(action==='refresh'){await load();return;}
