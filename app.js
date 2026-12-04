@@ -1,6 +1,8 @@
 /* HobbyHub 2.0 — frontend para GitHub Pages + Firebase.
    Credenciais Firebase abaixo são identificadores públicos do projeto, NÃO senhas.
    A segurança depende das regras em firestore.rules, publicadas no Console Firebase. */
+import {createNowController} from './now.js';
+const NOW_PILOT = new URLSearchParams(window.location.search).get('piloto-now') === '1';
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q',
   authDomain: 'hubbyhub-98c71.firebaseapp.com',
@@ -205,6 +207,7 @@ async function mediaRequestHeaders(user, headers){
  finally{clearTimeout(timer);}
  return result;
 }
+const nowController = createNowController({context:()=>({uid:me(),verified:state.user?.emailVerified,blocked:state.blockedIds,f:firebase,db,project:PROJECT}),esc,render,toast:showToast,member:uid=>member(uid),blockButton,reportButton,startDirect});
 const root = () => document.getElementById('app');
 const col = (...segments) => firebase.collection(db,...BASE,...segments);
 const ref = (...segments) => firebase.doc(db,...BASE,...segments);
@@ -264,6 +267,8 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ nowController.reset();
+ if(state.tab==='now')state.tab='home';
  operationsAccess=null;
  closureView=null;
  myAudioReports=null;
@@ -862,7 +867,7 @@ async function init() {
 }
 const nav = [
   ['home','Início','home'],['explore','Explorar','compass'],['groups','Comunidades','users'],
-  ['events','Eventos','calendar'],['messages','Mensagens','chat'],['saved','Salvos','bookmark'],['profile','Meu perfil','user']
+  ['events','Eventos','calendar'],...(NOW_PILOT?[['now','HobbyHub Now','spark']]:[]),['messages','Mensagens','chat'],['saved','Salvos','bookmark'],['profile','Meu perfil','user']
 ];
 function brand() {return `<div class="brand"><img class="mark-day" src="./brand/logo.svg" alt="HobbyHub" width="680" height="138"><img class="mark-night" src="./brand/logo-light.svg" alt="HobbyHub" width="680" height="136"></div>`;}
 function avatar(p,big=false) {return `<span class="avatar ${big?'big':''}" aria-hidden="true">${esc(p?.avatar || '🌟')}</span>`;}
@@ -1376,7 +1381,7 @@ function renderBottomNav(groupNewsCount){
   return `<nav class="bottom-nav" aria-label="Navegação móvel">${items.map(([tab,title,ico])=>navWithGroupNews(tab,`<button data-action="${tab==='compose'?'compose':'tab'}" ${tab!=='compose'?`data-tab="${tab}"`:'aria-label="Criar publicação"'} ${state.tab===tab?'aria-current="page"':''} class="${state.tab===tab?'active':''} ${tab==='compose'?'add-nav':''}">${icon(ico)}${title?`<span>${title}</span>`:''}${unreadBadge(tab)}</button>`,groupNewsCount)).join('')}</nav>`;
 }
 function titleBar() {
- const titles={home:['Seu cantinho no mundo','Descubra algo novo hoje.'],explore:['Explorar interesses','Encontre pessoas e ideias para compartilhar.'],groups:['Suas comunidades','Um lugar para cada paixão.'],events:['Encontros & experiências','Da conversa para a vida real.'],messages:['Mensagens','Boas conexões começam com uma conversa.'],saved:['Seus favoritos','Tudo o que vale revisitar.'],profile:['Seu perfil','Sua história começa com o que você ama.']};
+ const titles={now:['HobbyHub Now','Transforme interesses em experiências.'],home:['Seu cantinho no mundo','Descubra algo novo hoje.'],explore:['Explorar interesses','Encontre pessoas e ideias para compartilhar.'],groups:['Suas comunidades','Um lugar para cada paixão.'],events:['Encontros & experiências','Da conversa para a vida real.'],messages:['Mensagens','Boas conexões começam com uma conversa.'],saved:['Seus favoritos','Tudo o que vale revisitar.'],profile:['Seu perfil','Sua história começa com o que você ama.']};
  const [title,sub]=titles[state.tab]||titles.home;
  return `<div class="page-head"><div><h1>${title}</h1><p>${sub}</p></div><div class="page-actions"><label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label><button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
 }
@@ -1429,7 +1434,7 @@ function renderLayout() {
  <p role="status" class="muted"></p><div data-review-player></div></form></details>
  <a href="./?operacao=1">Central de operação</a><a href="./">Voltar ao HobbyHub</a>
  </section></main>`;
- const content={home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
+ const content={now:NOW_PILOT?nowController.render:renderHome,home:renderHome,explore:renderExplore,groups:renderGroups,events:renderEvents,messages:renderMessages,saved:renderSaved,profile:renderProfile};
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
@@ -1598,7 +1603,7 @@ function renderTodayEvents(date=new Date()){
 }
 function renderHome() {
  const feed=filteredPosts();
- return `${renderTodayEvents()}${renderEventReminders()}<section class="hero"><span class="hero-overline">✦ CONECTE-SE PELO QUE VOCÊ AMA</span><h2>O próximo grande encontro começa com um interesse em comum.</h2><p>Encontre pessoas da sua cidade ou de qualquer lugar com as mesmas paixões que você.</p><button class="btn btn-white btn-small" data-action="tab" data-tab="explore">Explorar a comunidade ${icon('arrow')}</button></section>
+ return `${NOW_PILOT?'<section class="card form-stack" style="padding:16px;margin-bottom:16px"><span class="eyebrow">HOBBYHUB NOW · PILOTO</span><h2>O que você gostaria de fazer hoje?</h2><p>Encontre companhia para viver seus interesses.</p><button class="btn btn-primary" data-action="tab" data-tab="now">Abrir HobbyHub Now</button></section>':''}${renderTodayEvents()}${renderEventReminders()}<section class="hero"><span class="hero-overline">✦ CONECTE-SE PELO QUE VOCÊ AMA</span><h2>O próximo grande encontro começa com um interesse em comum.</h2><p>Encontre pessoas da sua cidade ou de qualquer lugar com as mesmas paixões que você.</p><button class="btn btn-white btn-small" data-action="tab" data-tab="explore">Explorar a comunidade ${icon('arrow')}</button></section>
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  <div class="card composer-bar">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Qual hobby fez seu dia melhor hoje?</button><button class="circle-btn" data-action="compose" aria-label="Publicar">${icon('plus')}</button></div>
@@ -5529,6 +5534,8 @@ function closeModal(){
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
 function openModal(name){state.drafts.clear();state.modal=name;render();}
 function setTab(tab){
+ if(tab==='now'&&!NOW_PILOT)return;
+ if(tab==='now')void nowController.load();
  if(tab!=='messages'){state.communitySearch=null;state.communitySavedPanel=null;state.mobileChatOpen=false;state.mobileChatOptions=false;state.directMessageMenu=null;state.mobileChatListScroll=0;closeAllSavedDirectMessages();state.directSavedLimit=0;state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directReactionPicker=null;}
  if(tab!=='saved')state.savedSelection=null;
  clearContentLink();state.welcomePending=false;state.tab=tab;state.modal=null;state.drafts.clear();render();
@@ -5930,6 +5937,7 @@ async function loadPersonTestimonials(uid) {
 async function onAction(btn) {
  const action=btn.dataset.action;
  const id=btn.dataset.id;
+ if(action?.startsWith('now-')){if(NOW_PILOT&&state.tab==='now')await nowController.action(action.slice(4),id);return;}
  switch(action){
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
@@ -7497,6 +7505,7 @@ document.addEventListener('submit',async(event)=>{
  if(!form.id)return;
  event.preventDefault();
  const data=Object.fromEntries(new FormData(form));
+ if(form.id==='now-intent-form'){if(NOW_PILOT&&state.tab==='now')await nowController.submit(data);return;}
  const val=(key)=>String(data[key]||'').trim();
  if(form.hasAttribute?.('data-audio-review-item')){
    const id=form.id.slice('review-audio-item-form-'.length),decision=val('decision');
