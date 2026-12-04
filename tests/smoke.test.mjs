@@ -18,6 +18,31 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
+test('the Now preview requires the selected community and uses the existing chat on mutual acceptance', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/?now-pilot=photo');
+  context.opened=[];
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'member',emailVerified:true};
+    auth={currentUser:state.user};
+    state.groups=[{id:'photo',hobby:'Fotografia',name:'Fotografia',members:['member']}];
+    render=()=>{};showToast=()=>{};
+    startDirect=async uid=>opened.push(uid);
+  `);
+  await run("onAction({dataset:{action:'open-hobbyhub-now',id:'other'}})");
+  assert.notEqual(run('state.modal'),'hobbyhub-now');
+  await run("onAction({dataset:{action:'open-hobbyhub-now',id:'photo'}})");
+  assert.match(run('renderModal()'),/Criar intenção/);
+  assert.match(run('renderModal()'),/name="optIn" required/);
+  run("nowView.results=[{id:'fixture',goal:'learn',accepted:true}];nowRequest=async()=>({state:'mutual',peer:'other'});");
+  const tap=()=>run("onAction({dataset:{action:'now-open-match',id:'fixture'}})");
+  await tap();
+  assert.deepEqual(context.opened,[]);
+  assert.match(run('renderModal()'),/>Conversar<\/button>/);
+  await tap();
+  assert.deepEqual(context.opened,['other']);
+});
+
 test('chat fields, recording controls, and notification switches have accessible names', () => {
   const context = appContext();
   const run = code => vm.runInContext(code, context);

@@ -100,6 +100,10 @@ let voiceDraft=null;
 const GALLERY_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const GALLERY_WEB_PILOT=GALLERY_WEB&&new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
 const galleryPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateGallery';
+const nowPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubNow';
+const nowPreviewGroup=new URLSearchParams(window.location.search).get('now-pilot');
+const nowGoals={meet:'Conhecer pessoas',learn:'Aprender algo novo',share:'Compartilhar uma experiência'};
+let nowView;
 let galleryPilotUid='';
 
 const privateMediaUrls=new Set();
@@ -4883,7 +4887,46 @@ function renderMyCommentActivity(){
    `<p class="tip">${filtered?(activity.more?'Nenhum resultado nas páginas carregadas.':'Nenhum comentário com esses filtros.'):'Nenhum comentário para exibir.'}</p>`:''}
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
+async function nowRequest(view, action, data={}){
+ const response=await fetch(nowPilotOrigin,{
+   method:'POST',cache:'no-store',
+   headers:await mediaRequestHeaders(view.user,{'content-type':'application/json'}),
+   body:JSON.stringify({groupId:view.group.id,action,...data})
+ });
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.message||'Não foi possível acessar o HobbyHub Now.');
+ return result;
+}
+const currentNowView=()=>state.modal==='hobbyhub-now'&&nowView?.user===auth?.currentUser?nowView:null;
+function renderNowPilot(){
+ const view=currentNowView();
+ if(!view)return '';
+ return modalWrap('HobbyHub Now',`<form id="now-intent-form" class="form-stack">
+  <p>Busque alguém de ${esc(view.group.name)} que queira fazer uma atividade no mesmo período.</p>
+  <label class="field">O que você quer fazer?<input class="input" name="activity" required maxlength="100" value="${esc(view.draft?.activity||'')}"></label>
+  <label class="field">Hobby da atividade<select class="select" name="hobby" required>
+   <option value="">Escolha um hobby</option>${TOPICS.map(topic=>`<option value="${esc(topic.name)}" ${view.draft?.hobby===topic.name?'selected':''}>${esc(topic.name)}</option>`).join('')}
+  </select></label>
+  <label class="field">Quando?<select class="select" name="time">${Object.entries({now:'Agora',today:'Hoje',week:'Nesta semana'}).map(([key,label])=>`<option value="${key}" ${view.draft?.time===key?'selected':''}>${label}</option>`).join('')}</select></label>
+  <label class="field">Qual é seu objetivo?<select class="select" name="goal">${Object.entries(nowGoals).map(([key,label])=>`<option value="${key}" ${view.draft?.goal===key?'selected':''}>${label}</option>`).join('')}</select></label>
+  <label><input type="checkbox" name="optIn" required ${view.draft?.optIn?'checked':''}> Quero receber sugestões privadas desta comunidade.</label>
+  <button type="submit" class="btn btn-primary" ${state.busy?'disabled':''}>Criar intenção</button>
+ </form>
+ <section class="form-stack" aria-label="Sugestões do Now" style="margin-top:16px">
+  ${view.results?.length?view.results.map(item=>`<article class="card" style="padding:12px"><p>${esc(nowGoals[item.goal]||'Atividade em comum')}</p>
+   <div class="toggle-row" style="flex-wrap:wrap">
+    ${item.accepted?`<button type="button" class="btn btn-soft" data-action="now-open-match" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>${item.mutual?'Conversar':'Consultar aceite'}</button>`:
+    `<button type="button" class="btn btn-soft" data-action="now-accept" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Aceitar</button>`}
+    <button type="button" class="text-action" data-action="now-dismiss" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Dispensar</button>
+   </div></article>`).join(''):view.results?'<p role="status">Ainda não há sugestões compatíveis.</p>':''}
+  <div class="toggle-row" style="flex-wrap:wrap">
+   <button type="button" class="text-action" data-action="now-refresh" ${state.busy?'disabled':''}>Atualizar sugestões</button>
+   <button type="button" class="text-action" data-action="now-cancel" ${state.busy?'disabled':''}>Cancelar intenção</button>
+  </div>
+ </section>`);
+}
 function renderModal() {
+ if(state.modal==='hobbyhub-now')return renderNowPilot();
  if(state.modal==='account-closure'){
    const request=closureView;
    return modalWrap('Exclusão de conta',`<div class="form-stack">
@@ -5186,6 +5229,7 @@ function renderModal() {
  ${joined&&state.savedDiscoveryGroupIds.has(group.id)?saveDiscoveryGroupButton(group):''}
  ${pinned?renderGroupPost(pinned,true):''}
  ${joined?renderCommunityMute(group.id):''}
+ ${joined&&state.user?.emailVerified&&nowPreviewGroup===group.id?`<button type="button" class="btn btn-outline btn-small" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">HobbyHub Now</button>`:''}
  ${renderGroupModeration(group)}
  ${joined?`<div class="section-head"><h2>Enquetes</h2><button class="text-action" data-action="group-polls" data-id="${esc(group.id)}">Ver enquetes</button></div>`:''}
  <div class="section-head"><h2>Próximos eventos</h2>${joined?`<button class="text-action" data-action="group-event" data-id="${esc(group.id)}">${icon('plus')} Criar evento</button>`:''}</div>
@@ -6771,6 +6815,31 @@ async function onAction(btn) {
     if(state.allSavedDirect?.entries.some(entry=>entry.id===id&&entry.peer===btn.dataset.value))await startDirect(btn.dataset.value,id);
     return;
   case 'open-dm':await startDirect(id);return;
+  case 'open-hobbyhub-now':{
+    const group=state.groups.find(item=>item.id===id&&item.members?.includes(me()));
+    if(!group||nowPreviewGroup!==id||!auth?.currentUser?.emailVerified)return;
+    nowView={group,user:auth.currentUser};
+    openModal('hobbyhub-now');
+    return;
+  }
+  case 'now-accept':case 'now-dismiss':case 'now-open-match':case 'now-refresh':case 'now-cancel':await attempt(async()=>{
+    const view=currentNowView();
+    if(!view)return;
+    const requests={'now-accept':'accepted','now-dismiss':'dismissed','now-open-match':'status','now-refresh':'suggest','now-cancel':'cancel'};
+    const result=await nowRequest(view,requests[action],{matchId:id});
+    if(currentNowView()!==view)return;
+    if(action==='now-open-match'&&result.state==='mutual'){
+      const suggestion=view.results?.find(item=>item.id===id);
+      if(suggestion?.mutual)return startDirect(result.peer);
+      if(suggestion)suggestion.mutual=true;
+      return;
+    }
+    if(action==='now-cancel'){view.results=[];showToast('Intenção cancelada.');return;}
+    if(action==='now-refresh'){view.results=result;return;}
+    view.results=await nowRequest(view,'suggest');
+    if(currentNowView()===view&&result.state==='waiting')showToast('Aguardando o aceite da outra pessoa.');
+    if(currentNowView()===view&&result.state==='unavailable'&&action!=='now-dismiss')showToast('Esta sugestão não está mais disponível.');
+  });return;
   case 'filter-direct-threads':
     state.directThreadFilter=['unread','archived'].includes(btn.dataset.value)?btn.dataset.value:'all';
     render();
@@ -7660,6 +7729,20 @@ document.addEventListener('submit',async(event)=>{
     await firebase.setDoc(ref('members',uid,'eventHobbyAlerts',hobby),{scope,since:firebase.serverTimestamp()});
     if(me()===uid)showToast('Alerta salvo.');
   });return;
+  case 'now-intent-form':{
+    const view=currentNowView();
+    if(!view)return;
+    const hobby=val('hobby');
+    if(!TOPICS.some(topic=>topic.name===hobby))return;
+    view.draft={activity:val('activity'),hobby,time:val('time'),goal:val('goal'),optIn:data.optIn==='on'};
+    await attempt(async()=>{
+      await nowRequest(view,'publish',{intent:view.draft});
+      if(currentNowView()===view){
+        view.results=await nowRequest(view,'suggest');
+        if(currentNowView()===view)showToast('Intenção criada.');
+      }
+    });return;
+  }
   case 'event-form':await attempt(async()=>{
     const groupId=state.eventGroupId;
     const fromPoll=state.eventTemplate?.source==='poll';

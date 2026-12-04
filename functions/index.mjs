@@ -11,6 +11,8 @@ import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/fire
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender } from './mobile-push.mjs';
+import { hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
+import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -21,6 +23,8 @@ const galleryBucketName = defineString('HOBBYHUB_PRIVATE_GALLERY_BUCKET', { defa
 const galleryPilotParticipants = defineString('HOBBYHUB_GALLERY_PILOT_UIDS', { default: '' });
 const galleryAppCheckEnforced = defineBoolean('HOBBYHUB_GALLERY_APP_CHECK_ENFORCED', { default: false });
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
+const nowPilotGroup = defineString('HOBBYHUB_NOW_PILOT_GROUP', { default: '' });
+const nowPilotMembers = defineString('HOBBYHUB_NOW_PILOT_UIDS', { default: '' });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -166,6 +170,18 @@ function objects(config) {
 }
 
 const region = 'southamerica-east1';
+export const hobbyHubNow = onRequest({
+  region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',
+  cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 30, maxInstances: 2
+}, monitorMediaAppCheck('now', hobbyHubNowHandler({
+  async verify(token) {
+    const user = await ports.verify(token);
+    return user && nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid) ? user : null;
+  },
+  serviceFor: groupId => groupId && groupId === nowPilotGroup.value()
+    ? hobbyHubNowPilot(getFirestore(app), { projectId: project, groupId })
+    : null
+}), () => true));
 const pushOptions = {
   region, serviceAccount: 'hobbyhub-mobile-push@' + project + '.iam.gserviceaccount.com',
   maxInstances: 2, concurrency: 4, timeoutSeconds: 120

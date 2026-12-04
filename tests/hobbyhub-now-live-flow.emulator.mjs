@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { hobbyHubNowPilot } from '../functions/hobbyhub-now-pilot.mjs';
+import { hobbyHubNowHandler } from '../functions/hobbyhub-now-http.mjs';
+
+const { GCLOUD_PROJECT: projectId, FIRESTORE_EMULATOR_HOST: firestoreHost, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
+assert.match(projectId ?? '', /^demo-/);
+assert.match(firestoreHost ?? '', /^127\.0\.0\.1:\d+$/);
+assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
+const require = createRequire(import.meta.url);
+const { initializeApp, deleteApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore } = require('firebase-admin/firestore');
+const app = initializeApp({ projectId });
+const db = getFirestore(app);
+const auth = getAuth(app);
+const groupId = 'wGYz0ohk0Svhb1MLtpZ8';
+const base = 'artifacts/' + projectId;
+const storePath = 'http://' + firestoreHost + '/v1/projects/' + projectId + '/databases/(default)/documents/';
+
+async function register() {
+  const response = await fetch('http://' + authHost + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: randomUUID() + '@example.test', password: randomUUID(), returnSecureToken: true })
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+try {
+  const [first, second, outsider] = await Promise.all([register(), register(), register()]);
+  const allowed = new Set([first.localId, second.localId]);
+  await db.doc(base + '/public/data/groups/' + groupId).set({
+    name: 'Conversas aleatórias 🍃', hobby: 'Outros',
+    members: [first.localId, second.localId, outsider.localId]
+  });
+  const service = hobbyHubNowPilot(db, { projectId, groupId });
+  const handler = hobbyHubNowHandler({
+    verify: async token => {
+      const account = await auth.verifyIdToken(token);
+      return allowed.has(account.uid) ? account : null;
+    },
+    serviceFor: group => group === groupId ? service : null
+  });
+  const request = async (account, action, args = {}) => {
+    const response = { set() { return this; }, status(value) { this.code = value; return this; }, json(value) { this.body = value; } };
+    await handler({ method:'POST', body:{ groupId, action, ...args }, get: () => 'Bearer ' + account.idToken }, response);
+    return response;
+  };
+  const baseIntent = { activity:'Atividade fictícia', hobby:'Fotografia', time:'today', goal:'meet', optIn:true };
+  assert.equal((await request(outsider, 'publish', { intent:baseIntent })).code, 403);
+  assert.equal((await request(first, 'publish', { groupId:'outra-comunidade', intent:baseIntent })).code, 404);
+  assert.equal((await request(first, 'publish', { intent:baseIntent })).code, 201);
+  assert.equal((await request(second, 'publish', { intent:{ ...baseIntent, hobby:'Leitura' } })).code, 201);
+  assert.deepEqual((await request(first, 'suggest')).body, []);
+  assert.equal((await request(second, 'publish', { intent:baseIntent })).code, 201);
+  const [match] = (await request(first, 'suggest')).body;
+  assert(!Object.values(match).includes(second.localId));
+  assert.equal((await request(first, 'accepted', { matchId:match.id })).body.state, 'waiting');
+  assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
+  assert.deepEqual((await request(first, 'status', { matchId:match.id })).body, {state:'mutual',peer:second.localId});
+  const privatePath = base + '/nowPilots/' + groupId + '/nowIntentions/' + first.localId;
+  const directRead = await fetch(storePath + privatePath, { headers:{authorization:'Bearer ' + first.idToken} });
+  assert.equal(directRead.status, 403);
+  await db.doc(base + '/closedAccounts/' + second.localId).set({});
+  assert.equal((await request(first, 'status', { matchId:match.id })).body.state, 'unavailable');
+  assert.equal((await request(second, 'suggest')).code, 404);
+  console.log('Login real no emulador, piloto fechado, hobby escolhido, aceite mútuo, conta encerrada e registros privados verificados.');
+} finally {
+  await db.terminate();
+  await deleteApp(app);
+}
