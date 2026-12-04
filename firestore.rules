@@ -1584,6 +1584,76 @@ service cloud.firestore {
       }
     }
 
+    // Now: only manually approved adult accounts, one approved city per account.
+    function nowEligible(appId, uid, city) {
+      let marker = /databases/$(database)/documents/artifacts/$(appId)/nowPilotMembers/$(uid);
+      return appId == 'hubbyhub-98c71'
+        && city in ['nova-friburgo-rj','duas-barras-rj']
+        && exists(marker) && get(marker).data.enabled == true && get(marker).data.cityId == city
+        && !exists(/databases/$(database)/documents/artifacts/$(appId)/adolescentProtection/$(uid))
+        && !exists(/databases/$(database)/documents/artifacts/$(appId)/closedAccounts/$(uid));
+    }
+    function nowMember(appId, city) {
+      return loggedIn() && request.auth.token.email_verified == true
+        && nowEligible(appId, request.auth.uid, city);
+    }
+    match /artifacts/{appId}/nowPilotMembers/{uid} {
+      allow get: if appId == 'hubbyhub-98c71' && isMe(uid);
+      allow list, write: if false;
+    }
+    match /artifacts/{appId}/nowCities/{city}/intents/{uid} {
+      function validIntent(d) {
+        return d.keys().hasOnly(['activity','window','goal','createdAt','expiresAt'])
+          && d.activity in ['photo','walk','games','coffee','read','learn','talk','sports']
+          && d.window in ['now','today','week'] && d.goal in ['meet','learn','share']
+          && d.createdAt == request.time && d.expiresAt is timestamp && d.expiresAt > request.time
+          && ((d.window == 'now' && d.expiresAt <= request.time + duration.value(2,'h'))
+            || (d.window == 'today' && d.expiresAt <= request.time + duration.value(24,'h'))
+            || (d.window == 'week' && d.expiresAt <= request.time + duration.value(7,'d')));
+      }
+      allow get: if nowMember(appId,city);
+      allow list: if nowMember(appId,city) && request.query.limit <= 50;
+      allow create, update: if nowMember(appId,city) && isMe(uid) && validIntent(request.resource.data);
+      allow delete: if isMe(uid);
+    }
+    match /artifacts/{appId}/nowCities/{city}/requests/{id} {
+      function intent(uid) {
+        return get(/databases/$(database)/documents/artifacts/$(appId)/nowCities/$(city)/intents/$(uid)).data;
+      }
+      function participant(d) {
+        return request.auth.uid == d.senderId || request.auth.uid == d.recipientId;
+      }
+      function livePair(d) {
+        let a = intent(d.senderId);
+        let b = intent(d.recipientId);
+        return d.expiresAt > request.time && a.expiresAt >= d.expiresAt && b.expiresAt >= d.expiresAt
+          && a.activity == d.activity && b.activity == d.activity
+          && a.createdAt == d.senderCreatedAt && b.createdAt == d.recipientCreatedAt
+          && nowEligible(appId,d.senderId,city) && nowEligible(appId,d.recipientId,city)
+          && betweenUnblockedMembers(appId,[d.senderId,d.recipientId]);
+      }
+      function validNew(d) {
+        return d.keys().hasOnly(['senderId','recipientId','activity','senderCreatedAt','recipientCreatedAt','createdAt','expiresAt','status'])
+          && d.senderId == request.auth.uid && d.recipientId is string && d.recipientId.matches('[^/]+')
+          && d.recipientId != d.senderId && id == d.senderId + '_' + d.recipientId
+          && d.createdAt == request.time && d.expiresAt is timestamp
+          && d.status == 'pending' && livePair(d);
+      }
+      allow get: if nowMember(appId,city) && participant(resource.data);
+      allow list: if nowMember(appId,city) && request.query.limit <= 50 && participant(resource.data);
+      allow create: if nowMember(appId,city) && validNew(request.resource.data);
+      allow update: if nowMember(appId,city) && participant(resource.data)
+        && ((resource.data.expiresAt <= request.time && validNew(request.resource.data))
+          || (changedOnly(['status']) && (
+            (resource.data.status == 'pending' && request.auth.uid == resource.data.recipientId
+              && request.resource.data.status == 'accepted' && livePair(resource.data))
+            || (resource.data.status == 'pending' && request.auth.uid == resource.data.recipientId
+              && request.resource.data.status == 'declined')
+            || (resource.data.status in ['pending','accepted'] && request.resource.data.status == 'cancelled')
+          )));
+      allow delete: if false;
+    }
+
     // Todos os demais caminhos são negados por padrão.
     match /{parent=**}/comments/{commentId} {
       allow list: if isMe(resource.data.userId) && request.query.limit <= 30;
