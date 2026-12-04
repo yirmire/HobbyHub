@@ -1629,7 +1629,7 @@ service cloud.firestore {
         return d.expiresAt > request.time && a.expiresAt >= d.expiresAt && b.expiresAt >= d.expiresAt
           && a.activity == d.activity && b.activity == d.activity
           && a.createdAt == d.senderCreatedAt && b.createdAt == d.recipientCreatedAt
-          && nowEligible(appId,d.senderId,city) && nowEligible(appId,d.recipientId,city)
+          && nowEligible(appId,request.auth.uid == d.senderId ? d.recipientId : d.senderId,city)
           && betweenUnblockedMembers(appId,[d.senderId,d.recipientId]);
       }
       function validNew(d) {
