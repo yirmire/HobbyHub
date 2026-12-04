@@ -19,12 +19,13 @@ const audioPilotParticipants = defineString('HOBBYHUB_AUDIO_PILOT_UIDS', { defau
 const audioOpen = defineBoolean('HOBBYHUB_AUDIO_OPEN', { default: false });
 const galleryBucketName = defineString('HOBBYHUB_PRIVATE_GALLERY_BUCKET', { default: '' });
 const galleryPilotParticipants = defineString('HOBBYHUB_GALLERY_PILOT_UIDS', { default: '' });
+const galleryAppCheckEnforced = defineBoolean('HOBBYHUB_GALLERY_APP_CHECK_ENFORCED', { default: false });
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
 
-function monitorMediaAppCheck(service, handler) {
+function monitorMediaAppCheck(service, handler, requiresAppCheck = () => false) {
   return async (req, res) => {
     const token = req.get('X-Firebase-AppCheck');
     let status = 'missing';
@@ -37,6 +38,12 @@ function monitorMediaAppCheck(service, handler) {
       }
     }
     console.info(JSON.stringify({ event: 'media_app_check', service, status }));
+    if (status !== 'valid' && requiresAppCheck() && /^Bearer \S+$/.test(req.get('authorization') ?? '')) {
+      return res.set('Cache-Control', 'private, no-store').status(403).json({
+        code: 'app-check-required',
+        message: 'Não foi possível verificar o aplicativo. Reabra o HobbyHub e tente novamente.'
+      });
+    }
     return mediaAppCheck.run(status === 'valid' ? token : undefined, () => handler(req, res));
   };
 }
@@ -245,5 +252,5 @@ export const privateGallery = onRequest({
   },
   reserveUpload: uid => reserveUploadSlot(galleryObjects, uid, 10),
   ...galleryObjects
-})));
+}), () => galleryAppCheckEnforced.value()));
 
