@@ -25,6 +25,7 @@ const galleryAppCheckEnforced = defineBoolean('HOBBYHUB_GALLERY_APP_CHECK_ENFORC
 const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: '' });
 const nowPilotGroup = defineString('HOBBYHUB_NOW_PILOT_GROUP', { default: '' });
 const nowPilotMembers = defineString('HOBBYHUB_NOW_PILOT_UIDS', { default: '' });
+const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default: false });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -176,7 +177,7 @@ export const hobbyHubNow = onRequest({
 }, monitorMediaAppCheck('now', hobbyHubNowHandler({
   async verify(token) {
     const user = await ports.verify(token);
-    return user && nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid) ? user : null;
+    return user && (nowCommunityOpen.value() || nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
   },
   serviceFor: groupId => groupId && groupId === nowPilotGroup.value()
     ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), { projectId: project, groupId, accessDb: getFirestore(app) })

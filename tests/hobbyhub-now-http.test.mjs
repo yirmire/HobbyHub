@@ -6,6 +6,8 @@ test('the Now endpoint derives the acting account from Firebase and scopes the p
   const calls = [];
   const service = {
     available: async uid => uid === 'member',
+    currentIntent: async uid => ({ activity: uid + ' activity' }),
+    suggest: async () => [{id:'fixture',accepted:true,mutual:true}],
     publish: async (uid, intent) => { calls.push([uid, intent]); return { id: 'fixture' }; },
     respond: async (...args) => { calls.push(args); return { state: 'waiting' }; }
   };
@@ -28,4 +30,7 @@ test('the Now endpoint derives the acting account from Firebase and scopes the p
   assert.deepEqual(calls[0], ['member', body.intent]);
   assert.equal((await request({ ...body, action: 'accepted', matchId: 'fixture' }, 'valid-member')).body.state, 'waiting');
   assert.deepEqual(calls[1], ['member', 'fixture', 'accepted']);
+  assert.deepEqual((await request({ ...body, action:'dashboard' }, 'valid-member')).body, {
+    intent:{activity:'member activity'}, suggestions:[{id:'fixture',accepted:true,mutual:true}]
+  });
 });

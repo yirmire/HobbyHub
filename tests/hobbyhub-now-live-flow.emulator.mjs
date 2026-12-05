@@ -61,6 +61,10 @@ try {
   assert(!Object.values(match).includes(second.localId));
   assert.equal((await request(first, 'accepted', { matchId:match.id })).body.state, 'waiting');
   assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
+  const dashboard = (await request(first, 'dashboard')).body;
+  assert.equal(dashboard.intent.activity, baseIntent.activity);
+  assert.equal(dashboard.suggestions[0].mutual, true);
+  assert.equal(Object.hasOwn(dashboard.suggestions[0], 'peer'), false);
   assert.deepEqual((await request(first, 'status', { matchId:match.id })).body, {state:'mutual',peer:second.localId});
   const privatePath = base + '/nowPilots/' + groupId + '/nowIntentions/' + first.localId;
   assert.equal((await pilotDb.doc(privatePath).get()).exists, true);

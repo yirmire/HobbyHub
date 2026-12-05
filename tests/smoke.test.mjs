@@ -18,25 +18,28 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
-test('the Now preview requires the selected community and uses the existing chat on mutual acceptance', async () => {
-  const context=appContext({},'https://www.hobbyhub.app.br/?now-pilot=photo');
+test('Now shows the current intention and uses the existing chat after refreshing mutual acceptance', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];
   const run=code=>vm.runInContext(code,context);
   run(`
     state.user={uid:'member',emailVerified:true};
     auth={currentUser:state.user};
-    state.groups=[{id:'photo',hobby:'Fotografia',name:'Fotografia',members:['member']}];
+    state.groups=[{id:nowPilotGroup,hobby:'Outros',name:'Conversas aleatórias',members:['member']}];
     render=()=>{};showToast=()=>{};
     startDirect=async uid=>opened.push(uid);
+    nowRequest=async(_view,action)=>action==='dashboard'?{
+      intent:{activity:'Fotografar no parque',time:'today',expiresAt:1796428800000},
+      suggestions:[{id:'fixture',goal:'learn',accepted:true,mutual:true}]
+    }:{state:'mutual',peer:'other'};
   `);
   await run("onAction({dataset:{action:'open-hobbyhub-now',id:'other'}})");
   assert.notEqual(run('state.modal'),'hobbyhub-now');
-  await run("onAction({dataset:{action:'open-hobbyhub-now',id:'photo'}})");
-  assert.match(run('renderModal()'),/Criar intenção/);
+  await run("onAction({dataset:{action:'open-hobbyhub-now',id:nowPilotGroup}})");
+  assert.match(run('renderModal()'),/Fotografar no parque/);
+  assert.match(run('renderModal()'),/Substituir intenção/);
   assert.match(run('renderModal()'),/name="optIn" required/);
-  run("nowView.results=[{id:'fixture',goal:'learn',accepted:true}];nowRequest=async()=>({state:'mutual',peer:'other'});");
   const tap=()=>run("onAction({dataset:{action:'now-open-match',id:'fixture'}})");
-  await tap();
   assert.deepEqual(context.opened,[]);
   assert.match(run('renderModal()'),/>Conversar<\/button>/);
   await tap();

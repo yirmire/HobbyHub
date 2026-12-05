@@ -46,6 +46,13 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
   }
 
   return {
+    async currentIntent(uid) {
+      if (!id.test(uid ?? '')) return null;
+      const intent = (await intentions.doc(uid).get()).data();
+      if (!active(intent, clock())) return null;
+      const { activity, hobby, time, goal, expiresAt } = intent;
+      return { activity, hobby, time, goal, expiresAt };
+    },
     async available(uid) {
       if (!id.test(uid ?? '')) return false;
       const [community, closure] = await accessDb.getAll(group, closed(uid));
@@ -105,7 +112,11 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
             participants: [uid, peer].sort(), intentIds: { [uid]: source.id, [peer]: target.id }, responses: {},
             purgeAt: new Date(Math.min(source.expiresAt, target.expiresAt))
           }]);
-          result.push({ id: matchId, hobby: target.hobby, time: target.time, goal: target.goal, accepted: saved?.responses?.[uid] === 'accepted' });
+          result.push({
+            id: matchId, hobby: target.hobby, time: target.time, goal: target.goal,
+            accepted: saved?.responses?.[uid] === 'accepted',
+            mutual: saved?.responses?.[uid] === 'accepted' && saved.responses[peer] === 'accepted'
+          });
           if (result.length === 5) break;
         }
         for (const [ref, match] of toCreate) transaction.create(ref, match);
