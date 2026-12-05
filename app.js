@@ -101,7 +101,6 @@ const GALLERY_WEB=window.location.hostname==='www.hobbyhub.app.br';
 const GALLERY_WEB_PILOT=GALLERY_WEB&&new URLSearchParams(window.location.search).get('piloto-galeria')==='1';
 const galleryPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/privateGallery';
 const nowPilotOrigin='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubNow';
-const nowPilotGroup='wGYz0ohk0Svhb1MLtpZ8';
 const nowGoals={meet:'Conhecer pessoas',learn:'Aprender algo novo',share:'Compartilhar uma experiência'};
 const nowPeriods={now:'Agora',today:'Hoje',week:'Nesta semana'};
 const nowExpiryFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
@@ -1608,6 +1607,7 @@ function renderHome() {
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  <div class="card composer-bar">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Qual hobby fez seu dia melhor hoje?</button><button class="circle-btn" data-action="compose" aria-label="Publicar">${icon('plus')}</button></div>
+ ${state.user?.emailVerified?`<div style="margin:0 0 14px"><button type="button" class="btn btn-outline" data-action="now-home">HobbyHub Now · O que você quer fazer hoje?</button></div>`:''}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
@@ -4937,6 +4937,14 @@ function renderNowPilot(){
 }
 function renderModal() {
  if(state.modal==='hobbyhub-now')return renderNowPilot();
+ if(state.modal==='hobbyhub-now-communities'){
+   const joined=state.groups.filter(group=>group.members?.includes(me())).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+   return modalWrap('Escolha uma comunidade',`<div class="form-stack">
+    <p>O Now procura sugestões entre membros da comunidade que você escolher.</p>
+    ${joined.length?joined.map(group=>`<button type="button" class="btn btn-outline" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">${esc(group.name)}</button>`).join(''):
+    state.groupsLoaded?'<p>Participe de uma comunidade para usar o Now.</p><button type="button" class="btn btn-primary" data-action="discover-groups">Explorar comunidades</button>':'<p role="status">Carregando suas comunidades…</p>'}
+   </div>`);
+ }
  if(state.modal==='account-closure'){
    const request=closureView;
    return modalWrap('Exclusão de conta',`<div class="form-stack">
@@ -5239,7 +5247,7 @@ function renderModal() {
  ${joined&&state.savedDiscoveryGroupIds.has(group.id)?saveDiscoveryGroupButton(group):''}
  ${pinned?renderGroupPost(pinned,true):''}
  ${joined?renderCommunityMute(group.id):''}
- ${joined&&state.user?.emailVerified&&nowPilotGroup===group.id?`<button type="button" class="btn btn-outline btn-small" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">HobbyHub Now</button>`:''}
+ ${joined&&state.user?.emailVerified?`<button type="button" class="btn btn-outline btn-small" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">HobbyHub Now</button>`:''}
  ${renderGroupModeration(group)}
  ${joined?`<div class="section-head"><h2>Enquetes</h2><button class="text-action" data-action="group-polls" data-id="${esc(group.id)}">Ver enquetes</button></div>`:''}
  <div class="section-head"><h2>Próximos eventos</h2>${joined?`<button class="text-action" data-action="group-event" data-id="${esc(group.id)}">${icon('plus')} Criar evento</button>`:''}</div>
@@ -6825,9 +6833,12 @@ async function onAction(btn) {
     if(state.allSavedDirect?.entries.some(entry=>entry.id===id&&entry.peer===btn.dataset.value))await startDirect(btn.dataset.value,id);
     return;
   case 'open-dm':await startDirect(id);return;
+  case 'now-home':
+    if(auth?.currentUser?.emailVerified)openModal('hobbyhub-now-communities');
+    return;
   case 'open-hobbyhub-now':{
     const group=state.groups.find(item=>item.id===id&&item.members?.includes(me()));
-    if(!group||nowPilotGroup!==id||!auth?.currentUser?.emailVerified)return;
+    if(!group||!auth?.currentUser?.emailVerified)return;
     nowView={group,user:auth.currentUser};
     openModal('hobbyhub-now');
     const view=nowView;

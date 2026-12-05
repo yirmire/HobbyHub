@@ -18,14 +18,15 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
-test('Now shows the current intention and uses the existing chat after refreshing mutual acceptance', async () => {
+test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];
   const run=code=>vm.runInContext(code,context);
   run(`
     state.user={uid:'member',emailVerified:true};
     auth={currentUser:state.user};
-    state.groups=[{id:nowPilotGroup,hobby:'Outros',name:'Conversas aleatórias',members:['member']}];
+    state.groups=[{id:'photo',hobby:'Fotografia',name:'Fotografia',members:['member']},
+      {id:'reading',hobby:'Leitura',name:'Leitura',members:['other']}];
     render=()=>{};showToast=()=>{};
     startDirect=async uid=>opened.push(uid);
     nowRequest=async(_view,action)=>action==='dashboard'?{
@@ -35,7 +36,10 @@ test('Now shows the current intention and uses the existing chat after refreshin
   `);
   await run("onAction({dataset:{action:'open-hobbyhub-now',id:'other'}})");
   assert.notEqual(run('state.modal'),'hobbyhub-now');
-  await run("onAction({dataset:{action:'open-hobbyhub-now',id:nowPilotGroup}})");
+  await run("onAction({dataset:{action:'now-home'}})");
+  assert.match(run('renderModal()'),/data-id="photo">Fotografia/);
+  assert.doesNotMatch(run('renderModal()'),/data-id="reading"/);
+  await run("onAction({dataset:{action:'open-hobbyhub-now',id:'photo'}})");
   assert.match(run('renderModal()'),/Fotografar no parque/);
   assert.match(run('renderModal()'),/Substituir intenção/);
   assert.match(run('renderModal()'),/name="optIn" required/);

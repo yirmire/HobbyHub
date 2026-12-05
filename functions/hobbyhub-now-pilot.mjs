@@ -19,13 +19,19 @@ function active(intent, now) {
   return intent?.status === 'active' && intent.expiresAt > now;
 }
 
-export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock = Date.now }) {
+export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock = Date.now, increment }) {
   if (!id.test(projectId ?? '') || !id.test(groupId ?? '')) throw new Error('Comunidade do piloto não configurada.');
   const root = db.collection('artifacts').doc(projectId);
   const group = accessDb.doc(root.path + '/public/data/groups/' + groupId);
   const pilot = root.collection('nowPilots').doc(groupId);
   const intentions = pilot.collection('nowIntentions');
   const matches = pilot.collection('nowMatches');
+  const dailyMetrics = root.collection('nowDailyMetrics');
+  function recordMetric(transaction, now, field, amount = 1) {
+    if (increment && amount > 0) {
+      transaction.set(dailyMetrics.doc(brasiliaDate.format(now)), { [field]: increment(amount) }, { merge: true });
+    }
+  }
   const blocked = (uid, peer) => accessDb.doc(`${root.path}/public/data/members/${uid}/blocked/${peer}`);
   const closed = uid => accessDb.doc(`${root.path}/closedAccounts/${uid}`);
   const matchKey = (first, second) => createHash('sha256').update([first, second].sort().join(':')).digest('hex');
@@ -76,6 +82,7 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
           throw new Error('Comunidade indisponível.');
         }
         transaction.set(intentions.doc(uid), intent);
+        recordMetric(transaction, now, 'intentionsCreated');
         return { id: intent.id, expiresAt: intent.expiresAt };
       });
     },
@@ -120,6 +127,7 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
           if (result.length === 5) break;
         }
         for (const [ref, match] of toCreate) transaction.create(ref, match);
+        recordMetric(transaction, now, 'suggestionsCreated', toCreate.length);
         return result;
       });
     },
@@ -142,6 +150,9 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
         if (response !== 'status' && responses[uid] !== response) {
           responses[uid] = response;
           transaction.update(ref, { responses });
+          if (response === 'accepted' && responses[peer] === 'accepted') {
+            recordMetric(transaction, clock(), 'mutualAccepts');
+          }
         }
         if (responses[uid] === 'dismissed') return { state: 'unavailable' };
         // The caller still has to use the existing contact flow. This never opens a chat.

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { defineBoolean, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
@@ -26,6 +26,7 @@ const firebaseWebKey = defineString('HOBBYHUB_FIREBASE_WEB_API_KEY', { default: 
 const nowPilotGroup = defineString('HOBBYHUB_NOW_PILOT_GROUP', { default: '' });
 const nowPilotMembers = defineString('HOBBYHUB_NOW_PILOT_UIDS', { default: '' });
 const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default: false });
+const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -177,10 +178,14 @@ export const hobbyHubNow = onRequest({
 }, monitorMediaAppCheck('now', hobbyHubNowHandler({
   async verify(token) {
     const user = await ports.verify(token);
-    return user && (nowCommunityOpen.value() || nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
+    return user && (nowAllCommunities.value() || nowCommunityOpen.value() ||
+      nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
   },
-  serviceFor: groupId => groupId && groupId === nowPilotGroup.value()
-    ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), { projectId: project, groupId, accessDb: getFirestore(app) })
+  serviceFor: groupId => typeof groupId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(groupId)
+    && (nowAllCommunities.value() || groupId === nowPilotGroup.value())
+    ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), {
+      projectId: project, groupId, accessDb: getFirestore(app), increment: amount => FieldValue.increment(amount)
+    })
     : null
 }), () => true));
 const pushOptions = {

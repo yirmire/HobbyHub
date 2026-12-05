@@ -11,7 +11,7 @@ assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
 const require = createRequire(import.meta.url);
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
-const { getFirestore } = require('firebase-admin/firestore');
+const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
 const pilotDb = getFirestore(app, 'hobbyhub-now-pilot');
@@ -37,13 +37,19 @@ try {
     name: 'Conversas aleatórias 🍃', hobby: 'Outros',
     members: [first.localId, second.localId, outsider.localId]
   });
-  const service = hobbyHubNowPilot(pilotDb, { projectId, groupId, accessDb: db });
+  const otherGroupId = 'segunda-comunidade';
+  await db.doc(base + '/public/data/groups/' + otherGroupId).set({ name:'Segunda comunidade', members:[first.localId] });
+  const now = Date.parse('2026-12-04T14:00:00Z');
+  const service = hobbyHubNowPilot(pilotDb, {
+    projectId, groupId, accessDb: db, clock: () => now, increment: value => FieldValue.increment(value)
+  });
+  const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now });
   const handler = hobbyHubNowHandler({
     verify: async token => {
       const account = await auth.verifyIdToken(token);
       return allowed.has(account.uid) ? account : null;
     },
-    serviceFor: group => group === groupId ? service : null
+    serviceFor: group => group === groupId ? service : group === otherGroupId ? otherService : null
   });
   const request = async (account, action, args = {}) => {
     const response = { set() { return this; }, status(value) { this.code = value; return this; }, json(value) { this.body = value; } };
@@ -57,6 +63,8 @@ try {
   assert.equal((await request(second, 'publish', { intent:{ ...baseIntent, hobby:'Leitura' } })).code, 201);
   assert.deepEqual((await request(first, 'suggest')).body, []);
   assert.equal((await request(second, 'publish', { intent:baseIntent })).code, 201);
+  assert.deepEqual((await request(first, 'dashboard', { groupId:otherGroupId })).body, {intent:null,suggestions:[]});
+  assert.equal((await request(second, 'dashboard', { groupId:otherGroupId })).code, 404);
   const [match] = (await request(first, 'suggest')).body;
   assert(!Object.values(match).includes(second.localId));
   assert.equal((await request(first, 'accepted', { matchId:match.id })).body.state, 'waiting');
@@ -66,6 +74,10 @@ try {
   assert.equal(dashboard.suggestions[0].mutual, true);
   assert.equal(Object.hasOwn(dashboard.suggestions[0], 'peer'), false);
   assert.deepEqual((await request(first, 'status', { matchId:match.id })).body, {state:'mutual',peer:second.localId});
+  assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
+  assert.deepEqual((await pilotDb.doc(base + '/nowDailyMetrics/2026-12-04').get()).data(), {
+    intentionsCreated: 3, suggestionsCreated: 1, mutualAccepts: 1
+  });
   const privatePath = base + '/nowPilots/' + groupId + '/nowIntentions/' + first.localId;
   assert.equal((await pilotDb.doc(privatePath).get()).exists, true);
   assert.equal((await db.doc(privatePath).get()).exists, false);
