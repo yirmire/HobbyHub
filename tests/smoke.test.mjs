@@ -3001,6 +3001,26 @@ test('group preview shows the latest post and the earliest upcoming event before
   assert.match(vm.runInContext('renderModal()',context),/Conversas do grupo/);
 });
 
+test('an empty community offers the action for the current membership', async () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};
+    const group={id:'art',name:'Arte',hobby:'Arte',members:['owner']};
+    state.groups=[group];state.selectedGroup='art';state.modal='group-preview';
+    render=()=>{};
+  `);
+  assert.match(run('renderModal()'),/group-conversation-empty[\s\S]*data-action="join-group" data-id="art"[^>]*>Participar da comunidade/);
+  assert.doesNotMatch(run('renderModal()'),/data-action="group-post"/);
+  run("group.members.push('reader');state.modal='group-detail'");
+  assert.match(run('renderModal()'),/group-conversation-empty[\s\S]*data-action="group-post" data-id="art"[^>]*>Criar publicação/);
+  await run("onAction({dataset:{action:'group-post',id:'art'}})");
+  assert.equal(run('state.composingGroup'),'art');
+  assert.equal(run('state.modal'),'compose');
+  run("state.modal='group-detail';group.pinnedPostId='pinned';state.posts=[{id:'pinned',groupId:'art',content:'Bem-vindos'}]");
+  assert.doesNotMatch(run('renderModal()'),/group-conversation-empty/);
+});
+
 test('community discovery orders by the latest available post after applying filters', () => {
   const handlers={},context=appContext(handlers);
   vm.runInContext(`
@@ -3252,7 +3272,10 @@ test('searching group news matches text, author or group and composes with the e
   assert.match(vm.runInContext('renderGroupNews(true)',context),/data-id="other"/);
   search('sem resultados');
   assert.match(render(),/Nenhuma publicação corresponde à busca/);
-  search('');
+  assert.match(render(),/data-action="clear-group-news-filters">Limpar filtros/);
+  await vm.runInContext("onAction({dataset:{action:'clear-group-news-filters'}})",context);
+  assert.deepEqual(Array.from(vm.runInContext('[state.groupNewsSearch,state.groupNewsGroup,state.groupNewsUnseenOnly,state.groupNewsLimit]',context)),['','',false,20]);
+  assert.match(render(),/data-id="other"/);
   assert.match(render(),/data-action="mark-group-news-list"/);
 });
 

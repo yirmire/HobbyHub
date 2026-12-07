@@ -210,6 +210,8 @@ body:not(.dark){--illustrated-muted:#635f74}
 .communities-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:var(--purple2)}
 .communities-head h2{font-size:21px;margin:0 0 4px}
 .communities-head p{color:var(--illustrated-muted,var(--muted));font-size:13px;margin:0}
+.group-conversation-empty{padding:24px 16px}
+.group-conversation-empty .btn,[data-action="clear-group-news-filters"]{min-height:44px}
 .community-interest{margin-bottom:14px}
 .community-card-intro{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px}
 .cover.community-mark{width:48px;height:48px;min-height:0;margin:0;border-radius:12px;font-size:22px}

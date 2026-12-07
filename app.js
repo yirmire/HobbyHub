@@ -1791,6 +1791,13 @@ function saveDiscoveryGroupButton(group){
 function groupPreviewPostText(post){
  return post?.content?.trim()||[post?.photoUrl?'Foto':'',post?.videoUrl?'Vídeo':''].filter(Boolean).join(' e ')||'Publicação na comunidade';
 }
+function groupConversationEmpty(group,joined){
+ return `<section class="card empty group-conversation-empty" aria-label="Conversas da comunidade">
+ <h3>Ainda não há publicações para mostrar</h3>
+ <p>${joined?'Compartilhe algo sobre o hobby ou faça uma pergunta para a comunidade.':'Participe da comunidade para publicar e conversar com os membros.'}</p>
+ ${me()?`<button type="button" class="btn btn-primary btn-small" data-action="${joined?'group-post':'join-group'}" data-id="${esc(group.id)}" ${!joined&&state.updatingGroup?'disabled':''}>${joined?'Criar publicação':'Participar da comunidade'}</button>`:''}
+ </section>`;
+}
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
  const current=`${localDateKey(date)} ${date.toTimeString().slice(0,5)}`;
@@ -1803,9 +1810,9 @@ function renderGroupPreview(group,date=new Date()){
    <p class="eyebrow">${esc(group.hobby)} · ${esc(group.location||'Online')}</p>
    <p class="post-copy">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p>
    <div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
-   <button type="button" class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>Participar</button>${saveDiscoveryGroupButton(group)}</div>
-   <section class="card" style="padding:14px"><h3>Última publicação</h3>
-   ${post?`<p class="post-copy">${esc(short(summary,240))}</p>`:'<p class="mini muted">Sem publicações disponíveis.</p>'}</section>
+   ${post?`<button type="button" class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>Participar da comunidade</button>`:''}${saveDiscoveryGroupButton(group)}</div>
+   ${post?`<section class="card" style="padding:14px"><h3>Última publicação</h3>
+   <p class="post-copy">${esc(short(summary,240))}</p></section>`:groupConversationEmpty(group,false)}
    <section class="card" style="padding:14px"><h3>Próximo evento</h3>
    ${next?`<button type="button" class="text-action" data-action="view-event" data-id="${esc(next.id)}">${esc(next.title)}</button><p class="mini muted">${dateLabel(schedule.date)} ${esc(eventTimeLabel(next,schedule))}</p>`:'<p class="mini muted">Nenhum encontro marcado ainda.</p>'}</section>
    ${state.invitedGroupId===group.id?'<div><button type="button" class="text-action" data-action="back-first-visit">Voltar às boas-vindas</button></div>':''}
@@ -1990,8 +1997,9 @@ function renderGroupNews(compact=false){
    else if(!favoritesOnly)emptyMessage=selected?'Nenhuma publicação não vista neste grupo.':'Nenhuma publicação não vista nos seus grupos.';
  }
  if(query&&!posts.length&&(!unseenOnly||state.groupNewsReadsLoaded))emptyMessage='Nenhuma publicação corresponde à busca e aos filtros atuais.';
+ const canClearFilters=!compact&&Boolean(filter||unseenOnly||query);
  return `<section class="card form-stack" style="padding:16px;margin-bottom:16px" aria-label="Novidades dos meus grupos">
- <div class="toggle-row" style="justify-content:space-between;flex-wrap:wrap"><h2 style="font-size:16px;margin:0">Novidades dos meus grupos</h2>
+ <div class="toggle-row" style="justify-content:space-between;flex-wrap:wrap"><h2 ${compact?'':'id="group-news-heading" tabindex="-1"'} style="font-size:16px;margin:0">Novidades dos meus grupos</h2>
  ${compact?'<button type="button" class="text-action" data-action="open-group-news">Ver todas</button>':''}</div>
  ${!compact&&(groups.size||favoritesOnly)?`<label class="field" for="group-news-group">Por grupo<select class="select" id="group-news-group">
  <option value="">Todos os meus grupos</option><option value="${favoriteGroupNews}" ${favoritesOnly?'selected':''}>Só favoritos</option>${searchOptions(new Map([...groups].map(([id,group])=>{
@@ -2014,7 +2022,8 @@ function renderGroupNews(compact=false){
      <button type="button" class="text-action" data-action="comments" data-id="${esc(post.id)}" aria-label="Abrir conversa de ${esc(author)} em ${esc(group.name)}">Abrir conversa</button>
      ${!compact?`<button type="button" class="text-action" data-action="save" data-id="${esc(post.id)}" aria-label="${saved?'Remover dos salvos':'Salvar para ler depois'} a publicação de ${esc(author)} em ${esc(group.name)}">${saved?'Remover dos salvos':'Salvar para ler depois'}</button>`:''}
    </article>`;
- }).join(''):`<p class="tip" role="status">${emptyMessage}</p>`}
+ }).join(''):`<p class="tip" role="status">${emptyMessage}</p>
+ ${canClearFilters?'<div><button type="button" class="btn btn-outline btn-small" data-action="clear-group-news-filters">Limpar filtros</button></div>':''}`}
  ${!compact&&posts.length>limit?'<button type="button" class="btn btn-outline btn-small" data-action="more-group-news">Ver mais publicações</button>':''}
  </section>`;
 }
@@ -5356,8 +5365,8 @@ function renderModal() {
  ${introductionDraft&&!firstSteps?`<div style="margin:12px 0"><button type="button" class="btn btn-outline btn-small" data-action="introduce-group" data-id="${esc(group.id)}">Continuar apresentação</button></div>`:''}
  ${welcoming&&!joined?`<section class="card" style="padding:16px;margin:14px 0"><h3>Participe desta comunidade</h3>
  <p class="mini muted">Entre para publicar, conversar sobre o hobby e conhecer quem já participa.</p>
- <button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}">Participar</button></section>`:''}
- <div class="toggle-row" style="margin:18px 0;flex-wrap:wrap"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>${joined||!welcoming?`<button class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="join-group" data-id="${esc(group.id)}">${joined?'Sair do grupo':'+ Participar'}</button>`:''}<button class="btn btn-outline btn-small" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button>${joined?`<button class="btn btn-soft btn-small" data-action="group-post" data-id="${esc(group.id)}">${icon('plus')} Publicar</button>`:''}</div>
+ <button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>Participar</button></section>`:''}
+ <div class="toggle-row" style="margin:18px 0;flex-wrap:wrap"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>${joined||!welcoming?`<button class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>${joined?'Sair do grupo':'+ Participar'}</button>`:''}<button class="btn btn-outline btn-small" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button>${joined?`<button class="btn btn-soft btn-small" data-action="group-post" data-id="${esc(group.id)}">${icon('plus')} Publicar</button>`:''}</div>
  ${joined&&state.savedDiscoveryGroupIds.has(group.id)?saveDiscoveryGroupButton(group):''}
  ${pinned?renderGroupPost(pinned,true):''}
  ${joined?renderCommunityMute(group.id):''}
@@ -5380,7 +5389,7 @@ function renderModal() {
  ${canManage?`<button type="button" class="text-action" data-action="clear-weekly-question" data-id="${esc(weeklyQuestion.id)}">Retirar destaque</button>`:''}</div></section>`:''}
  ${joined||canManage?`<div style="margin:12px 0"><button type="button" class="text-action" data-action="open-weekly-question-history" data-id="${esc(group.id)}">Histórico de perguntas da semana</button></div>`:''}
  <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2><span class="pill">${posts.length} posts recentes</span></div>
- ${posts.length?posts.map(post=>renderGroupPost(post)).join(''):pinned?'':empty('💡','Uma conversa pode começar aqui',joined?'Compartilhe a primeira publicação da comunidade.':'Participe para trocar ideias com esta comunidade.',joined?'Publicar no grupo':'',joined?'group-post':'group')}
+ ${posts.length?posts.map(post=>renderGroupPost(post)).join(''):pinned?'':groupConversationEmpty(group,joined)}
  `);
  }
  if(state.modal==='group')return modalWrap('Criar comunidade',`<form id="group-form" data-draft="true" class="form-stack"><div class="field"><label>Nome do grupo</label><input class="input" name="name" required minlength="3" maxlength="75" placeholder="Ex.: Fotógrafos da Serra"></div><div class="field"><label>Principal hobby</label>${topicSelect()}</div><div class="field"><label>Descrição</label><textarea class="textarea" name="description" maxlength="600" required placeholder="Que tipo de experiências vocês querem compartilhar?"></textarea></div><div class="field"><label>Cidade ou região</label><input class="input" name="location" maxlength="90" value="${esc(myLocation())}" required></div><div class="form-actions"><button class="btn btn-ghost" type="button" data-action="close">Cancelar</button><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>Criar grupo ${icon('arrow')}</button></div></form>`);
@@ -6219,6 +6228,12 @@ async function onAction(btn) {
   case 'open-group-news':
   case 'open-unseen-group-news':state.groupView='news';state.groupNewsLimit=20;state.groupNewsGroup='';state.groupNewsSearch='';state.groupNewsUnseenOnly=action==='open-unseen-group-news';setTab('groups');return;
   case 'toggle-group-news-unseen':state.groupNewsUnseenOnly=!state.groupNewsUnseenOnly;state.groupNewsLimit=20;render();return;
+  case 'clear-group-news-filters':
+    if(state.tab!=='groups'||state.groupView!=='news')return;
+    state.groupNewsGroup='';state.groupNewsSearch='';state.groupNewsUnseenOnly=false;state.groupNewsLimit=20;
+    render();
+    (document.getElementById('group-news-search')||document.getElementById('group-news-heading'))?.focus();
+    return;
   case 'mark-group-news':await attempt(async()=>{
     const uid=me();
     if(!uid||!state.groups.some(group=>group.id===id&&group.members?.includes(uid)))return;
