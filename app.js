@@ -139,6 +139,7 @@ const ICONS = {
   search:'<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
   heart:'<path d="M20.8 4.6a5.6 5.6 0 0 0-7.9 0L12 5.5l-.9-.9a5.6 5.6 0 0 0-7.9 7.9L12 21l8.8-8.5a5.6 5.6 0 0 0 0-7.9z"/>',
   send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  microphone:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>',
   map:'<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0"/><circle cx="12" cy="10" r="2.5"/>',
   clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   moon:'<path d="M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13"/>',
@@ -4202,7 +4203,7 @@ function voiceComposer(){
  if(voiceDraft)return `<div class="chat-audio-field"><span role="status">${voiceDraft.recorder?'Gravando por até 1 minuto…':'Aguardando o microfone…'}</span>
  ${voiceDraft.recorder?`<button type="button" class="btn btn-soft btn-small" data-action="stop-voice" aria-label="Parar gravação de áudio">Parar</button>`:''}
  <button type="button" class="btn btn-soft btn-small" data-action="discard-voice" aria-label="Cancelar gravação de áudio">Cancelar</button></div>`;
- return `${navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined'?`<button type="button" class="btn btn-soft" data-action="start-voice" aria-label="Gravar áudio">🎙️</button>`:''}
+ return `${navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined'?`<button type="button" class="btn btn-soft" data-action="start-voice" aria-label="Gravar áudio" title="Gravar áudio">${icon('microphone')}</button>`:''}
  <label class="field chat-audio-field">Anexar áudio<input class="input" type="file" name="audioFile" accept="audio/*"></label>`;
 }
 async function sendPrivateAudio(thread,id,audio,text,replyTo){
@@ -4324,9 +4325,8 @@ function renderMessages() {
  <button class="btn btn-soft btn-small" style="width:100%" data-action="tab" data-tab="explore">${icon('users')} Explorar</button></div>
  <div class="chat-panel ${community?'':'private-chat-panel'}"><div class="chat-panel-head"><div class="chat-mobile-navigation">
  <button type="button" class="circle-btn" aria-label="Voltar às conversas" id="mobile-chat-back" data-action="back-mobile-chats">‹</button>
-</div>${avatar(community?{avatar:global?'🌍':'📍'}:member(state.chatTarget?.uid)||{avatar:'💬'})}<div><strong>${esc(title)}</strong><small>${global?'Para todos os membros do HobbyHub':community?'Mensagens públicas da sua cidade':'Somente participantes podem acessar esta conversa'}</small></div> ${community?`<button type="button" class="circle-btn" id="toggle-community-search" aria-label="${communitySearch?'Fechar busca':'Buscar na conversa'}" aria-expanded="${Boolean(communitySearch)}" aria-controls="chat-log" data-action="toggle-community-search">${icon('search')}</button><button type="button" class="circle-btn" id="toggle-community-saved" aria-label="${showingCommunitySaved?'Fechar mensagens salvas':'Mensagens salvas'}" aria-expanded="${showingCommunitySaved}" aria-controls="chat-log" data-action="toggle-community-saved">${icon('bookmark')}</button>`:''}${!community&&state.chatTarget?`<button type="button" class="circle-btn" aria-label="Opções da conversa" aria-expanded="${state.mobileChatOptions}" aria-controls="mobile-chat-options" data-action="toggle-mobile-chat-options">⋯</button>`:''}
- </div>
- ${!community&&state.chatTarget?`<div id="mobile-chat-options" class="chat-options ${state.mobileChatOptions?'is-open':''}" role="group" aria-label="Opções da conversa"><div class="chat-tools">
+</div>${avatar(community?{avatar:global?'🌍':'📍'}:member(state.chatTarget?.uid)||{avatar:'💬'})}<div class="chat-panel-identity"><strong>${esc(title)}</strong>${community?`<small>${global?'Para todos os membros do HobbyHub':'Mensagens públicas da sua cidade'}</small>`:''}</div> ${community?`<button type="button" class="circle-btn" id="toggle-community-search" aria-label="${communitySearch?'Fechar busca':'Buscar na conversa'}" aria-expanded="${Boolean(communitySearch)}" aria-controls="chat-log" data-action="toggle-community-search">${icon('search')}</button><button type="button" class="circle-btn" id="toggle-community-saved" aria-label="${showingCommunitySaved?'Fechar mensagens salvas':'Mensagens salvas'}" aria-expanded="${showingCommunitySaved}" aria-controls="chat-log" data-action="toggle-community-saved">${icon('bookmark')}</button>`:''}${!community&&state.chatTarget?`<button type="button" class="circle-btn" id="chat-options-toggle" aria-label="Opções da conversa" aria-expanded="${state.mobileChatOptions}" aria-controls="mobile-chat-options" data-action="toggle-mobile-chat-options">⋯</button>`:''}
+ ${!community&&state.chatTarget?`<div id="mobile-chat-options" class="chat-options ${state.mobileChatOptions?'is-open':''}" ${state.mobileChatOptions?'':'hidden'} role="group" aria-label="Opções da conversa"><div class="chat-tools">
  <button class="btn btn-soft btn-small" data-action="toggle-direct-search" aria-expanded="${Boolean(searching)}">${searching?'Fechar busca':'Buscar na conversa'}</button>
  <button class="btn btn-soft btn-small" data-action="toggle-direct-links" aria-expanded="${Boolean(showingLinks)}">${showingLinks?'Fechar links':'Links compartilhados'}</button>
  <button type="button" class="btn btn-soft btn-small" data-action="toggle-shared-direct-events" aria-expanded="${Boolean(showingEvents)}">${showingEvents?'Fechar eventos':'Eventos compartilhados'}</button>
@@ -4341,6 +4341,7 @@ function renderMessages() {
  ${[['1h','1 hora'],['8h','8 horas'],['manual','Até reativar manualmente']].map(([value,label])=>`<button type="button" class="btn btn-outline btn-small" data-action="set-direct-mute-duration" data-value="${value}" ${state.changingDirectMute?'disabled':''}>${label}</button>`).join('')}
  </div>`:''}
  </div>`:''}
+ </div>
  ${searching?renderChatSearch(searching.query,matches.length,community):''}
  <div id="chat-log" class="chat-log" ${community?`data-community-${communitySearch||showingCommunitySaved?'search':'reading'}="${esc(readingKey)}" data-community-reading-ready="${readingReady}" data-community-history-anchor="${esc(historyAnchor||'')}"`:''}>${showingCommunitySaved?renderCommunitySavedMessages(messages,communitySaved):showingEvents?renderSharedDirectEvents(messages,state.directEventLimit):showingSaved?renderDirectSavedMessages(messages):showingLinks?renderDirectLinks(messages,state.directLinksLimit):searching?renderChatSearchMatches(matches,searching.limit,community):`
  ${!community&&start>0?`<button class="btn btn-soft" data-action="jump-direct-message" data-id="${esc(messages[Math.max(0,start-75)].id)}">Ver mensagens anteriores</button>`:''}
@@ -7558,6 +7559,12 @@ async function onAction(btn) {
  }
 }
 document.addEventListener('click',async(event)=>{
+ if(state.mobileChatOptions&&!event.target.closest('#mobile-chat-options, #chat-options-toggle')){
+   state.mobileChatOptions=false;state.directMuteMenu=null;
+   const options=document.getElementById('mobile-chat-options');
+   if(options)options.hidden=true;
+   document.getElementById('chat-options-toggle')?.setAttribute('aria-expanded','false');
+ }
  const button=event.target.closest('[data-action]');if(button){event.preventDefault();await onAction(button);return;}
  if(event.target.matches('[data-overlay="true"]'))closeModal();
 });

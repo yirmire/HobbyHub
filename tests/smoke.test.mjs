@@ -2342,7 +2342,12 @@ test('group introduction posts appear in both presentations and the conversation
 });
 
 test('private chat puts conversation tools and per-message actions behind accessible controls', async () => {
-  const context=appContext();
+  const handlers={};
+  const context=appContext(handlers);
+  const options={hidden:false};
+  let expanded;
+  context.document.getElementById=id=>id==='mobile-chat-options'?options:
+    id==='chat-options-toggle'?{setAttribute:(_name,value)=>{expanded=value;}}:null;
   vm.runInContext(`
     state.user={uid:'reader'};state.tab='messages';state.chatMode='direct';state.chatTarget={uid:'peer',name:'Pessoa'};
     state.directMessages=[{id:'one',senderId:'peer',text:'Uma mensagem'},{id:'two',senderId:'reader',text:'Outra mensagem'}];
@@ -2350,6 +2355,14 @@ test('private chat puts conversation tools and per-message actions behind access
   `,context);
   const panel=()=>vm.runInContext('renderMessages()',context);
   assert.match(panel(),/id="mobile-chat-options"[\s\S]*Buscar na conversa[\s\S]*Mensagens salvas/);
+  assert.match(panel(),/id="mobile-chat-options"[^>]*\bhidden\b/);
+  await vm.runInContext("onAction({dataset:{action:'toggle-mobile-chat-options'}})",context);
+  assert.match(panel(),/id="chat-options-toggle"[^>]*aria-expanded="true"/);
+  assert.match(panel(),/class="chat-options is-open"/);
+  await handlers.click({target:{closest:()=>null,matches:()=>false}});
+  assert.equal(options.hidden,true);
+  assert.equal(expanded,'false');
+  assert.match(panel(),/id="mobile-chat-options"[^>]*\bhidden\b/);
   assert.match(panel(),/data-action="toggle-direct-message-menu" data-id="one"[^>]*aria-expanded="false"/);
   await vm.runInContext("onAction({dataset:{action:'toggle-direct-message-menu',id:'one'}})",context);
   assert.match(panel(),/data-id="one" aria-label="Opções da mensagem" aria-expanded="true"[\s\S]*direct-message-actions is-open[\s\S]*Copiar/);
