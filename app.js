@@ -23,6 +23,7 @@ let closureView=null;
 const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26TWVbuE8GvSiU2RTJ56jN8dkLs';
 const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
 const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
+let automaticPushRenewal;
 function currentPushDevice(uid){
  try{return localStorage.getItem(pushDeviceKey(uid))||'';}catch{return '';}
 }
@@ -34,6 +35,9 @@ async function enableMobilePush(){
  const user=auth.currentUser;
  if(!user||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
  if(await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
+ if(await registerMobilePushDevice(user))showToast('Avisos neste aparelho ativados.');
+}
+async function registerMobilePushDevice(user){
  const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');
  if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
  const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
@@ -48,21 +52,27 @@ async function enableMobilePush(){
  if(previous&&previous!==id)batch.delete(pushDeviceRef(previous));
  batch.set(pushDeviceRef(id),{uid:user.uid,token,updatedAt:firebase.serverTimestamp()});
  await batch.commit();
+ if(auth.currentUser!==user)return;
  localStorage.setItem(pushDeviceKey(user.uid),id);
  localStorage.setItem(pushDeviceKey(user.uid)+':renewed',String(Date.now()));
- showToast('Avisos neste aparelho ativados.');
+ return worker;
 }
 async function testMobilePushDisplay(){
  if(Notification.permission!=='granted')throw new Error('Permita as notificações nas configurações do aparelho.');
- const worker=await navigator.serviceWorker.getRegistration(new URL('./push/',window.location.href).href);
+ const user=auth.currentUser;
+ if(!user||!supportsMobilePush())return;
+ const worker=await registerMobilePushDevice(user);
+ if(auth.currentUser!==user)return;
  if(!worker?.active||!worker.scope.endsWith('/push/'))throw new Error('O componente de avisos não está ativo neste aparelho. Desative e ative os avisos novamente.');
  await worker.showNotification('HobbyHub',{body:'Aviso local de teste.',tag:'hobbyhub-local-push-test',icon:'./icon-192.png'});
  showToast('Confira se o aviso local apareceu na bandeja do aparelho.');
 }
 async function disableMobilePush(uid){
+ if(!currentPushDevice(uid))return;
+ if(navigator.onLine===false)throw new Error('Conecte-se à internet para desativar os avisos neste aparelho.');
+ if(automaticPushRenewal?.uid===uid)await automaticPushRenewal.promise;
  const id=currentPushDevice(uid);
  if(!id)return;
- if(navigator.onLine===false)throw new Error('Conecte-se à internet para desativar os avisos neste aparelho.');
  let timer;
  try{
    await Promise.race([firebase.deleteDoc(pushDeviceRef(id)),new Promise((_,reject)=>{
@@ -76,13 +86,16 @@ async function disableMobilePush(uid){
 }
 function renewMobilePush(uid){
  const id=currentPushDevice(uid);
- if(!id||!supportsMobilePush()||Notification.permission!=='granted')return;
+ const user=auth?.currentUser;
+ if(!id||user?.uid!==uid||!supportsMobilePush()||Notification.permission!=='granted')return;
  try{
    const renewed=Number(localStorage.getItem(pushDeviceKey(uid)+':renewed')||0);
    if(Date.now()-renewed>86400000){
-     void firebase.updateDoc(pushDeviceRef(id),{updatedAt:firebase.serverTimestamp()}).then(()=>{
-       if(currentPushDevice(uid)===id)localStorage.setItem(pushDeviceKey(uid)+':renewed',String(Date.now()));
-     }).catch(()=>{});
+     const renewal={uid};
+     automaticPushRenewal=renewal;
+     renewal.promise=registerMobilePushDevice(user).catch(()=>{}).finally(()=>{
+       if(automaticPushRenewal===renewal)automaticPushRenewal=undefined;
+     });
    }
  }catch{}
 }

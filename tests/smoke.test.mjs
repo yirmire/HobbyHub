@@ -158,6 +158,27 @@ test('the Now push link resolves through the signed-in recipient inbox and handl
   assert.equal(run('state.modal'),null);
 });
 
+test('mobile notification renewal and display check refresh the remote device registration', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  context.Notification={permission:'granted'};
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    auth={currentUser:{uid:'pilot'}};
+    supportsMobilePush=()=>true;
+    const actions=[];
+    localStorage.getItem=key=>key.endsWith(':renewed')?'0':'device';
+    registerMobilePushDevice=async user=>{
+      actions.push('register:'+user.uid);
+      return {active:true,scope:'https://www.hobbyhub.app.br/push/',showNotification:async()=>actions.push('display')};
+    };
+    showToast=()=>{};
+    renewMobilePush('pilot');
+  `);
+  await run('automaticPushRenewal.promise');
+  await run('testMobilePushDisplay()');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(actions)')),['register:pilot','register:pilot','display']);
+});
+
 test('chat fields, recording controls, and notification switches have accessible names', () => {
   const context = appContext();
   const run = code => vm.runInContext(code, context);
