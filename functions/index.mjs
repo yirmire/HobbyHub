@@ -28,6 +28,7 @@ const nowPilotMembers = defineString('HOBBYHUB_NOW_PILOT_UIDS', { default: '' })
 const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default: false });
 const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
 const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: false });
+const nowPushOpen = defineBoolean('HOBBYHUB_NOW_PUSH_OPEN', { default: false });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -203,8 +204,9 @@ export const pushNowMutual = onDocumentWritten({
 }, event => {
   if (!nowPushEnabled.value()) return;
   const members = new Set(nowPilotMembers.value().split(',').map(uid => uid.trim()).filter(Boolean));
-  if (members.size !== 2) return;
-  return deliverNewNowNotices(sendPush, event.data?.before.data(), event.data?.after.data(), event.params.recipient, members);
+  const open = nowPushOpen.value();
+  if (!open && members.size !== 2) return;
+  return deliverNewNowNotices(sendPush, event.data?.before.data(), event.data?.after.data(), event.params.recipient, open ? null : members);
 });
 
 export const pushDirectMessage = pushOnCreate('dm_threads/{threadId}/messages/{messageId}', event => {

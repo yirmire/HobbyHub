@@ -8,10 +8,10 @@ const pushPreference = Object.freeze({
 const nowMatchId = /^[a-f0-9]{64}$/;
 
 export async function deliverNewNowNotices(send, before, after, recipient, pilotMembers) {
-  if (!pilotMembers.has(recipient)) return;
+  if (pilotMembers && !pilotMembers.has(recipient)) return;
   const seen = new Set((before?.entries || []).map(entry => entry.matchId));
   for (const entry of after?.entries || []) {
-    if (seen.has(entry.matchId) || !pilotMembers.has(entry.actorId)) continue;
+    if (seen.has(entry.matchId) || (pilotMembers && !pilotMembers.has(entry.actorId))) continue;
     seen.add(entry.matchId);
     await send({
       kind:'now', recipient, actor:entry.actorId, matchId:entry.matchId,

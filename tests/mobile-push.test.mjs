@@ -26,6 +26,13 @@ test('Now delivery targets the original recipient and only new matches between p
   assert.equal(Object.hasOwn(payload,'data'),false);
 });
 
+test('general rollout delivers a new Now match outside the pilot to its designated recipient', async () => {
+  const sent = [];
+  const entry = {matchId:'a'.repeat(64),actorId:'member-two',groupId:'group',expiresAt:Date.now()+50000};
+  await deliverNewNowNotices(async notice=>sent.push(notice),{entries:[]},{entries:[entry,entry]},'member-one',null);
+  assert.deepEqual(sent,[{kind:'now',recipient:'member-one',actor:'member-two',matchId:entry.matchId,groupId:'group',expiresAt:entry.expiresAt}]);
+});
+
 test('Now sends only to eligible recipient devices and respects muted communities and blocks', async () => {
   const sends=[];
   const preferences=new Set();
