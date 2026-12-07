@@ -3,7 +3,7 @@ const validId = /^[A-Za-z0-9_-]{1,180}$/;
 const deviceLifetime = 60 * 86400000;
 const pushPreference = Object.freeze({
   direct: 'pushDirect', post: 'pushFeed', group: 'pushCommunities',
-  local: 'pushCommunities', global: 'pushGlobal', now: 'pushCommunities'
+  local: 'pushCommunities', global: 'pushGlobal', now: 'pushNow'
 });
 const nowMatchId = /^[a-f0-9]{64}$/;
 
@@ -94,7 +94,8 @@ export function createMobilePushSender(db, messaging, project) {
           if (kind === 'local') refs.push(root.collection('localChatMemberships').doc(uid));
           const [notificationSettings, blocked, setting, extra, recipientClosed, actorClosed] = await db.getAll(...refs);
           const choices = notificationSettings.data();
-          if (blocked.exists || choices?.[pushPreference[kind]] === false) return [uid, false];
+          const preference = kind === 'now' ? choices?.pushNow ?? choices?.pushCommunities : choices?.[pushPreference[kind]];
+          if (blocked.exists || preference === false) return [uid, false];
           if (kind === 'direct') {
             const mute = setting.data();
             return [uid, !extra.exists && !(mute?.muted && (!mute.until || mute.until > Date.now()))];

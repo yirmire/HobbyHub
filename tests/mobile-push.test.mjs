@@ -36,6 +36,7 @@ test('general rollout delivers a new Now match outside the pilot to its designat
 test('Now sends only to eligible recipient devices and respects muted communities and blocks', async () => {
   const sends=[];
   const preferences=new Set();
+  let choices;
   const devices=['first','second','outsider'].map(uid=>({uid,token:uid+'-device',updatedAt:{toMillis:()=>Date.now()}}));
   const query={where:(_field,_op,uids)=>({orderBy:()=>({limit:()=>({get:async()=>({docs:devices.filter(device=>uids.includes(device.uid)).map(data=>({data:()=>data}))})})})})};
   const root={collection:()=>query,doc:path=>({
@@ -43,7 +44,10 @@ test('Now sends only to eligible recipient devices and respects muted communitie
     collection:name=>({doc:id=>path+'/'+name+'/'+id}),
     path
   })};
-  const db={collection:()=>({doc:()=>root}),getAll:async(...refs)=>refs.map(ref=>({exists:preferences.has(ref.path||ref),data:()=>undefined}))};
+  const db={collection:()=>({doc:()=>root}),getAll:async(...refs)=>refs.map(ref=>({
+    exists:preferences.has(ref.path||ref),
+    data:()=>ref==='public/data/members/first/notificationSettings/main'?choices:undefined
+  }))};
   const send=createMobilePushSender(db,{sendEachForMulticast:async payload=>sends.push(payload)},'project');
   const notice={kind:'now',actor:'second',recipient:'first',groupId:'group',matchId:'a'.repeat(64),expiresAt:Date.now()+50000};
   await send(notice);
@@ -55,6 +59,15 @@ test('Now sends only to eligible recipient devices and respects muted communitie
   await send(notice);
   await send({...notice,expiresAt:Date.now()-1000});
   assert.equal(sends.length,1);
+  preferences.clear();
+  choices={pushCommunities:false};
+  await send(notice);
+  choices={pushCommunities:true,pushNow:false};
+  await send(notice);
+  assert.equal(sends.length,1);
+  choices={pushCommunities:false,pushNow:true};
+  await send(notice);
+  assert.equal(sends.length,2);
 });
 
 test('direct notifications only reach the other participant and honor block and mute', async () => {

@@ -1352,11 +1352,16 @@ const mobilePushCategories=Object.freeze({
  pushDirect:'Mensagens privadas',
  pushFeed:'Publicações do feed',
  pushCommunities:'Comunidades e grupos',
+ pushNow:'HobbyHub Now',
  pushGlobal:'Chat global'
 });
+function mobilePushCategoryEnabled(id,settings=state.notificationSettings){
+ const preference=id==='pushNow' ? settings.pushNow ?? settings.pushCommunities : settings[id];
+ return preference!==false;
+}
 function renderMobilePushCategories(){
  return Object.entries(mobilePushCategories).map(([id,label])=>{
-   const enabled=state.notificationSettings[id]!==false;
+   const enabled=mobilePushCategoryEnabled(id);
    return `<button type="button" class="btn btn-outline" role="switch" aria-checked="${enabled}" aria-label="${esc(label)}"
    data-action="toggle-mobile-push-category" data-id="${id}" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>${esc(label)} · ${enabled?'Ligado':'Desligado'}</button>`;
  }).join('');
@@ -6740,7 +6745,15 @@ async function onAction(btn) {
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
     if(!uid||!state.notificationSettingsLoaded||state.modal!=='notification-settings'||!Object.hasOwn(mobilePushCategories,id))return;
-    await firebase.setDoc(ref('members',uid,'notificationSettings','main'),{[id]:state.notificationSettings[id]===false},{merge:true});
+    const settingsRef=ref('members',uid,'notificationSettings','main');
+    await firebase.runTransaction(db,async transaction=>{
+      const current=(await transaction.get(settingsRef)).data()||{};
+      const settings={[id]:!mobilePushCategoryEnabled(id,current)};
+      if(id==='pushCommunities'&&current.pushNow===undefined){
+        settings.pushNow=mobilePushCategoryEnabled('pushNow',current);
+      }
+      transaction.set(settingsRef,settings,{merge:true});
+    });
   });return;
   case 'test-mobile-push-display':await attempt(testMobilePushDisplay);return;
   case 'disable-mobile-push':await attempt(async()=>{
