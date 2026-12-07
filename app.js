@@ -875,13 +875,10 @@ function empty(ico,title,description,button='',action='compose') {return `<div c
 function renderAuth() {
   const register=state.authMode==='register';
   const recovering=state.authMode==='reset';
-  return `<div class="auth-shell"><section class="auth-visual">
+  return `<div class="auth-shell illustrated-entry"><section class="entry-intro">
     ${brand()}
-    <div class="auth-text"><div class="eyebrow" style="color:#ffdc98">UMA COMUNIDADE PARA CHAMAR DE SUA</div>
-    <h1>Encontre sua turma. <em>Viva suas paixões.</em></h1>
-    <p>Fotografia, games, livros, música, natureza e tudo que faz seus olhos brilharem. Conheça pessoas que gostam do que você gosta.</p>
-    <div class="pill" style="background:#ffffff24;color:white">✦ Uma rede feita para conexões reais</div></div>
-    <div class="auth-decoration" aria-hidden="true"><div class="auth-bubble a"><span>📸</span> Fotógrafos</div><div class="auth-bubble b"><span>🎮</span> Gamers</div><div class="auth-bubble c"><span>📚</span> Leitores</div></div>
+    <h1>Onde paixões viram conexões.</h1>
+    <p>Encontre pessoas que gostam do que você gosta.</p>
   </section><section class="auth-right"><div class="auth-box">
     <div class="eyebrow">BEM-VINDO AO HOBBYHUB</div>
     <h2>${recovering?'Recuperar acesso':register?'Crie seu espaço.':'Que bom ter você aqui!'}</h2>
@@ -898,7 +895,9 @@ function renderAuth() {
     <div class="auth-note">${icon('lock')} <span>Seu e-mail é usado para entrar e recuperar a conta. Sua cidade fica privada e é usada para encontrar a sala local.</span></div>
     <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
     <div class="auth-switch"><button data-action="theme">${icon(state.dark?'sun':'moon')} ${state.dark?'Tema claro':'Tema escuro'}</button></div>
-  </div></section></div>`;
+  </div></section>
+  <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="Amigos conversam ao pôr do sol." width="1448" height="1086" decoding="async">
+  </div>`;
 }
 function watchReportNotices() {
  const groups=state.groups.filter(canManageGroup);
@@ -1603,12 +1602,15 @@ function renderTodayEvents(date=new Date()){
 }
 function renderHome() {
  const feed=filteredPosts();
- return `${renderTodayEvents()}${renderEventReminders()}<section class="hero"><span class="hero-overline">✦ CONECTE-SE PELO QUE VOCÊ AMA</span><h2>O próximo grande encontro começa com um interesse em comum.</h2><p>Encontre pessoas da sua cidade ou de qualquer lugar com as mesmas paixões que você.</p><button class="btn btn-white btn-small" data-action="tab" data-tab="explore">Explorar a comunidade ${icon('arrow')}</button></section>
- <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
- ${topicButtons(state.topic)}
+ return `${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
+ <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="tab" data-tab="explore">Explorar comunidades ${icon('arrow')}</button></div>
+ <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
+ </section>
  <div class="card composer-bar">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Qual hobby fez seu dia melhor hoje?</button><button class="circle-btn" data-action="compose" aria-label="Publicar">${icon('plus')}</button>
  ${state.user?.emailVerified?`<button type="button" class="circle-btn now-home-shortcut" data-action="now-home" aria-label="Abrir HobbyHub Now" title="HobbyHub Now"><img src="./brand/now-neon.png" alt="" width="256" height="128"></button>`:''}
  </div>
+ <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
+ ${topicButtons(state.topic)}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
