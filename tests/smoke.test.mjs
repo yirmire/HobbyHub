@@ -4299,23 +4299,34 @@ test('Explorar combines hobby and city filters', () => {
   assert.doesNotMatch(markup, /Pessoa de outra cidade|Pessoa de outro hobby/);
 });
 
-test('community discovery filters groups independently and offers the right action for members', () => {
+test('community discovery keeps its filters and the shared search when switching categories', async () => {
   const handlers = {};
   const context = appContext(handlers);
   const run = code => vm.runInContext(code, context);
   run(`
-    state.user={uid:'a'};
+    state.user={uid:'a'};state.tab='explore';
     state.groups=[
       {id:'photo',name:'Câmera aberta',hobby:'Fotografia',members:[]},
       {id:'reading',name:'Clube dos livros',hobby:'Leitura',members:[]},
       {id:'joined',name:'Trilhas em grupo',hobby:'Natureza',members:['a']}
     ];
   `);
+  await run("onAction({dataset:{action:'explore-view',value:'communities'}})");
   handlers.change({target:{id:'explore-community-hobby',value:'fotografia'}});
   assert.match(run('renderExplore()'), /Câmera aberta/);
   assert.doesNotMatch(run('renderExplore()'), /Clube dos livros/);
+  handlers.input({target:{id:'explore-search',value:'livros',matches:()=>true}});
+  assert.match(run('renderExplore()'), /Nenhum grupo encontrado/);
+  assert.match(run('renderExplore()'), /Remover filtro de Hobby: Fotografia/);
+  await run("onAction({dataset:{action:'explore-view',value:'posts'}})");
+  assert.match(run('renderExplore()'), /id="explore-search"[^>]*value="livros"/);
+  await run("onAction({dataset:{action:'explore-view',value:'communities'}})");
+  assert.match(run('renderExplore()'), /Remover filtro de Hobby: Fotografia/);
+  await run("onAction({dataset:{action:'remove-explore-filter',id:'explore-community-hobby'}})");
+  assert.match(run('renderExplore()'), /Clube dos livros/);
+  assert.equal(run('state.search'),'livros');
   assert.match(run('renderGroupPreview(state.groups[0])'), /HH-COMMUNITY-01\.webp.*\n[\s\S]*data-action="join-group"/);
-  assert.match(run('renderGroups()'), /data-action="view-group" data-id="joined"[^>]*>Abrir comunidade/);
+  assert.match(run("state.search='';renderGroups()"), /data-action="view-group" data-id="joined"[^>]*>Abrir comunidade/);
 });
 
 test('profile views expose shared hobbies, public posts and the right account controls', async () => {
@@ -4594,7 +4605,7 @@ test('Explore ranks new communities by hobby and visible activity, with search p
   const context=appContext();
   const run=code=>vm.runInContext(code,context);
   run(`
-    state.user={uid:'reader'};
+    state.user={uid:'reader'};state.exploreView='communities';
     state.profile={hobbies:['Fotografia']};
     state.blockedIds=['hidden'];
     state.groups=[

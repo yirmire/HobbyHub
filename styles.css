@@ -206,7 +206,20 @@ body:not(.dark){--illustrated-muted:#635f74}
 /* Community discovery */
 .discovery-illustrated img{max-height:200px}
 .discovery-illustrated p{margin-bottom:0}
-.discovery-search,.communities-head{padding:16px;margin-bottom:16px}
+.communities-head{padding:16px;margin-bottom:16px}
+.explore-search{display:flex;align-items:center;gap:10px;padding:0 14px;margin:0 0 12px;color:var(--purple)}
+.explore-search:focus-within{outline:2px solid var(--purple);outline-offset:2px}
+.explore-search .icon{flex:none}
+.explore-search input{flex:1;min-width:0;min-height:48px;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:16px}
+.explore-search input::placeholder{color:var(--illustrated-muted,var(--muted))}
+.explore-views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin-bottom:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.explore-views button{min-height:44px;padding:6px 3px;border-radius:10px;font-size:clamp(11px,3.5vw,14px);font-weight:800;color:var(--illustrated-muted,var(--muted))}
+.explore-views button[aria-pressed="true"]{background:#7048ec;color:#fff}
+.explore-views button:focus-visible,.explore-active-filters button:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+.explore-filters .field-grid{grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}
+.explore-filters .select{min-width:0;min-height:44px}
+.explore-active-filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.explore-active-filters button{min-height:44px;max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .communities-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:var(--purple2)}
 .communities-head h2{font-size:21px;margin:0 0 4px}
 .communities-head p{color:var(--illustrated-muted,var(--muted));font-size:13px;margin:0}
@@ -221,7 +234,6 @@ body:not(.dark){--illustrated-muted:#635f74}
 .group-detail-activities{border-top:1px solid var(--line);margin-top:18px}
 .group-activity-heading{justify-content:space-between;margin-top:8px}
 .group-activity-heading h3{margin:0;font-size:15px}
-.community-interest{margin-bottom:14px}
 .community-card-intro{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px}
 .cover.community-mark{width:48px;height:48px;min-height:0;margin:0;border-radius:12px;font-size:22px}
 .cover.community-mark span{font-size:22px}

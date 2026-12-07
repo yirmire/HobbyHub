@@ -1420,14 +1420,14 @@ function renderBottomNav(groupNewsCount){
   return `<nav class="bottom-nav" aria-label="Navegação móvel">${items.map(([tab,title,ico])=>navWithGroupNews(tab,`<button data-action="${tab==='compose'?'compose':'tab'}" ${tab!=='compose'?`data-tab="${tab}"`:'aria-label="Criar publicação"'} ${state.tab===tab?'aria-current="page"':''} class="${state.tab===tab?'active':''} ${tab==='compose'?'add-nav':''}">${icon(ico)}${title?`<span>${title}</span>`:''}${unreadBadge(tab)}</button>`,groupNewsCount)).join('')}</nav>`;
 }
 function titleBar() {
- const titles={home:['Seu cantinho no mundo','Descubra algo novo hoje.'],explore:['Explorar interesses','Encontre pessoas e ideias para compartilhar.'],groups:['Suas comunidades','Um lugar para cada paixão.'],events:['Encontros & experiências','Da conversa para a vida real.'],messages:['Mensagens','Boas conexões começam com uma conversa.'],saved:['Seus favoritos','Tudo o que vale revisitar.'],profile:['Seu perfil','Sua história começa com o que você ama.']};
+ const titles={home:['Seu cantinho no mundo','Descubra algo novo hoje.'],explore:['Explorar',''],groups:['Suas comunidades','Um lugar para cada paixão.'],events:['Encontros & experiências','Da conversa para a vida real.'],messages:['Mensagens','Boas conexões começam com uma conversa.'],saved:['Seus favoritos','Tudo o que vale revisitar.'],profile:['Seu perfil','Sua história começa com o que você ama.']};
  const [title,sub]=titles[state.tab]||titles.home;
- return `<div class="page-head"><div><h1>${title}</h1><p>${sub}</p></div><div class="page-actions"><label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label><button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
+ return `<div class="page-head"><div><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="page-actions">${state.tab==='explore'?'':`<label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label>`}<button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
 }
 function renderRight() {
  const people=state.members.filter(p=>p.uid!==me()&&!state.followingIds.includes(p.uid)).slice(0,3);
  const groups=state.groups.filter(g=>!(g.members||[]).includes(me())).slice(0,2);
- return `<aside class="rightbar"><div class="card right-card"><div class="right-title"><h3>Pessoas para conhecer</h3><button data-action="tab" data-tab="explore">Ver todas</button></div>
+ return `<aside class="rightbar"><div class="card right-card"><div class="right-title"><h3>Pessoas para conhecer</h3><button data-action="explore">Ver todas</button></div>
  ${people.length?people.map(p=>`<div class="suggestion">${avatar(p)}<div style="min-width:0;flex:1"><div class="label">${esc(short(p.name,18))}</div><div class="sublabel">${esc(short(p.location,22))}</div></div><button class="btn btn-soft btn-small" data-action="follow" data-id="${esc(p.uid)}">${icon('plus')}</button></div>`).join(''):'<p class="tip">Convide seus amigos para fazer parte da primeira turma.</p>'}</div>
  <div class="right-promo"><span class="eyebrow" style="color:#703d37">DESAFIO DA SEMANA</span><h3>Experimente algo novo.</h3><p>Descubra um hobby que combina com você.</p><button data-action="quiz">Fazer descoberta ${icon('arrow')}</button></div>
  <div class="card right-card"><div class="right-title"><h3>Comunidades em destaque</h3><button data-action="discover-groups">Explorar</button></div>
@@ -1477,7 +1477,7 @@ function renderLayout() {
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
- ${titleBar()}<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
+ ${titleBar()}${state.tab==='explore'?'':`<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>`}${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
 }
 async function loadOperationsAccess(){
  const uid=me();
@@ -1645,7 +1645,7 @@ function renderTodayEvents(date=new Date()){
 function renderHome() {
  const feed=filteredPosts();
  return `${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
- <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="tab" data-tab="explore">Explorar comunidades ${icon('arrow')}</button></div>
+ <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="explore" data-value="communities">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
  <div class="card composer-bar home-composer">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">O que você quer compartilhar?</button>
@@ -1678,15 +1678,32 @@ function searchPublications(query,hobby='',groupId=''){
    return words.every(word=>searchable.includes(word));
  });
 }
+const exploreViews=Object.freeze({people:'Pessoas',communities:'Comunidades',posts:'Publicações'});
+const exploreFilterKeys=Object.freeze({
+ 'explore-hobby':'exploreHobby',
+ 'explore-city':'exploreCity',
+ 'explore-community-hobby':'exploreCommunityHobby',
+ 'post-search-hobby':'postSearchHobby',
+ 'post-search-group':'postSearchGroup'
+});
+function renderExploreFilters(filters){
+ const selectedFilters=[];
+ const fields=filters.map(([id,label,any,values])=>{
+   const selected=state[exploreFilterKeys[id]];
+   const selectedLabel=values.get(selected)||`${label} selecionado`;
+   if(selected)selectedFilters.push(`<button type="button" class="filter active" data-action="remove-explore-filter" data-id="${id}" aria-label="Remover filtro de ${esc(label)}: ${esc(selectedLabel)}">${esc(selectedLabel)} <span aria-hidden="true">×</span></button>`);
+   const missingOption=selected&&!values.has(selected)?`<option value="${esc(selected)}" selected>${esc(selectedLabel)}</option>`:'';
+   return `<label class="field">${label}<select class="select" id="${id}"><option value="">${any}</option>${missingOption}${searchOptions(values,selected)}</select></label>`;
+ });
+ return `<div class="explore-filters"><div class="field-grid">${fields.join('')}</div>
+ ${selectedFilters.length?`<div class="explore-active-filters" role="group" aria-label="Filtros ativos">${selectedFilters.join('')}</div>`:''}</div>`;
+}
 function renderPublicationSearch(){
  const hobbies=new Map(state.posts.filter(post=>typeof post.hobby==='string'&&norm(post.hobby)).map(post=>[norm(post.hobby),post.hobby]));
  const groups=new Map(state.groups.map(group=>[group.id,String(group.name||'Comunidade')]));
  const posts=searchPublications(state.search,state.postSearchHobby,state.postSearchGroup);
  const shown=posts.slice(0,state.postSearchLimit);
- return `<div class="field-grid" style="margin-bottom:14px">
- <label class="field">Hobby<select class="select" id="post-search-hobby"><option value="">Todos os hobbies</option>${searchOptions(hobbies,state.postSearchHobby)}</select></label>
- <label class="field">Comunidade<select class="select" id="post-search-group"><option value="">Todas as comunidades e o feed geral</option>${searchOptions(groups,state.postSearchGroup)}</select></label>
- </div>
+ return `${renderExploreFilters([['post-search-hobby','Hobby','Todos os hobbies',hobbies],['post-search-group','Comunidade','Comunidades e feed geral',groups]])}
  <div class="section-head"><h2>Publicações</h2><span role="status" class="pill">${posts.length} ${posts.length===1?'resultado':'resultados'}</span></div>
  ${shown.length?shown.map(postCard).join(''):empty('🔎','Nenhuma publicação encontrada','Tente outras palavras ou ajuste os filtros.')}
  ${posts.length>shown.length?'<button id="post-search-more" class="btn btn-outline" data-action="more-post-results">Mostrar mais publicações</button>':''}`;
@@ -1707,32 +1724,33 @@ function exploreCommunityRecommendations(query){
 }
 function renderExplore() {
  const q=norm(state.search).trim();
- const header=`<div class="feed-tabs" role="group" aria-label="O que explorar">
- ${[['people','Pessoas e comunidades'],['posts','Publicações']].map(([view,label])=>`<button id="explore-view-${view}" class="feed-tab ${state.exploreView===view?'active':''}" aria-pressed="${state.exploreView===view}" data-action="explore-view" data-value="${view}">${label}</button>`).join('')}
- </div><div class="card discovery-search"><label class="field" for="explore-search"><span>${state.exploreView==='posts'?'Buscar publicações':'Buscar pessoas, comunidades ou hobbies'}</span><input id="explore-search" type="search" class="input" placeholder="${state.exploreView==='posts'?'Ex.: fotografia analógica':'Ex.: fotografia, Nova Friburgo, livros...'}" data-live-search="true" value="${esc(state.search)}"></label></div>`;
+ const header=`<label class="card explore-search" for="explore-search">${icon('search')}<input id="explore-search" type="search" aria-label="Buscar no Explorar" placeholder="Buscar no HobbyHub" data-live-search="true" value="${esc(state.search)}"></label>
+ <div class="explore-views" role="group" aria-label="O que explorar">
+ ${Object.entries(exploreViews).map(([view,label])=>`<button type="button" id="explore-view-${view}" aria-pressed="${state.exploreView===view}" data-action="explore-view" data-value="${view}">${label}</button>`).join('')}
+ </div>`;
  if(state.exploreView==='posts')return header+renderPublicationSearch();
+ if(state.exploreView==='communities')return header+renderExploreCommunities(q);
  const candidates=state.members.filter(p=>p.uid&&p.uid!==me());
  const hobbies=new Map(candidates.flatMap(p=>(Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string'&&norm(h)).map(h=>[norm(h),h])));
  const cities=new Map(candidates.filter(p=>typeof p.location==='string'&&cityKey(p.location)).map(p=>[cityKey(p.location),p.location]));
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
- const recommendations=exploreCommunityRecommendations(q);
- const interests=new Map(recommendations.filter(({group})=>norm(group.hobby)).map(({group})=>[norm(group.hobby),group.hobby]));
- const interest=interests.has(state.exploreCommunityHobby)?state.exploreCommunityHobby:'';
- const groups=recommendations.filter(({group})=>!interest||norm(group.hobby)===interest);
- const posts=q?searchPublications(q).slice(0,10):[];
- return `<section class="home-illustrated discovery-illustrated"><div class="home-illustrated-copy">
+ return `${header}
+ ${renderExploreFilters([['explore-hobby','Hobby','Todos os hobbies',hobbies],['explore-city','Cidade','Todas as cidades',cities]])}
+ <div class="section-head"><h2>Pessoas</h2><span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span></div>
+ ${people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
+}
+function renderExploreCommunities(query){
+ const interests=new Map(state.groups.filter(group=>typeof group.hobby==='string'&&norm(group.hobby)).map(group=>[norm(group.hobby),group.hobby]));
+ const interest=state.exploreCommunityHobby;
+ const groups=exploreCommunityRecommendations(query).filter(({group})=>!interest||norm(group.hobby)===interest);
+ return `${!query&&!interest?`<section class="home-illustrated discovery-illustrated"><div class="home-illustrated-copy">
  <h2>Descubra seu próximo hobby.</h2><p>Encontre uma comunidade para praticar o que você gosta ou experimentar algo novo.</p></div>
- <img src="./brand/HH-DISCOVERY-01.webp" alt="Uma viajante contempla uma trilha nas montanhas." width="1448" height="1086" decoding="async"></section>
- ${header}
+ <img src="./brand/HH-DISCOVERY-01.webp" alt="Uma viajante contempla uma trilha nas montanhas." width="1448" height="1086" decoding="async"></section>`:''}
+ ${interests.size||interest?renderExploreFilters([['explore-community-hobby','Hobby','Todos os hobbies',interests]]):''}
  <div class="section-head"><h2>Comunidades para explorar</h2><button class="text-action" data-action="discover-groups">Ver todas</button></div>
- ${interests.size?'<label class="field community-interest">Interesse da comunidade<select class="select" id="explore-community-hobby"><option value="">Todos os interesses</option>'+searchOptions(interests,interest)+'</select></label>':''}
- ${groups.length?`<div class="grid-two">${groups.slice(0,4).map(({group,post,reason})=>groupCard(group,undefined,0,post?.createdAt||0,{post,reason})).join('')}</div>`:q?empty('🪴','Nenhum grupo encontrado','Tente buscar por outro hobby ou nome.'):empty('🪴','Nenhuma comunidade nova para sugerir','Veja todas as comunidades ou crie uma para reunir pessoas com seu interesse.','Criar grupo','group')}
- <div class="section-head"><h2>Pessoas com interesses parecidos</h2><span class="pill">${people.length} perfis</span></div>
- <div class="field-grid" style="margin-bottom:14px"><label class="field">Hobby<select class="select" id="explore-hobby"><option value="">Todos os hobbies</option>${searchOptions(hobbies,state.exploreHobby)}</select></label><label class="field">Cidade<select class="select" id="explore-city"><option value="">Todas as cidades</option>${searchOptions(cities,state.exploreCity)}</select></label></div>
- ${people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Sua turma está chegando','Ainda não encontramos perfis com essa busca. Compartilhe o HobbyHub com seus amigos.')}
- ${q?`<div class="section-head"><h2>Publicações encontradas</h2><button class="text-action" data-action="explore-view" data-value="posts">Ver busca de publicações</button></div>${posts.length?posts.map(postCard).join(''):empty('🔎','Nenhuma publicação','Tente outra palavra-chave para encontrar mais conteúdo.')}`:''}`;
+ ${groups.length?`<div class="grid-two">${groups.slice(0,20).map(({group,post,reason})=>groupCard(group,undefined,0,post?.createdAt||0,{post,reason})).join('')}</div>`:query||interest?empty('🪴','Nenhum grupo encontrado','Tente outro termo de busca ou remova o filtro.'):empty('🪴','Nenhuma comunidade nova para sugerir','Veja todas as comunidades ou crie uma para reunir pessoas com seu interesse.','Criar grupo','group')}`;
 }
 function comparePinnedGroups(first,second){
  return Number(state.pinnedGroupIds.has(second))-Number(state.pinnedGroupIds.has(first));
@@ -2736,7 +2754,7 @@ function renderFollowedPosts(query){
  const filter=state.followedPostsFilter;
  const filters=`<div class="filters" role="group" aria-label="Filtrar publicações acompanhadas">${[['all','Todas'],['unread','Com novidades']].map(([value,label])=>
    `<button class="filter ${filter===value?'active':''}" data-action="followed-posts-filter" data-value="${value}" aria-pressed="${filter===value}">${label}</button>`).join('')}</div>`;
- if(!entries.length)return filters+empty('🔔','Você ainda não acompanha publicações','Use o menu de uma publicação para acompanhar novos comentários.','Explorar publicações','explore');
+ if(!entries.length)return filters+empty('🔔','Você ainda não acompanha publicações','Use o menu de uma publicação para acompanhar novos comentários.','Explorar publicações','explore-posts');
  const visible=entries.filter(entry=>(filter!=='unread'||entry.unread>0)&&savedPostMatches(entry.post,query));
  if(!visible.length&&query)return filters+'<p class="tip" role="status">Nenhuma publicação encontrada com esta busca.</p>';
  if(!visible.length)return filters+'<p class="tip">Nenhuma publicação com comentários novos.</p>';
@@ -2855,7 +2873,7 @@ function renderSaved() {
  return filters+search+collections+groupFilter+(savedIds.size?ordering:'')+readingFilter+`<div class="section-head"><h2>${collection?esc(collection.name):'Publicações para guardar'}</h2><div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${posts.length} salvas</span>
  ${posts.length||selection?`<button class="text-action" data-action="toggle-saved-selection" ${state.busy?'disabled':''}>${selection?'Cancelar seleção':'Selecionar'}</button>`:''}</div></div>${selectionControls}
  ${results.length?results.map(post=>`<div class="form-stack" style="margin-bottom:16px">${selection?`<button class="btn btn-outline btn-small" data-action="select-saved-post" data-id="${esc(post.id)}" aria-pressed="${selection.has(post.id)}" ${state.busy?'disabled':''}>${selection.has(post.id)?'Selecionada ✓':'Selecionar publicação'}</button>`:''}${postCard(post)}
- ${selection?'':renderSavedPostActions(post)}</div>`).join(''):query?'<p class="tip" role="status">Nenhuma publicação encontrada com esta busca.</p>':state.savedReadingOnly?'<p class="tip" role="status">Nenhuma publicação para ler com os filtros atuais.</p>':groupId?'<p class="tip" role="status">Nenhuma publicação salva deste grupo nesta lista.</p>':collection?'<p class="tip">Esta coleção ainda está vazia. Use Organizar em coleções em Todos os salvos para adicionar publicações.</p>':empty('🔖','Sua coleção começa aqui','Salve publicações que inspiram seus hobbies. Elas aparecem neste espaço.','Explorar publicações','explore')}`;
+ ${selection?'':renderSavedPostActions(post)}</div>`).join(''):query?'<p class="tip" role="status">Nenhuma publicação encontrada com esta busca.</p>':state.savedReadingOnly?'<p class="tip" role="status">Nenhuma publicação para ler com os filtros atuais.</p>':groupId?'<p class="tip" role="status">Nenhuma publicação salva deste grupo nesta lista.</p>':collection?'<p class="tip">Esta coleção ainda está vazia. Use Organizar em coleções em Todos os salvos para adicionar publicações.</p>':empty('🔖','Sua coleção começa aqui','Salve publicações que inspiram seus hobbies. Elas aparecem neste espaço.','Explorar publicações','explore-posts')}`;
 }
 function savedPostIdsForCollection(collectionId){
  return new Set(state.savedIds.filter(id=>!collectionId||state.savedMemberships.get(id)?.includes(collectionId)));
@@ -4391,7 +4409,7 @@ function renderMessages() {
  return `<button class="chat-contact ${isActive?'active':''} ${unread?'chat-unread':''}" data-action="open-dm" data-id="${esc(other)}">${avatar(p||{avatar:'💬'})}<span>${state.pinnedDirectThreads.includes(t.id)?'<span aria-hidden="true">📌 </span><span class="sr-only">Fixada. </span>':''}${esc(short(name,19))}${directThreadMuted(t.id)?'<span aria-hidden="true"> 🔕</span><span class="sr-only"> Silenciada.</span>':''}</span>${unread?'<span class="unread-dot"><span class="sr-only">Não lida</span></span>':''}</button>`;
  }).join('')}
  <p class="tip" style="margin-top:25px;font-size:10px">Para começar uma nova conversa privada, encontre alguém em Explorar.</p>
- <button class="btn btn-soft btn-small" style="width:100%" data-action="tab" data-tab="explore">${icon('users')} Explorar</button></div>
+ <button class="btn btn-soft btn-small" style="width:100%" data-action="explore">${icon('users')} Explorar</button></div>
  <div class="chat-panel ${community?'':'private-chat-panel'}"><div class="chat-panel-head"><div class="chat-mobile-navigation">
  <button type="button" class="circle-btn" aria-label="Voltar às conversas" id="mobile-chat-back" data-action="back-mobile-chats">‹</button>
 </div>${avatar(community?{avatar:global?'🌍':'📍'}:member(state.chatTarget?.uid)||{avatar:'💬'})}<div class="chat-panel-identity"><strong>${esc(title)}</strong>${community?`<small>${global?'Para todos os membros do HobbyHub':'Mensagens públicas da sua cidade'}</small>`:''}</div> ${community?`<button type="button" class="circle-btn" id="toggle-community-search" aria-label="${communitySearch?'Fechar busca':'Buscar na conversa'}" aria-expanded="${Boolean(communitySearch)}" aria-controls="chat-log" data-action="toggle-community-search">${icon('search')}</button><button type="button" class="circle-btn" id="toggle-community-saved" aria-label="${showingCommunitySaved?'Fechar mensagens salvas':'Mensagens salvas'}" aria-expanded="${showingCommunitySaved}" aria-controls="chat-log" data-action="toggle-community-saved">${icon('bookmark')}</button>`:''}${!community&&state.chatTarget?`<button type="button" class="circle-btn" id="chat-options-toggle" aria-label="Opções da conversa" aria-expanded="${state.mobileChatOptions}" aria-controls="mobile-chat-options" data-action="toggle-mobile-chat-options">⋯</button>`:''}
@@ -4420,7 +4438,7 @@ function renderMessages() {
  ${protectedLocalChat&&community&&!global&&pilotCityReview.allowed?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="open-pilot-city-review">Revisar trocas de cidade</button></div>`:''}
  ${community&&!communitySearch&&!showingCommunitySaved&&messages.length?`<div class="community-chat-navigation"><button type="button" class="btn btn-soft btn-small" data-action="latest-community-messages" aria-controls="chat-log">Ir para o fim ↓</button></div>`:''}
  ${replying?`<div class="chat-send" style="flex-wrap:wrap;align-items:center"><span class="mini muted">Respondendo a</span>${directQuote(replying,community)}<button type="button" class="btn btn-soft btn-small" data-action="cancel-${community?'community':'direct'}-reply">Cancelar resposta</button></div>`:''}
- ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><label class="sr-only" for="message-text">Mensagem</label><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem..."><button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button>${!community&&privateAudioAllowed()?voiceComposer():''}</form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="tab" data-tab="explore">Encontrar pessoas</button></div>`}</div></div>`;
+ ${blocked?'<div class="chat-send"><p class="tip">Você bloqueou novas mensagens nesta conversa.</p></div>':community||state.chatTarget?`<form id="message-form" data-draft="true" data-draft-key="${esc(draftKey)}" class="chat-send"><label class="sr-only" for="message-text">Mensagem</label><input class="input" id="message-text" name="message" value="${esc(savedDraft?.message||'')}" maxlength="1500" ${!community&&privateAudioAllowed()?'':'required'} placeholder="Escreva sua mensagem..."><button class="btn btn-primary" type="submit" aria-label="Enviar mensagem" ${state.busy?'disabled':''}>${icon('send')}</button>${!community&&privateAudioAllowed()?voiceComposer():''}</form>`:`<div class="chat-send"><button class="btn btn-soft" data-action="explore">Encontrar pessoas</button></div>`}</div></div>`;
 }
 function topicSelect(selected='Arte') {return `<select name="hobby" class="select" required>${TOPICS.map(t=>`<option value="${esc(t.name)}" ${selected===t.name?'selected':''}>${t.emoji} ${esc(t.name)}</option>`).join('')}</select>`;}
 function modalWrap(title,content){
@@ -6101,7 +6119,10 @@ function openComments(postId,focusCommentId=''){
  },(error)=>{showToast(`Comentários: ${friendlyError(error)}`,true);});
  render();
 }
-function redirectToExplore(){setTab('explore');}
+function redirectToExplore(view='people'){
+ state.exploreView=Object.hasOwn(exploreViews,view)?view:'people';
+ setTab('explore');
+}
 function openReport(type,id,media='') {
  if(!id||!me())return;
  let target={targetType:type,targetId:id};
@@ -6237,7 +6258,8 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
-  case 'explore':redirectToExplore();return;
+  case 'explore':redirectToExplore(btn.dataset.value);return;
+  case 'explore-posts':redirectToExplore('posts');return;
   case 'feed':state.feed=btn.dataset.value;render();return;
   case 'topic':state.topic=btn.dataset.topic;render();return;
   case 'group-view':state.groupView=['discover','news'].includes(btn.dataset.value)?btn.dataset.value:'mine';state.groupNewsLimit=20;render();return;
@@ -6988,7 +7010,17 @@ async function onAction(btn) {
   case 'send-feedback':if(me())openModal('product-feedback');return;
   case 'quiz':state.quizMood=null;openModal('quiz');return;
   case 'quiz-mood':state.quizMood=btn.dataset.value;render();return;
-  case 'explore-view':state.exploreView=btn.dataset.value==='posts'?'posts':'people';render();return;
+  case 'explore-view':{
+    const view=btn.dataset.value;
+    if(!Object.hasOwn(exploreViews,view))return;
+    state.exploreView=view;
+    render();document.getElementById('explore-view-'+view)?.focus();return;
+  }
+  case 'remove-explore-filter':
+    if(state.tab!=='explore'||!Object.hasOwn(exploreFilterKeys,id))return;
+    state[exploreFilterKeys[id]]='';
+    if(id.startsWith('post-search-'))state.postSearchLimit=20;
+    render();document.getElementById(id)?.focus();return;
   case 'more-post-results':state.postSearchLimit+=20;render();return;
   case 'quiz-topic':{const value=btn.dataset.topic;closeModal();state.exploreView='people';state.search=value;setTab('explore');return;}
   case 'profile-view':{
@@ -7743,11 +7775,10 @@ document.addEventListener('change',(event)=>{
  if(event.target.id==='moderation-member'){
    void loadModerationSelection(event.target.dataset.group,event.target.value);return;
  }
- if(event.target.id==='explore-hobby')state.exploreHobby=event.target.value;
- else if(event.target.id==='explore-community-hobby')state.exploreCommunityHobby=event.target.value;
- else if(event.target.id==='explore-city')state.exploreCity=event.target.value;
- else if(event.target.id==='post-search-hobby'){state.postSearchHobby=event.target.value;state.postSearchLimit=20;}
- else if(event.target.id==='post-search-group'){state.postSearchGroup=event.target.value;state.postSearchLimit=20;}
+ if(Object.hasOwn(exploreFilterKeys,event.target.id)){
+   state[exploreFilterKeys[event.target.id]]=event.target.value;
+   if(event.target.id.startsWith('post-search-'))state.postSearchLimit=20;
+ }
  else if(event.target.id==='welcome-hobby')state.welcomeHobby=event.target.value;
  else if(event.target.id==='event-hobby')state.eventHobby=event.target.value;
  else if(event.target.id==='event-community')state.eventCommunity=event.target.value;
