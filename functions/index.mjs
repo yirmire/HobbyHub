@@ -7,10 +7,10 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { defineBoolean, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
-import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
-import { createMobilePushSender } from './mobile-push.mjs';
+import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 
@@ -27,6 +27,7 @@ const nowPilotGroup = defineString('HOBBYHUB_NOW_PILOT_GROUP', { default: '' });
 const nowPilotMembers = defineString('HOBBYHUB_NOW_PILOT_UIDS', { default: '' });
 const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default: false });
 const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
+const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: false });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -196,6 +197,15 @@ const pushOptions = {
 const pushRoot = 'artifacts/' + project + '/';
 const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project);
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
+
+export const pushNowMutual = onDocumentWritten({
+  ...pushOptions, database:'hobbyhub-now-pilot', document:pushRoot+'nowInboxes/{recipient}', retry:false
+}, event => {
+  if (!nowPushEnabled.value()) return;
+  const members = new Set(nowPilotMembers.value().split(',').map(uid => uid.trim()).filter(Boolean));
+  if (members.size !== 2) return;
+  return deliverNewNowNotices(sendPush, event.data?.before.data(), event.data?.after.data(), event.params.recipient, members);
+});
 
 export const pushDirectMessage = pushOnCreate('dm_threads/{threadId}/messages/{messageId}', event => {
   const data = event.data?.data();

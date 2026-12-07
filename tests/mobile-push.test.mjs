@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMobilePushSender, pushMessage } from '../functions/mobile-push.mjs';
+import { createMobilePushSender, deliverNewNowNotices, pushMessage } from '../functions/mobile-push.mjs';
 
 test('push payload uses a generic lock-screen notice and opens the notification inbox', () => {
   const payload = pushMessage('direct', 'direct-thread', ['device-token']);
@@ -8,6 +8,46 @@ test('push payload uses a generic lock-screen notice and opens the notification 
   assert.equal(payload.webpush.fcmOptions.link, 'https://www.hobbyhub.app.br/?notificacoes=1');
   assert.equal(payload.webpush.notification.tag, 'direct-thread');
   assert.equal(Object.hasOwn(payload, 'data'), false);
+});
+
+test('Now delivery targets the original recipient and only new matches between pilot members', async () => {
+  const sent = [];
+  const send = async entry => sent.push(entry);
+  const pilot = new Set(['first','second']);
+  const entry = {matchId:'a'.repeat(64),actorId:'second',groupId:'group',expiresAt:Date.now()+50000};
+  const old = {...entry,matchId:'b'.repeat(64)};
+  await deliverNewNowNotices(send,{entries:[old]},{entries:[entry,entry,old,{...entry,matchId:'c'.repeat(64),actorId:'outsider'}]},'first',pilot);
+  await deliverNewNowNotices(send,undefined,{entries:[entry]},'outsider',pilot);
+  assert.deepEqual(sent,[{kind:'now',recipient:'first',actor:'second',matchId:entry.matchId,groupId:'group',expiresAt:entry.expiresAt}]);
+  const payload=pushMessage('now','now-match-'+entry.matchId,['device'],{matchId:entry.matchId,ttl:42});
+  assert.deepEqual(payload.notification,{title:'HobbyHub',body:'Você tem uma sugestão aceita no HobbyHub Now.'});
+  assert.equal(payload.webpush.fcmOptions.link,'https://www.hobbyhub.app.br/#now-match='+entry.matchId);
+  assert.equal(payload.webpush.headers.TTL,'42');
+  assert.equal(Object.hasOwn(payload,'data'),false);
+});
+
+test('Now sends only to eligible recipient devices and respects muted communities and blocks', async () => {
+  const sends=[];
+  const preferences=new Set();
+  const devices=['first','second','outsider'].map(uid=>({uid,token:uid+'-device',updatedAt:{toMillis:()=>Date.now()}}));
+  const query={where:(_field,_op,uids)=>({orderBy:()=>({limit:()=>({get:async()=>({docs:devices.filter(device=>uids.includes(device.uid)).map(data=>({data:()=>data}))})})})})};
+  const root={collection:()=>query,doc:path=>({
+    get:async()=>({data:()=>({members:['first','second','outsider']})}),
+    collection:name=>({doc:id=>path+'/'+name+'/'+id}),
+    path
+  })};
+  const db={collection:()=>({doc:()=>root}),getAll:async(...refs)=>refs.map(ref=>({exists:preferences.has(ref.path||ref),data:()=>undefined}))};
+  const send=createMobilePushSender(db,{sendEachForMulticast:async payload=>sends.push(payload)},'project');
+  const notice={kind:'now',actor:'second',recipient:'first',groupId:'group',matchId:'a'.repeat(64),expiresAt:Date.now()+50000};
+  await send(notice);
+  assert.deepEqual(sends[0].tokens,['first-device']);
+  preferences.add('public/data/members/first/mutedCommunities/group');
+  await send(notice);
+  preferences.clear();
+  preferences.add('public/data/members/second/blocked/first');
+  await send(notice);
+  await send({...notice,expiresAt:Date.now()-1000});
+  assert.equal(sends.length,1);
 });
 
 test('direct notifications only reach the other participant and honor block and mute', async () => {

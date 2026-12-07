@@ -134,6 +134,30 @@ test('the Now notification opens and highlights the exact mutual suggestion', as
   assert.equal(run("state.blockedIds=['peer'];notificationItems().some(item=>item.type==='now-mutual')"),false);
 });
 
+test('the Now push link resolves through the signed-in recipient inbox and handles expiration', async () => {
+  const match='a'.repeat(64);
+  const context=appContext({},'https://www.hobbyhub.app.br/#now-match='+match);
+  const run=code=>vm.runInContext(code,context);
+  context.window.history={replaceState:()=>{context.window.location.hash='';}};
+  run(`
+    state.user={uid:'owner',emailVerified:true};auth={currentUser:state.user};
+    state.groupsLoaded=true;state.groups=[{id:'photo',name:'Fotografia',members:['owner']}];
+    const calls=[];
+    const notices=[{matchId:'${match}',actorId:'peer',groupId:'photo',createdAt:Date.now(),expiresAt:Date.now()+60000}];
+    nowRequest=async(_view,action)=>{calls.push(action);return action==='notices'?notices:action==='status'?{state:'mutual'}:{intent:null,suggestions:[]};};
+    render=()=>{};showToast=message=>{state.testToast=message;};
+  `);
+  await run("openNowPushLink('"+match+"')");
+  assert.match(run('renderModal()'), /id="now-selected-match"/);
+  assert.equal(context.window.location.hash,'');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(calls)')),['notices','dashboard','status']);
+  context.window.location.hash='now-match='+match;
+  run('notices.length=0;state.modal=null');
+  await run("openNowPushLink('"+match+"')");
+  assert.match(run('state.testToast'),/expirou ou está indisponível/);
+  assert.equal(run('state.modal'),null);
+});
+
 test('chat fields, recording controls, and notification switches have accessible names', () => {
   const context = appContext();
   const run = code => vm.runInContext(code, context);

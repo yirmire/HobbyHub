@@ -3,24 +3,39 @@ const validId = /^[A-Za-z0-9_-]{1,180}$/;
 const deviceLifetime = 60 * 86400000;
 const pushPreference = Object.freeze({
   direct: 'pushDirect', post: 'pushFeed', group: 'pushCommunities',
-  local: 'pushCommunities', global: 'pushGlobal'
+  local: 'pushCommunities', global: 'pushGlobal', now: 'pushCommunities'
 });
+const nowMatchId = /^[a-f0-9]{64}$/;
 
-export function pushMessage(kind, tag, tokens) {
+export async function deliverNewNowNotices(send, before, after, recipient, pilotMembers) {
+  if (!pilotMembers.has(recipient)) return;
+  const seen = new Set((before?.entries || []).map(entry => entry.matchId));
+  for (const entry of after?.entries || []) {
+    if (seen.has(entry.matchId) || !pilotMembers.has(entry.actorId)) continue;
+    seen.add(entry.matchId);
+    await send({
+      kind:'now', recipient, actor:entry.actorId, matchId:entry.matchId,
+      groupId:entry.groupId, expiresAt:entry.expiresAt
+    });
+  }
+}
+
+export function pushMessage(kind, tag, tokens, {matchId, ttl = 3600} = {}) {
   const body = {
     direct: 'Você recebeu uma mensagem direta.',
     post: 'Há uma nova publicação no seu feed.',
     group: 'Uma das suas comunidades tem novidades.',
     global: 'Há uma nova mensagem no chat global.',
-    local: 'Há uma nova mensagem no chat da sua comunidade.'
+    local: 'Há uma nova mensagem no chat da sua comunidade.',
+    now: 'Você tem uma sugestão aceita no HobbyHub Now.'
   }[kind];
   return {
     tokens,
     notification: { title: 'HobbyHub', body },
     webpush: {
-      headers: { TTL: '3600' },
+      headers: { TTL: String(ttl) },
       notification: { tag, icon: origin + '/icon-192.png' },
-      fcmOptions: { link: origin + '/?notificacoes=1' }
+      fcmOptions: { link: origin + (kind === 'now' ? '/#now-match=' + matchId : '/?notificacoes=1') }
     }
   };
 }
@@ -29,7 +44,7 @@ export function createMobilePushSender(db, messaging, project) {
   const root = db.collection('artifacts').doc(project);
   const devices = root.collection('mobilePushDevices');
   const member = uid => root.doc('public/data/members/' + uid);
-  return async function send({ kind, actor, groupId, threadId, cityId, tag }) {
+  return async function send({ kind, actor, groupId, threadId, cityId, tag, recipient, matchId, expiresAt }) {
     if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor)) return;
     let recipients;
     if (kind === 'direct') {
@@ -37,10 +52,18 @@ export function createMobilePushSender(db, messaging, project) {
       const thread = (await root.doc('dm_threads/' + threadId).get()).data();
       if (!thread?.participants?.includes(actor)) return;
       recipients = thread.participants.filter(uid => uid !== actor && validId.test(uid));
-    } else if (kind === 'group') {
+    } else if (kind === 'group' || kind === 'now') {
       if (!validId.test(groupId || '')) return;
       const group = (await root.doc('public/data/groups/' + groupId).get()).data();
-      recipients = [...new Set(group?.members || [])].filter(uid => uid !== actor && validId.test(uid));
+      if (kind === 'now') {
+        if (!validId.test(recipient || '') || recipient === actor || !nowMatchId.test(matchId || '') ||
+            !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+            !group?.members?.includes(actor) || !group.members.includes(recipient)) return;
+        recipients = [recipient];
+        tag = 'now-match-' + matchId;
+      } else {
+        recipients = [...new Set(group?.members || [])].filter(uid => uid !== actor && validId.test(uid));
+      }
     }
     if (recipients && !recipients.length) return;
     const audiences = [];
@@ -65,9 +88,11 @@ export function createMobilePushSender(db, messaging, project) {
           const refs = [member(uid).collection('notificationSettings').doc('main'), member(uid).collection('blocked').doc(actor)];
           if (kind === 'direct') refs.push(member(uid).collection('privateMuted').doc(threadId), member(actor).collection('blocked').doc(uid));
           if (kind === 'group') refs.push(member(uid).collection('mutedCommunities').doc(groupId));
+          if (kind === 'now') refs.push(member(uid).collection('mutedCommunities').doc(groupId),
+            member(actor).collection('blocked').doc(uid), root.doc('closedAccounts/' + uid), root.doc('closedAccounts/' + actor));
           if (kind === 'post') refs.push(member(uid).collection('following').doc(actor));
           if (kind === 'local') refs.push(root.collection('localChatMemberships').doc(uid));
-          const [notificationSettings, blocked, setting, extra] = await db.getAll(...refs);
+          const [notificationSettings, blocked, setting, extra, recipientClosed, actorClosed] = await db.getAll(...refs);
           const choices = notificationSettings.data();
           if (blocked.exists || choices?.[pushPreference[kind]] === false) return [uid, false];
           if (kind === 'direct') {
@@ -75,6 +100,7 @@ export function createMobilePushSender(db, messaging, project) {
             return [uid, !extra.exists && !(mute?.muted && (!mute.until || mute.until > Date.now()))];
           }
           if (kind === 'group') return [uid, !setting.exists];
+          if (kind === 'now') return [uid, !setting.exists && !extra.exists && !recipientClosed.exists && !actorClosed.exists];
           if (kind === 'post') return [uid, setting.exists && choices?.interactions !== false];
           if (kind === 'local') return [uid, setting.data()?.cityId === cityId];
           return [uid, true];
@@ -85,7 +111,9 @@ export function createMobilePushSender(db, messaging, project) {
           return true;
         });
         if (batch.length) {
-          await messaging.sendEachForMulticast(pushMessage(kind, tag, batch.map(item => item.token)));
+          const ttl = kind === 'now' ? Math.min(3600, Math.floor((expiresAt - Date.now()) / 1000)) : 3600;
+          if (ttl <= 0) return;
+          await messaging.sendEachForMulticast(pushMessage(kind, tag, batch.map(item => item.token), {matchId, ttl}));
         }
         cursor = page.docs.length === 100 ? page.docs.at(-1) : null;
       } while (cursor);

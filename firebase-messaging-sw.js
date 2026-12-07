@@ -1,3 +1,12 @@
+self.addEventListener('notificationclick', event => {
+  const match = /^now-match-([a-f0-9]{64})$/.exec(event.notification.tag);
+  if (!match) return;
+  event.stopImmediatePropagation();
+  event.notification.close();
+  const url = new URL('/#now-match=' + match[1], self.location.origin);
+  event.waitUntil(self.clients.openWindow(url.href));
+});
+
 importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js');
 

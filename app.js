@@ -109,6 +109,7 @@ const nowIntroductionSeen = new Set();
 let nowNotices = [];
 let nowNoticeRequest;
 let nowNoticeTimer;
+let openingNowLink;
 let galleryPilotUid='';
 
 const privateMediaUrls=new Set();
@@ -5663,7 +5664,7 @@ function updateMobileViewport(){
  }
 }
 function clearContentLink(){
- if(/^#(?:post|group|event|comment)=/.test(window.location.hash)){
+ if(/^#(?:post|group|event|comment|now-match)=/.test(window.location.hash)){
    window.history.replaceState(null,'',window.location.pathname+window.location.search);
  }
 }
@@ -5846,7 +5847,34 @@ function moderationTargetRefs(postId,commentId) {
    ? {content:ref('posts',postId,'comments',commentId),pointer:ref('posts',postId,'removedComments',commentId)}
    : {content:ref('posts',postId),pointer:ref('removedPosts',postId)};
 }
+async function openNowPushLink(matchId){
+ const user=auth?.currentUser;
+ if(!state.groupsLoaded||!user?.emailVerified||state.busy||openingNowLink?.user===user)return;
+ const request={user,matchId};
+ openingNowLink=request;
+ try{
+   const entries=await nowRequest({user},'notices');
+   if(auth.currentUser!==user||window.location.hash!=='#now-match='+matchId)return;
+   const notice=entries.find(item=>item.matchId===matchId&&item.expiresAt>now()
+     &&!state.blockedIds.includes(item.actorId)&&state.groups.some(group=>group.id===item.groupId&&group.members?.includes(user.uid)));
+   if(state.busy)return;
+   clearContentLink();
+   state.welcomePending=false;
+   if(!notice){showToast('Esta sugestão do Now expirou ou está indisponível.');return;}
+   markNotificationsRead([{...notice,type:'now-mutual',readKey:'now-mutual:'+matchId+':'+notice.createdAt}]);
+   await onAction({dataset:{action:'open-hobbyhub-now',id:notice.groupId,matchId}});
+   if(state.modal==='hobbyhub-now')document.getElementById('now-selected-match')?.focus();
+ }catch{
+   if(auth.currentUser===user&&window.location.hash==='#now-match='+matchId){
+     showToast('Não foi possível abrir a sugestão. Abra o aviso no sino ou tente novamente.',true);
+   }
+ }finally{
+   if(openingNowLink===request)openingNowLink=undefined;
+ }
+}
 function openLinkedContent(event) {
+ const nowMatch=/^#now-match=([a-f0-9]{64})$/.exec(window.location.hash);
+ if(state.user&&nowMatch){void openNowPushLink(nowMatch[1]);return;}
  const comment=/^#comment=([a-zA-Z0-9_-]{1,120}):([a-zA-Z0-9_-]{1,120})$/.exec(window.location.hash);
  if(!state.user||state.modal&&!(comment&&event?.type==='hashchange'))return;
  if(comment){
