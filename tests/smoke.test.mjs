@@ -3607,6 +3607,21 @@ test('event invitations wait for login and display participation before the cale
   assert.match(vm.runInContext('eventCard(state.events[0])',context),/Adicionar ao calendário/);
 });
 
+test('event cards separate viewing confirmed attendance from cancelling it in details', () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};
+    state.groups=[{id:'photo',name:'Fotografia',members:['reader']}];
+    const encounter={id:'walk',title:'Caminhada',groupId:'photo',date:'2099-01-01',
+      time:'16:00',format:'in-person',location:'Parque Municipal',capacity:5,attendees:['reader'],waitlist:[]};
+  `);
+  assert.match(run('eventCard(encounter)'), /Presencial[\s\S]*16:00[\s\S]*Fotografia[\s\S]*data-action="view-event"[^>]*>Ver minha presença/);
+  assert.doesNotMatch(run('eventCard(encounter)'), /data-action="rsvp"/);
+  assert.match(run('eventCard(encounter,false,true)'), /Data e horário[\s\S]*Local[\s\S]*Disponibilidade[\s\S]*data-action="rsvp"[^>]*>Cancelar presença/);
+  assert.match(run("eventCard({...encounter,format:'online',attendees:[],capacity:0},false,true)"), /Online[\s\S]*Entrar na lista de espera/);
+});
+
 test('event cards and details link only to an in-person destination', () => {
   const context=appContext();
   const location='Praça São José, 12 & 14';

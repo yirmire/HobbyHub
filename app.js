@@ -2207,28 +2207,46 @@ function eventDirectionsLink(event){
  return `<a class="text-action" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">Como chegar</a>`;
 }
 function eventCard(event, inGroup=false, detail=false) {
- const attending=(event.attendees||[]).includes(me());
+ const attendees=event.attendees||[],waitlist=event.waitlist||[];
+ const attending=attendees.includes(me());
  const saved=state.savedEventDates.has(event.id);
  const schedule=viewerEventSchedule(event),future=schedule.date>=today();
- const limited=Number.isInteger(event.capacity),position=limited?event.waitlist.indexOf(me()):-1;
+ const limited=Number.isInteger(event.capacity),position=limited?waitlist.indexOf(me()):-1;
  const offer=limited?eventSeatOffer(event):null;
- const waiting=limited&&((event.attendees||[]).length>=event.capacity||event.waitlist.length>0);
+ const waiting=limited&&(attendees.length>=event.capacity||waitlist.length>0);
  const group=state.groups.find(item=>item.id===event.groupId);
  const canJoin=!event.groupId||group?.members?.includes(me());
- return `<article class="card event-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="event-day">${dateLabel(schedule.date)} ${esc(eventTimeLabel(event,schedule))}${event.timeZone?' (seu horário)':''}</span><span class="post-category">${emoji(event.hobby)} ${esc(event.hobby||'Outros')}</span></div>
- ${detail?'':`<h3><button class="text-action" data-action="view-event" data-id="${esc(event.id)}">${esc(event.title)}</button></h3>`}<p>${esc(detail?event.description:short(event.description||'Encontre pessoas com os mesmos interesses.',115))}</p>
- ${event.cancelled===true?'<p class="pill">Evento cancelado</p>':event.revision>0?'<p class="pill">Evento atualizado</p>':''}
- <div class="card-meta" style="flex-wrap:wrap">${icon('map')} ${eventFormat(event)==='online'?'Online':esc(eventLocationWithCity(event)||'Local a combinar')} ${eventDirectionsLink(event)}</div>
+ const format=eventFormat(event)==='online'?'Online':'Presencial';
+ const time=`${dateLabel(schedule.date)} · ${esc(eventTimeLabel(event,schedule))}${event.timeZone?' (seu horário)':''}`;
+ const place=format==='Online'?'Evento online':esc(eventLocationWithCity(event)||'Local a combinar');
+ const attendance=limited?`${attendees.length} de ${event.capacity} vagas ocupadas`:`${attendees.length} interessados`;
+ const confirming=limited||event.groupId;
+ const status=event.cancelled===true?'Evento cancelado':attending?(confirming?'Presença confirmada':'Interesse registrado'):!future?'Evento encerrado':offer&&canJoin?'Vaga reservada':position>=0?'Na lista de espera':waiting?'Lista de espera disponível':limited?'Vagas disponíveis':'';
+ const groupLink=group&&!inGroup?`<button class="text-action" data-action="view-group" data-id="${esc(group.id)}">${esc(group.name)}</button>`:'';
+ const rsvpLabel=event.cancelled===true?'Cancelado':attending?(confirming?'Cancelar presença':'Remover interesse'):!future?'Encerrado':offer&&canJoin?'Confirmar vaga':position>=0?'Sair da lista de espera':!canJoin?'Só para membros':limited&&waiting?'Entrar na lista de espera':confirming?'Confirmar presença':'Tenho interesse';
+ const rsvp=attending&&!detail&&event.cancelled!==true?`<button type="button" data-action="view-event" data-id="${esc(event.id)}" class="btn btn-outline btn-small">${confirming?'Ver minha presença':'Ver meu interesse'}</button>`:
+   `<button type="button" data-action="rsvp" data-id="${esc(event.id)}" class="btn btn-small ${attending?'btn-outline':'btn-primary'}" ${state.busy||event.cancelled===true||(!attending&&(!future||(!canJoin&&position<0)))?'disabled':''}>${rsvpLabel}</button>`;
+ return `<article class="card event-card ${detail?'event-card-detail':''}">
+ <div class="event-card-heading"><span class="event-format-label">${format}</span><span class="post-category">${emoji(event.hobby)} ${esc(event.hobby||'Outros')}</span></div>
+ ${detail?`${groupLink}<dl class="event-details-facts"><div><dt>Data e horário</dt><dd>${time}</dd></div>
+ <div><dt>Local</dt><dd>${place} ${eventDirectionsLink(event)}</dd></div>
+ <div><dt>Disponibilidade</dt><dd>${attendance}</dd></div></dl>`:`
+ <h3><button class="text-action" data-action="view-event" data-id="${esc(event.id)}">${esc(event.title)}</button></h3>
+ <div class="event-card-heading"><span class="event-day">${time}</span>${groupLink}</div>
+ <div class="card-meta event-place">${icon('map')} ${place} ${eventDirectionsLink(event)}</div>`}
+ <p>${esc(detail?event.description:short(event.description||'Encontre pessoas com os mesmos interesses.',115))}</p>
+ ${status?`<p class="event-card-status">${status}</p>`:''}
+ <div class="card-bottom">${detail?'':`<span class="card-meta">${icon('users')} ${attendance}</span>`}${rsvp}</div>
+ ${offer&&canJoin?`<p class="tip">Sua vaga está reservada até ${esc(new Date(offer).toLocaleString('pt-BR'))}.</p><button class="text-action" data-action="release-event-seat" data-id="${esc(event.id)}" ${state.busy?'disabled':''}>Liberar vaga</button>`:position>=0&&future&&event.cancelled!==true?`<p class="tip">Você está na posição ${position+1} da lista de espera.</p>`:''}
+ ${!event.cancelled&&event.revision>0?'<p class="pill">Evento atualizado</p>':''}
+ <div class="event-card-tools">
  <button class="text-action" data-action="save-event" data-id="${esc(event.id)}" data-value="${saved?'remove':'save'}" aria-pressed="${saved}">${icon('bookmark')} ${saved?'Remover dos salvos':'Salvar evento'}</button>
  ${!detail&&event.cancelled!==true?`<button class="text-action" data-action="share-event" data-id="${esc(event.id)}">Compartilhar evento</button>`:''}
  ${!detail&&canRepeatEvent(event)?`<button type="button" class="btn btn-outline btn-small" data-action="repeat-event" data-id="${esc(event.id)}">Criar nova edição</button>`:''}
  ${detail?'':eventCalendarButton(event)}
- ${group&&!inGroup?`<button class="text-action" data-action="view-group" data-id="${esc(group.id)}">${esc(group.name)}</button>`:''}
  ${hasPersonalCheckin(event)?'<p class="pill">Presença registrada</p>':''}
  ${!detail&&feedbackAvailable(event)&&(canReviewEvent(event)||event.createdBy===me())?`<button class="text-action" data-action="view-event" data-id="${esc(event.id)}">${event.createdBy===me()?'Ver avaliações':'Avaliar encontro'}</button>`:''}
- <div class="card-bottom"><span class="card-meta">${icon('users')} ${(event.attendees||[]).length}${limited?' de '+event.capacity+' vagas ocupadas':' interessados'}</span>
- <button data-action="rsvp" data-id="${esc(event.id)}" class="btn btn-small ${attending?'btn-outline':'btn-primary'}" ${event.cancelled===true||(!attending&&(!future||(!canJoin&&position<0)))?'disabled':''}>${event.cancelled===true?'Cancelado':attending?'Confirmado ✓':!future?'Encerrado':offer&&canJoin?'Confirmar vaga':position>=0?'Sair da lista de espera':!canJoin?'Só para membros':limited?(waiting?'Entrar na lista de espera':'Confirmar presença'):event.groupId?'Confirmar presença':'Tenho interesse'}</button></div>
- ${offer&&canJoin?`<p class="tip">Sua vaga está reservada até ${esc(new Date(offer).toLocaleString('pt-BR'))}.</p><button class="text-action" data-action="release-event-seat" data-id="${esc(event.id)}" ${state.busy?'disabled':''}>Liberar vaga</button>`:position>=0&&future&&event.cancelled!==true?`<p class="tip">Você está na posição ${position+1} da lista de espera.</p>`:''}</article>`;
+ </div></article>`;
 }
 function canReadEventBulletins(event){
  return Boolean(me()&&(event.createdBy===me()||event.attendees?.includes(me())));
@@ -2634,7 +2652,8 @@ function renderEvents(now=new Date()) {
    :eventFilter==='saved'?empty('🔖','Você ainda não salvou nenhum evento','Salve um encontro para voltar aos detalhes mais tarde.','Ver próximos eventos','upcoming-events')
    :eventFilter==='waitlist'?empty('🗓️','Você não está em nenhuma lista de espera','Ao entrar na fila de um evento lotado, acompanhe sua posição por aqui.','Ver próximos eventos','upcoming-events')
    :empty('🗓️','Nada marcado ainda','Seja a primeira pessoa a transformar uma conversa em um encontro.','Criar evento','event');
- return `<div class="hero event-agenda-hero" style="min-height:200px;background:linear-gradient(115deg,#fe956e,#ed7099)"><span class="hero-overline">SAIA DO FEED, VIVA A EXPERIÊNCIA</span><h2>Conexões que saem da tela.</h2><p>Crie um encontro de leitura, uma caminhada ou uma sessão de games.</p><button class="btn btn-white btn-small" data-action="event">${icon('plus')} Criar evento</button></div>
+ return `<section class="home-illustrated event-agenda-hero"><div class="home-illustrated-copy"><h2>Encontros para viver juntos.</h2><p>Veja o que as comunidades estão organizando e encontre um evento que combine com você.</p><button class="btn btn-outline btn-small" data-action="event">${icon('plus')} Criar evento</button></div>
+ <img src="./brand/HH-COMMUNITY-01.webp" alt="Um grupo se encontra em um parque." width="1448" height="1086" decoding="async"></section>
  ${filters}${alerts}
  ${eventFilter==='mine'?`<div class="filters" role="group" aria-label="Visualização dos meus eventos">${[['list','Lista'],['week','Semana']].map(([id,label])=>`<button id="event-agenda-${id}" class="filter ${state.eventAgendaView===id?'active':''}" data-action="event-agenda-view" data-value="${id}" aria-pressed="${state.eventAgendaView===id}">${label}</button>`).join('')}</div>`:''}
  <div class="card form-stack event-agenda-search">
@@ -5226,7 +5245,7 @@ function renderModal() {
    ${renderEventRoom(event)}
    ${canExportEventCalendar(event)?'<p class="tip" style="margin-top:12px">Abra o arquivo .ics baixado para salvar o evento no seu calendário.</p>':''}
    ${canRepeatEvent(event)?`<button type="button" class="btn btn-primary btn-small" data-action="repeat-event" data-id="${esc(event.id)}">Criar nova edição</button>`:''}
-   ${event.createdBy===me()&&event.cancelled!==true?`<button class="btn btn-outline btn-small" data-action="edit-event" data-id="${esc(event.id)}">Editar evento</button><button class="btn btn-ghost btn-small" data-action="cancel-event" data-id="${esc(event.id)}">Cancelar evento</button>`:''}</div>
+   ${event.createdBy===me()&&event.cancelled!==true?`<div class="event-card-tools"><button class="btn btn-outline btn-small" data-action="edit-event" data-id="${esc(event.id)}">Editar evento</button><button class="btn btn-ghost btn-small" data-action="cancel-event" data-id="${esc(event.id)}">Cancelar evento</button></div>`:''}
    ${event.cancelled===true||event.revision>0?'<p class="tip" style="margin-top:12px">Se você adicionou este evento a um calendário, atualize ou remova a cópia por lá.</p>':''}
    ${renderEventOrganizerPanel(event)}${renderEventBulletins(event)}${renderEventQuestions(event)}${event.createdBy!==me()?renderEventFeedback(event):''}`);
  }
