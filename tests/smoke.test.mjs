@@ -2902,6 +2902,8 @@ test('new group members can choose the introduction or skip straight to conversa
   assert.deepEqual(focused,['group-conversations']);
   assert.equal(vm.runInContext('state.groupFirstStepsId',context),null);
   assert.doesNotMatch(vm.runInContext('renderModal()',context),/Primeiros passos no grupo/);
+  await invoke('browse-group-activities');
+  assert.deepEqual(focused,['group-conversations','group-activities']);
 });
 
 test('first visit explains an empty hobby filter and restores the unfiltered suggestions', async () => {
@@ -4175,7 +4177,7 @@ test('a community invitation waits for sign-in and opens the intended group with
 test('a pinned group post appears once and only the creator sees pin controls', () => {
   const context = appContext();
   const owner = vm.runInContext(`
-    state.user={uid:'owner'};
+    state.user={uid:'owner',emailVerified:true};
     state.selectedGroup='g';
     state.modal='group-detail';
     state.groups=[{id:'g',name:'Fotógrafos',createdBy:'owner',members:['owner'],pinnedPostId:'pinned'}];
@@ -4184,9 +4186,11 @@ test('a pinned group post appears once and only the creator sees pin controls', 
   `, context);
   assert.equal([...owner.matchAll(/Boas-vindas ao grupo/g)].length, 1);
   assert.ok(owner.indexOf('Boas-vindas ao grupo') < owner.indexOf('Mais recente'));
+  assert.match(owner,/data-action="group-post"[\s\S]*data-action="open-hobbyhub-now"[\s\S]*id="group-conversations"[\s\S]*Mais recente[\s\S]*id="group-activities"[\s\S]*Ver enquetes[\s\S]*Próximos eventos[\s\S]*Apresentações/);
   assert.match(owner, /data-action="unpin-group-post"/);
   const member = vm.runInContext(`state.user={uid:'visitor'};renderModal()`, context);
   assert.match(member, /Publicação fixada/);
+  assert.doesNotMatch(member,/data-action="(?:group-post|open-hobbyhub-now|group-polls)"/);
   assert.doesNotMatch(member, /data-action="(?:un)?pin-group-post"/);
 });
 

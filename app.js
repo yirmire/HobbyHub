@@ -5356,8 +5356,15 @@ function renderModal() {
  ${groupWelcomeControls(post)}
  ${canManage&&post.id!==group.weeklyQuestionPostId?`<button type="button" class="text-action" data-action="set-weekly-question" data-id="${esc(post.id)}">Destacar como pergunta da semana</button>`:''}
  <div class="toggle-row" style="flex-wrap:wrap"><button class="btn btn-soft btn-small" data-action="comments" data-id="${esc(post.id)}">${icon('chat')} Responder</button>${postOptionsButton(post)}${joined&&post.userId!==me()?`<button class="text-action" data-action="report-post" data-id="${esc(post.id)}">Denunciar publicação</button>`:''}${canManageGroup(group)?`<button class="btn btn-outline btn-small" data-action="${isPinned?'unpin-group-post':'pin-group-post'}" data-id="${esc(post.id)}">${isPinned?'Desafixar':'Fixar no grupo'}</button><button class="text-action" data-action="moderate-post" data-id="${esc(post.id)}">Remover publicação</button>`:''}</div></article>`;
- return modalWrap(group.name,`${joined?`<div class="cover community-mark ${topicColor(group.hobby)}" aria-hidden="true"><span>${emoji(group.hobby)}</span></div>`:'<img class="community-invite-art" src="./brand/HH-COMMUNITY-01.webp" alt="Um grupo se encontra em um parque." width="1448" height="1086" decoding="async">'}
- <p class="eyebrow" style="margin:15px 0 8px">${esc(group.hobby)} · ${esc(group.location||'Online')}</p><p class="muted" style="font-size:13px">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p>
+ const summary=`<div><p class="eyebrow">${esc(group.hobby)} · ${esc(group.location||'Online')}</p>
+ <p class="group-detail-description">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p></div>`;
+ return modalWrap(group.name,`${joined?`<div class="community-card-intro group-detail-intro"><div class="cover community-mark ${topicColor(group.hobby)}" aria-hidden="true"><span>${emoji(group.hobby)}</span></div>${summary}</div>`:
+ `<img class="community-invite-art" src="./brand/HH-COMMUNITY-01.webp" alt="Um grupo se encontra em um parque." width="1448" height="1086" decoding="async"><div class="group-detail-intro">${summary}</div>`}
+ <div class="group-detail-actions">
+ ${joined?`<button type="button" class="btn btn-primary btn-small" data-action="group-post" data-id="${esc(group.id)}">${icon('plus')} Publicar</button>`:''}
+ ${joined&&state.user?.emailVerified?`<button type="button" class="btn btn-soft btn-small" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">HobbyHub Now</button>`:''}
+ <button type="button" class="btn btn-outline btn-small" data-action="browse-group-activities" data-id="${esc(group.id)}" aria-controls="group-activities">Atividades</button>
+ </div>
  ${firstSteps?`<section class="card" style="padding:16px;margin:14px 0"><h3>Primeiros passos no grupo</h3>
  <div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary btn-small" data-action="introduce-group" data-id="${esc(group.id)}">${introductionDraft?'Continuar apresentação':'Apresentar-me'}</button>
  <button type="button" class="btn btn-outline btn-small" data-action="browse-group-conversations" data-id="${esc(group.id)}">Ver as conversas</button>
@@ -5366,14 +5373,18 @@ function renderModal() {
  ${welcoming&&!joined?`<section class="card" style="padding:16px;margin:14px 0"><h3>Participe desta comunidade</h3>
  <p class="mini muted">Entre para publicar, conversar sobre o hobby e conhecer quem já participa.</p>
  <button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>Participar</button></section>`:''}
- <div class="toggle-row" style="margin:18px 0;flex-wrap:wrap"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>${joined||!welcoming?`<button class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>${joined?'Sair do grupo':'+ Participar'}</button>`:''}<button class="btn btn-outline btn-small" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button>${joined?`<button class="btn btn-soft btn-small" data-action="group-post" data-id="${esc(group.id)}">${icon('plus')} Publicar</button>`:''}</div>
- ${joined&&state.savedDiscoveryGroupIds.has(group.id)?saveDiscoveryGroupButton(group):''}
+ <div class="group-detail-links"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
+ ${!joined&&!welcoming?`<button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>+ Participar</button>`:''}
+ <button class="text-action" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button></div>
+ <section aria-labelledby="group-conversations">
+ <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2></div>
  ${pinned?renderGroupPost(pinned,true):''}
- ${joined?renderCommunityMute(group.id):''}
- ${joined&&state.user?.emailVerified?`<button type="button" class="btn btn-outline btn-small" data-action="open-hobbyhub-now" data-id="${esc(group.id)}">HobbyHub Now</button>`:''}
- ${renderGroupModeration(group)}
- ${joined?`<div class="section-head"><h2>Enquetes</h2><button class="text-action" data-action="group-polls" data-id="${esc(group.id)}">Ver enquetes</button></div>`:''}
- <div class="section-head"><h2>Próximos eventos</h2>${joined?`<button class="text-action" data-action="group-event" data-id="${esc(group.id)}">${icon('plus')} Criar evento</button>`:''}</div>
+ ${posts.length?posts.map(post=>renderGroupPost(post)).join(''):pinned?'':groupConversationEmpty(group,joined)}
+ </section>
+ <section class="group-detail-activities" aria-labelledby="group-activities">
+ <div class="section-head"><h2 id="group-activities" tabindex="-1">Atividades da comunidade</h2></div>
+ ${joined?`<div class="group-activity-heading"><h3>Enquetes</h3><button class="text-action" data-action="group-polls" data-id="${esc(group.id)}">Ver enquetes</button></div>`:''}
+ <div class="group-activity-heading"><h3>Próximos eventos</h3>${joined?`<button class="text-action" data-action="group-event" data-id="${esc(group.id)}">${icon('plus')} Criar evento</button>`:''}</div>
  ${events.length?events.map(event=>eventCard(event,true)).join(''):'<p class="tip">Nenhum encontro marcado ainda.</p>'}
  ${joined?`<details class="card" data-group-introductions="${esc(group.id)}" style="padding:14px;margin:16px 0" ${state.openGroupIntroductions===group.id?'open':''}><summary style="cursor:pointer;font-weight:800">Apresentações (${introductions.length})</summary>
  <div class="form-stack" style="margin-top:12px">${introductions.length?introductions.map(post=>`<article class="card" style="padding:12px">
@@ -5383,13 +5394,18 @@ function renderModal() {
  ${groupWelcomeControls(post)}
  </article>`).join(''):'<p class="mini muted">Ainda não há apresentações neste grupo.</p>'}</div></details>`:''}
  ${weeklyQuestion?`<section class="card form-stack" aria-label="Pergunta da semana" style="padding:14px;margin:16px 0">
- <h2 style="margin:0;font-size:16px">Pergunta da semana</h2>
+ <h3 style="margin:0;font-size:16px">Pergunta da semana</h3>
  <p class="post-copy">${esc(short(weeklyQuestion.content?.trim()||'Abra a publicação para ver a pergunta.',240))}</p>
  <div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary btn-small" data-action="comments" data-id="${esc(weeklyQuestion.id)}">Abrir conversa</button>
  ${canManage?`<button type="button" class="text-action" data-action="clear-weekly-question" data-id="${esc(weeklyQuestion.id)}">Retirar destaque</button>`:''}</div></section>`:''}
  ${joined||canManage?`<div style="margin:12px 0"><button type="button" class="text-action" data-action="open-weekly-question-history" data-id="${esc(group.id)}">Histórico de perguntas da semana</button></div>`:''}
- <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2><span class="pill">${posts.length} posts recentes</span></div>
- ${posts.length?posts.map(post=>renderGroupPost(post)).join(''):pinned?'':groupConversationEmpty(group,joined)}
+ </section>
+ ${renderGroupModeration(group)}
+ ${joined?`<div class="group-detail-links">
+ ${renderCommunityMute(group.id)}
+ ${state.savedDiscoveryGroupIds.has(group.id)?saveDiscoveryGroupButton(group):''}
+ <button class="btn btn-outline btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>Sair do grupo</button>
+ </div>`:''}
  `);
  }
  if(state.modal==='group')return modalWrap('Criar comunidade',`<form id="group-form" data-draft="true" class="form-stack"><div class="field"><label>Nome do grupo</label><input class="input" name="name" required minlength="3" maxlength="75" placeholder="Ex.: Fotógrafos da Serra"></div><div class="field"><label>Principal hobby</label>${topicSelect()}</div><div class="field"><label>Descrição</label><textarea class="textarea" name="description" maxlength="600" required placeholder="Que tipo de experiências vocês querem compartilhar?"></textarea></div><div class="field"><label>Cidade ou região</label><input class="input" name="location" maxlength="90" value="${esc(myLocation())}" required></div><div class="form-actions"><button class="btn btn-ghost" type="button" data-action="close">Cancelar</button><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>Criar grupo ${icon('arrow')}</button></div></form>`);
@@ -6750,6 +6766,10 @@ async function onAction(btn) {
     if(state.invitedGroupId===id)state.invitedGroupId=null;
     render();
     document.getElementById('group-conversations')?.focus();
+    return;
+  case 'browse-group-activities':
+    if(state.selectedGroup!==id||!['group-detail','group-preview'].includes(state.modal))return;
+    document.getElementById('group-activities')?.focus();
     return;
   case 'toggle-group-welcome':await attempt(async()=>{
     const post=state.posts.find(item=>item.id===id);
