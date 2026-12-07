@@ -163,6 +163,7 @@ const state = {
   boot:true, initError:'', user:null, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
   threads:[], directMessages:[], comments:[], savedIds:[], savedEventDates:new Map(), followingIds:[], followedPosts:new Map(), followedPostWatches:new Map(), blockedIds:[], receivedTestimonials:[], visibleTestimonials:[], sentTestimonial:null, testimonialStatus:'',
   tab:'home', feed:'all', topic:'Todos', groupView:'mine', groupNewsLimit:20, groupNewsGroup:'', groupNewsUnseenOnly:false, groupNewsSearch:'', groupHobby:'', groupMyInterests:false, savedDiscoveryOnly:false, groupDiscoveryOrder:'default', groupCity:'', eventFilter:'upcoming', receivedEventInvites:null, sentEventInvites:null, dismissedEventInviteIds:new Set(), showDismissedEventInvites:false, search:'', exploreCity:'', exploreHobby:'',
+  exploreCommunityHobby:'',
   savedView:'saved', savedReadingOnly:false, readSavedPosts:new Set(), savedPostOrder:'recent', savedPostDates:new Map(), savedGroup:'', savedSearch:'', followedPostsFilter:'all',
   savedCollections:[], savedMemberships:new Map(), selectedSavedCollection:'', collectionPostId:null, editingSavedCollectionId:null,
   savedSelection:null,
@@ -1666,7 +1667,7 @@ function renderExplore() {
  const q=norm(state.search).trim();
  const header=`<div class="feed-tabs" role="group" aria-label="O que explorar">
  ${[['people','Pessoas e comunidades'],['posts','Publicações']].map(([view,label])=>`<button id="explore-view-${view}" class="feed-tab ${state.exploreView===view?'active':''}" aria-pressed="${state.exploreView===view}" data-action="explore-view" data-value="${view}">${label}</button>`).join('')}
- </div><div class="card" style="padding:18px;margin-bottom:17px"><label class="field" for="explore-search"><span class="mini muted">${state.exploreView==='posts'?'Buscar publicações':'Pesquise pessoas, grupos, hobbies e publicações'}</span><input id="explore-search" type="search" class="input" placeholder="${state.exploreView==='posts'?'Ex.: fotografia analógica':'Ex.: fotografia, Nova Friburgo, livros...'}" data-live-search="true" value="${esc(state.search)}"></label></div>`;
+ </div><div class="card discovery-search"><label class="field" for="explore-search"><span>${state.exploreView==='posts'?'Buscar publicações':'Buscar pessoas, comunidades ou hobbies'}</span><input id="explore-search" type="search" class="input" placeholder="${state.exploreView==='posts'?'Ex.: fotografia analógica':'Ex.: fotografia, Nova Friburgo, livros...'}" data-live-search="true" value="${esc(state.search)}"></label></div>`;
  if(state.exploreView==='posts')return header+renderPublicationSearch();
  const candidates=state.members.filter(p=>p.uid&&p.uid!==me());
  const hobbies=new Map(candidates.flatMap(p=>(Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string'&&norm(h)).map(h=>[norm(h),h])));
@@ -1674,10 +1675,17 @@ function renderExplore() {
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
- const groups=exploreCommunityRecommendations(q);
+ const recommendations=exploreCommunityRecommendations(q);
+ const interests=new Map(recommendations.filter(({group})=>norm(group.hobby)).map(({group})=>[norm(group.hobby),group.hobby]));
+ const interest=interests.has(state.exploreCommunityHobby)?state.exploreCommunityHobby:'';
+ const groups=recommendations.filter(({group})=>!interest||norm(group.hobby)===interest);
  const posts=q?searchPublications(q).slice(0,10):[];
- return `${header}
+ return `<section class="home-illustrated discovery-illustrated"><div class="home-illustrated-copy">
+ <h2>Descubra seu próximo hobby.</h2><p>Encontre uma comunidade para praticar o que você gosta ou experimentar algo novo.</p></div>
+ <img src="./brand/HH-DISCOVERY-01.webp" alt="Uma viajante contempla uma trilha nas montanhas." width="1448" height="1086" decoding="async"></section>
+ ${header}
  <div class="section-head"><h2>Comunidades para explorar</h2><button class="text-action" data-action="discover-groups">Ver todas</button></div>
+ ${interests.size?'<label class="field community-interest">Interesse da comunidade<select class="select" id="explore-community-hobby"><option value="">Todos os interesses</option>'+searchOptions(interests,interest)+'</select></label>':''}
  ${groups.length?`<div class="grid-two">${groups.slice(0,4).map(({group,post,reason})=>groupCard(group,undefined,0,post?.createdAt||0,{post,reason})).join('')}</div>`:q?empty('🪴','Nenhum grupo encontrado','Tente buscar por outro hobby ou nome.'):empty('🪴','Nenhuma comunidade nova para sugerir','Veja todas as comunidades ou crie uma para reunir pessoas com seu interesse.','Criar grupo','group')}
  <div class="section-head"><h2>Pessoas com interesses parecidos</h2><span class="pill">${people.length} perfis</span></div>
  <div class="field-grid" style="margin-bottom:14px"><label class="field">Hobby<select class="select" id="explore-hobby"><option value="">Todos os hobbies</option>${searchOptions(hobbies,state.exploreHobby)}</select></label><label class="field">Cidade<select class="select" id="explore-city"><option value="">Todas as cidades</option>${searchOptions(cities,state.exploreCity)}</select></label></div>
@@ -1713,9 +1721,9 @@ function groupNewsReadControls(group,count){
 function groupCard(g, activity,unreadCount=0,lastPublished,recommendation){
  const joined=(g.members||[]).includes(me());
  const pinAction=state.pinnedGroupIds.has(g.id)?'Desafixar':'Fixar';
- return `<article class="card community-card"><div class="cover ${topicColor(g.hobby)}"><span>${emoji(g.hobby)}</span></div>
+ return `<article class="card community-card"><div class="community-card-intro"><div class="cover community-mark ${topicColor(g.hobby)}" aria-hidden="true"><span>${emoji(g.hobby)}</span></div>
  <div><span class="eyebrow">${esc(g.hobby||'Comunidade')}</span><h3 style="margin:6px 0"><button data-action="view-group" data-id="${esc(g.id)}" ${lastPublished!==undefined?`data-preview="true" aria-label="Ver prévia de ${esc(g.name)}"`:''} style="font-weight:800;text-align:left">${esc(g.name)} ${icon('arrow')}</button></h3><p class="card-desc">${esc(g.description||'Um espaço para compartilhar esse interesse.')}</p></div>
- ${recommendation?`<p class="mini muted">${esc(recommendation.reason)}</p>${recommendation.post?`<p class="mini">${esc(short(groupPreviewPostText(recommendation.post),100))}</p>`:''}`:''}
+ </div>${recommendation?`<p class="mini muted">${esc(recommendation.reason)}</p>${recommendation.post?`<p class="mini">${esc(short(groupPreviewPostText(recommendation.post),100))}</p>`:''}`:''}
  ${joined&&state.groupRoles.get(g.id)==='pending'?'<span class="pill">Convite para moderar</span>':''}
  ${joined&&state.pinnedGroupsLoaded?`<button type="button" class="text-action" data-action="toggle-pinned-group" data-id="${esc(g.id)}" aria-label="${pinAction} ${esc(g.name)}" ${state.changingPinnedGroup?'disabled':''}>${pinAction} grupo</button>`:''}
  ${joined?groupNewsReadControls(g,unreadCount):''}
@@ -1723,7 +1731,7 @@ function groupCard(g, activity,unreadCount=0,lastPublished,recommendation){
  ${activity?.post?`<div><small class="muted">Publicação mais recente</small><br><button class="text-action" data-action="comments" data-id="${esc(activity.post.id)}">${esc(short(activity.post.content,75))}</button></div>`:''}
  ${activity?.event?`<div><small class="muted">Próximo evento · ${dateLabel(activity.event.date)} ${esc(activity.event.time||'')}</small><br><button class="text-action" data-action="view-event" data-id="${esc(activity.event.id)}">${esc(activity.event.title)}</button></div>`:''}
  <div class="card-bottom"><span class="card-meta">${icon('users')} ${(g.members||[]).length} membros<br>${esc(g.location||'Online')}</span>
- <button type="button" class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="${recommendation&&joined?'view-group':'join-group'}" data-id="${esc(g.id)}" ${recommendation&&!joined&&state.updatingGroup?'disabled':''}>${joined?(recommendation?'Abrir comunidade':'Participando'):'+ Participar'}</button></div></article>`;
+ <button type="button" class="btn btn-small ${joined?'btn-outline':'btn-primary'}" data-action="${joined?'view-group':'join-group'}" data-id="${esc(g.id)}" ${!joined&&state.updatingGroup?'disabled':''}>${joined?'Abrir comunidade':'Participar'}</button></div></article>`;
 }
 function latestDiscoverableGroupPosts(groupIds){
  const latest=new Map(),blocked=new Set(state.blockedIds),current=now();
@@ -1749,6 +1757,7 @@ function renderGroupPreview(group,date=new Date()){
  const schedule=next?viewerEventSchedule(next):null;
  const summary=groupPreviewPostText(post);
  return modalWrap(group.name,`<div class="form-stack">
+   <img class="community-invite-art" src="./brand/HH-COMMUNITY-01.webp" alt="Um grupo se encontra em um parque." width="1448" height="1086" decoding="async">
    <p class="eyebrow">${esc(group.hobby)} · ${esc(group.location||'Online')}</p>
    <p class="post-copy">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p>
    <div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
@@ -1968,7 +1977,7 @@ function renderGroupNews(compact=false){
  </section>`;
 }
 function renderGroups(){
- const header=`<div class="card" style="padding:25px;margin-bottom:19px;background:linear-gradient(115deg,var(--panel),var(--purple2));display:flex;align-items:center;justify-content:space-between;gap:18px"><div><div class="eyebrow">O PODER DE FAZER JUNTO</div><h2 style="font-size:21px;margin:8px 0">Seu hobby merece uma comunidade.</h2><p class="muted mini" style="margin:0">Crie um grupo, faça novas amizades e inspire outras pessoas.</p></div><button class="btn btn-primary btn-small" data-action="group">${icon('plus')} Criar grupo</button></div>
+ const header=`<div class="card communities-head"><div><h2>${state.groupView==='discover'?'Encontre sua comunidade':'Suas comunidades'}</h2><p>Abra um grupo para acompanhar conversas e atividades.</p></div><button class="btn btn-primary btn-small" data-action="group">${icon('plus')} Criar grupo</button></div>
  <div class="filters">${[['mine','Minhas comunidades'],['discover','Descobrir'],['news','Novidades']].map(([view,label])=>`<button class="filter ${state.groupView===view?'active':''}" data-action="group-view" data-value="${view}" aria-pressed="${state.groupView===view}">${label}</button>`).join('')}</div>`;
  if(state.groupView==='news')return header+renderGroupNews();
  const discovering=state.groupView==='discover',query=norm(state.search);
@@ -5236,7 +5245,7 @@ function renderModal() {
  ${groupWelcomeControls(post)}
  ${canManage&&post.id!==group.weeklyQuestionPostId?`<button type="button" class="text-action" data-action="set-weekly-question" data-id="${esc(post.id)}">Destacar como pergunta da semana</button>`:''}
  <div class="toggle-row" style="flex-wrap:wrap"><button class="btn btn-soft btn-small" data-action="comments" data-id="${esc(post.id)}">${icon('chat')} Responder</button>${postOptionsButton(post)}${joined&&post.userId!==me()?`<button class="text-action" data-action="report-post" data-id="${esc(post.id)}">Denunciar publicação</button>`:''}${canManageGroup(group)?`<button class="btn btn-outline btn-small" data-action="${isPinned?'unpin-group-post':'pin-group-post'}" data-id="${esc(post.id)}">${isPinned?'Desafixar':'Fixar no grupo'}</button><button class="text-action" data-action="moderate-post" data-id="${esc(post.id)}">Remover publicação</button>`:''}</div></article>`;
- return modalWrap(group.name,`<div class="cover ${topicColor(group.hobby)}" style="height:126px"><span>${emoji(group.hobby)}</span></div>
+ return modalWrap(group.name,`${joined?`<div class="cover community-mark ${topicColor(group.hobby)}" aria-hidden="true"><span>${emoji(group.hobby)}</span></div>`:'<img class="community-invite-art" src="./brand/HH-COMMUNITY-01.webp" alt="Um grupo se encontra em um parque." width="1448" height="1086" decoding="async">'}
  <p class="eyebrow" style="margin:15px 0 8px">${esc(group.hobby)} · ${esc(group.location||'Online')}</p><p class="muted" style="font-size:13px">${esc(group.description||'Encontre pessoas que amam esse hobby.')}</p>
  ${firstSteps?`<section class="card" style="padding:16px;margin:14px 0"><h3>Primeiros passos no grupo</h3>
  <div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary btn-small" data-action="introduce-group" data-id="${esc(group.id)}">${introductionDraft?'Continuar apresentação':'Apresentar-me'}</button>
@@ -7487,6 +7496,7 @@ document.addEventListener('change',(event)=>{
    void loadModerationSelection(event.target.dataset.group,event.target.value);return;
  }
  if(event.target.id==='explore-hobby')state.exploreHobby=event.target.value;
+ else if(event.target.id==='explore-community-hobby')state.exploreCommunityHobby=event.target.value;
  else if(event.target.id==='explore-city')state.exploreCity=event.target.value;
  else if(event.target.id==='post-search-hobby'){state.postSearchHobby=event.target.value;state.postSearchLimit=20;}
  else if(event.target.id==='post-search-group'){state.postSearchGroup=event.target.value;state.postSearchLimit=20;}

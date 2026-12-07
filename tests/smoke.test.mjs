@@ -4115,6 +4115,25 @@ test('Explorar combines hobby and city filters', () => {
   assert.doesNotMatch(markup, /Pessoa de outra cidade|Pessoa de outro hobby/);
 });
 
+test('community discovery filters groups independently and offers the right action for members', () => {
+  const handlers = {};
+  const context = appContext(handlers);
+  const run = code => vm.runInContext(code, context);
+  run(`
+    state.user={uid:'a'};
+    state.groups=[
+      {id:'photo',name:'Câmera aberta',hobby:'Fotografia',members:[]},
+      {id:'reading',name:'Clube dos livros',hobby:'Leitura',members:[]},
+      {id:'joined',name:'Trilhas em grupo',hobby:'Natureza',members:['a']}
+    ];
+  `);
+  handlers.change({target:{id:'explore-community-hobby',value:'fotografia'}});
+  assert.match(run('renderExplore()'), /Câmera aberta/);
+  assert.doesNotMatch(run('renderExplore()'), /Clube dos livros/);
+  assert.match(run('renderGroupPreview(state.groups[0])'), /HH-COMMUNITY-01\.webp.*\n[\s\S]*data-action="join-group"/);
+  assert.match(run('renderGroups()'), /data-action="view-group" data-id="joined"[^>]*>Abrir comunidade/);
+});
+
 test('profile media renders HTTPS files and rejects unsafe protocols', () => {
   const context = appContext();
   const markup = vm.runInContext(`
