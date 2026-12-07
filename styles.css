@@ -216,3 +216,24 @@ body:not(.dark){--illustrated-muted:#635f74}
 .private-chat-panel .mine .chat-bubble{color:var(--ink);background:var(--purple2)}
 .private-chat-panel .chat-send{align-items:center;gap:6px}
 .private-chat-panel .chat-send [data-action="start-voice"],.private-chat-panel .chat-send [type="submit"]{width:44px;padding:0;justify-content:center}
+
+/* Own and public profiles */
+.profile-card{overflow:hidden}
+.profile-card .profile-cover{height:clamp(68px,15vw,114px);background:linear-gradient(120deg,#38216b,#7048ec 62%,#bd93ef)}
+.profile-card .profile-cover:after{content:none}
+.profile-card .profile-info{padding-bottom:18px}
+.profile-card .profile-topline{margin:8px 0}
+.profile-card .profile-topline h2{font-size:clamp(22px,5vw,29px);overflow-wrap:anywhere}
+.profile-card .profile-topline p{margin:5px 0}
+.profile-card .profile-info p,.profile-card .profile-stats small{color:var(--illustrated-muted,var(--muted));overflow-wrap:anywhere}
+.profile-interests h3{font-size:13px;margin:12px 0 6px}
+.profile-interests .interest-row{margin:0;flex-wrap:wrap}
+.profile-interests .shared-interests .pill{font-weight:800;color:var(--purple);background:var(--purple2)}
+.profile-actions{gap:8px;flex-wrap:wrap;margin-top:12px}
+.profile-actions .btn{min-height:44px}
+.profile-closure{display:inline-block;margin-top:8px;min-height:40px}
+.profile-card .profile-stats{gap:12px 24px;flex-wrap:wrap;margin-top:12px;padding-top:12px}
+.profile-views{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.profile-views button{flex:1 1 auto;min-height:44px;padding-inline:8px}
+.profile-views button[aria-pressed="true"]{color:var(--purple);background:var(--purple2);border-color:var(--purple)}
+.profile-content-card{padding:16px}

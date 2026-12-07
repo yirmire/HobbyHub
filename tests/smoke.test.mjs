@@ -4231,6 +4231,29 @@ test('community discovery filters groups independently and offers the right acti
   assert.match(run('renderGroups()'), /data-action="view-group" data-id="joined"[^>]*>Abrir comunidade/);
 });
 
+test('profile views expose shared hobbies, public posts and the right account controls', async () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'me',emailVerified:true};
+    state.profile={name:'Alex',hobbies:['Fotografia']};
+    state.members=[{uid:'lia',name:'Lia',hobbies:['FOTOGRAFIA','Leitura'],photoUrl:'https://example.test/foto.jpg'}];
+    state.viewUser='lia';state.modal='person';render=()=>{};
+    state.posts=[{id:'public',userId:'lia',content:'Publicação do feed'},{id:'group',userId:'lia',groupId:'mine',content:'Publicação da comunidade'}];
+  `);
+  assert.match(run('renderModal()'), /Interesses em comum[\s\S]*FOTOGRAFIA[\s\S]*Conversar/);
+  assert.match(run('renderModal()'), /Publicação do feed/);
+  assert.doesNotMatch(run('renderModal()'), /Publicação da comunidade|foto\.jpg/);
+  await run("onAction({dataset:{action:'profile-view',scope:'person',value:'media'}})");
+  assert.match(run('renderModal()'), /foto\.jpg/);
+  await run("onAction({dataset:{action:'profile-view',scope:'person',value:'testimonials'}})");
+  assert.match(run('renderModal()'), /data-draft-key="testimonial:lia"/);
+  run("state.modal=null;state.tab='profile'");
+  assert.match(run('renderProfile()'), /Editar perfil/);
+  await run("onAction({dataset:{action:'profile-view',scope:'own',value:'testimonials'}})");
+  assert.match(run('renderProfile()'), /id="received-testimonials"/);
+});
+
 test('profile media renders HTTPS files and rejects unsafe protocols', () => {
   const context = appContext();
   const markup = vm.runInContext(`

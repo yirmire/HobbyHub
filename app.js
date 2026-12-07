@@ -169,6 +169,7 @@ const state = {
   threads:[], directMessages:[], comments:[], savedIds:[], savedEventDates:new Map(), followingIds:[], followedPosts:new Map(), followedPostWatches:new Map(), blockedIds:[], receivedTestimonials:[], visibleTestimonials:[], sentTestimonial:null, testimonialStatus:'',
   tab:'home', feed:'all', topic:'Todos', groupView:'mine', groupNewsLimit:20, groupNewsGroup:'', groupNewsUnseenOnly:false, groupNewsSearch:'', groupHobby:'', groupMyInterests:false, savedDiscoveryOnly:false, groupDiscoveryOrder:'default', groupCity:'', eventFilter:'upcoming', receivedEventInvites:null, sentEventInvites:null, dismissedEventInviteIds:new Set(), showDismissedEventInvites:false, search:'', exploreCity:'', exploreHobby:'',
   exploreCommunityHobby:'',
+  profileView:'posts', personProfileView:'posts',
   savedView:'saved', savedReadingOnly:false, readSavedPosts:new Set(), savedPostOrder:'recent', savedPostDates:new Map(), savedGroup:'', savedSearch:'', followedPostsFilter:'all',
   savedCollections:[], savedMemberships:new Map(), selectedSavedCollection:'', collectionPostId:null, editingSavedCollectionId:null,
   savedSelection:null,
@@ -826,6 +827,7 @@ async function init() {
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
       state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
+      state.profileView='posts';state.personProfileView='posts';
       state.expandedCommentReplies.clear();
       state.savedView='saved';state.savedGroup='';state.savedPostOrder='recent';state.savedPostDates.clear();
       state.savedReadingOnly=false;state.readSavedPosts.clear();state.localDraftToDiscard=null;
@@ -3281,25 +3283,42 @@ function renderTestimonials(entries, owner=false) {
     <button class="text-action" data-action="testimonial-remove" data-id="${esc(entry.id)}">Remover</button></div>`:''}
   </div></div>`).join('')}</div>`;
 }
+const profileViews={posts:'Publicações',media:'Fotos e vídeos',testimonials:'Depoimentos'};
+function profileNavigation(view,scope){
+ return `<div class="profile-views" role="group" aria-label="Conteúdo do perfil">
+ ${Object.entries(profileViews).map(([key,label])=>`<button type="button" class="filter" data-action="profile-view" data-scope="${scope}" data-value="${key}" aria-pressed="${view===key}" aria-controls="${scope}-profile-content">${label}</button>`).join('')}
+ </div>`;
+}
+function profileInterests(person,viewer){
+ const hobbies=(person.hobbies||[]).filter(hobby=>typeof hobby==='string'&&norm(hobby));
+ const own=new Set((viewer?.hobbies||[]).map(norm));
+ const shared=viewer?hobbies.filter(hobby=>own.has(norm(hobby))):[];
+ const others=viewer?hobbies.filter(hobby=>!own.has(norm(hobby))):hobbies;
+ return [[shared,'Interesses em comum'],[others,shared.length?'Outros interesses':'Interesses']].map(([list,label])=>list.length?`
+ <section class="profile-interests"><h3>${label}</h3><div class="interest-row ${label==='Interesses em comum'?'shared-interests':''}">${list.map(hobby=>`<span class="pill">${emoji(hobby)} ${esc(hobby)}</span>`).join('')}</div></section>`:'').join('');
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
- return `<div class="card" style="overflow:hidden"><div class="profile-cover"></div><div class="profile-info">${avatar(p,true)}<div class="profile-topline"><div><h2>${esc(p.name)}</h2><p style="margin-top:7px">${icon('map')} ${esc(p.location)}</p></div><div class="toggle-row"><button class="btn btn-outline btn-small" data-action="edit-profile">${icon('edit')} Editar</button><button class="circle-btn" data-action="logout" title="Sair da conta" aria-label="Sair">${icon('logout')}</button></div></div>
+ const view=state.profileView;
+ return `<div class="card profile-card"><div class="profile-cover"></div><div class="profile-info">${avatar(p,true)}<div class="profile-topline"><div><h2>${esc(p.name)}</h2><p>${icon('map')} ${esc(p.location)}</p></div></div>
  <p>${esc(p.bio||'Um mundo de hobbies para descobrir.')}</p>
- <button type="button" class="text-action" data-action="my-account-closure">Solicitar exclusão de conta</button>
- ${renderProfileMedia(p)}
- ${(p.hobbies||[]).length?`<div class="interest-row">${p.hobbies.map(h=>`<span class="pill">${emoji(h)} ${esc(h)}</span>`).join('')}</div>`:''}
+ ${profileInterests(p)}
+ <div class="toggle-row profile-actions"><button class="btn btn-primary btn-small" data-action="edit-profile">${icon('edit')} Editar perfil</button><button class="circle-btn" data-action="logout" title="Sair da conta" aria-label="Sair">${icon('logout')}</button></div>
+ <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
- <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
- <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
- <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>
- <div class="section-head" id="received-testimonials"><h2>Depoimentos recebidos</h2></div>
- <div class="card" style="padding:16px">${renderTestimonials(state.receivedTestimonials,true)}</div>
+ ${profileNavigation(view,'own')}
+ <section id="own-profile-content" aria-label="${profileViews[view]}">${view==='media'?`<div class="card profile-content-card">${renderProfileMedia(p)||'<p class="tip">Nenhuma foto ou vídeo no perfil.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar mídia do perfil</button></div>`:view==='testimonials'?`
+ <div class="section-head" id="received-testimonials" tabindex="-1"><h2>Depoimentos recebidos</h2></div>
+ <div class="card profile-content-card">${renderTestimonials(state.receivedTestimonials,true)}</div>`:`
  <div class="section-head"><h2>Suas publicações</h2><div class="toggle-row" style="flex-wrap:wrap">
  <button class="text-action" data-action="my-comment-activity">Meus comentários</button>
  <button class="text-action" data-action="compose">Publicar algo ${icon('plus')}</button></div></div>
- ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`;
+ ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`}</section>
+ <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
+ <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
+ <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
 }
 function directSearchResults(messages,query){
  const term=norm(query);
@@ -5374,14 +5393,18 @@ function renderModal() {
  const person=member(state.viewUser);
  if(!person)return modalWrap('Perfil não encontrado','<p class="tip">Não encontramos esse usuário entre os perfis disponíveis.</p>');
  const followed=state.followingIds.includes(person.uid);
- return modalWrap('Conhecer pessoa',`<div style="text-align:center">${avatar(person,true)}<h2 style="margin:12px 0 5px">${esc(person.name)}</h2><p class="mini muted">${icon('map')} ${esc(person.location||'Brasil')}</p><p class="muted">${esc(person.bio||'Apaixonado por novas experiências!')}</p>
- <div class="interest-row" style="justify-content:center">${(person.hobbies||[]).map(h=>`<span class="pill">${emoji(h)} ${esc(h)}</span>`).join('')}</div>
- ${renderProfileMedia(person)}
- <div class="toggle-row" style="margin-top:25px"><button class="btn ${followed?'btn-outline':'btn-soft'}" data-action="follow" data-id="${esc(person.uid)}">${followed?'Seguindo ✓':'+ Seguir'}</button><button class="btn btn-primary" data-action="open-dm" data-id="${esc(person.uid)}">${icon('chat')} Conversar</button>${blockButton(person.uid)}${reportButton('profile',person.uid,'perfil')}</div></div>
- <div class="section-head"><h2>Depoimentos</h2></div>
+ const view=state.personProfileView;
+ const posts=view==='posts'&&!state.blockedIds.includes(person.uid)?state.posts.filter(post=>post.userId===person.uid&&!post.groupId):[];
+ return modalWrap('Conhecer pessoa',`<div class="card profile-card"><div class="profile-cover"></div><div class="profile-info">${avatar(person,true)}
+ <div class="profile-topline"><div><h2>${esc(person.name)}</h2><p>${icon('map')} ${esc(person.location||'Brasil')}</p></div></div>
+ <p>${esc(person.bio||'Apaixonado por novas experiências!')}</p>${profileInterests(person,state.profile)}
+ <div class="toggle-row profile-actions"><button type="button" class="btn ${followed?'btn-outline':'btn-soft'}" data-action="follow" data-id="${esc(person.uid)}" aria-pressed="${followed}">${followed?'Seguindo':'Seguir'}</button><button class="btn btn-primary" data-action="open-dm" data-id="${esc(person.uid)}">${icon('chat')} Conversar</button></div>
+ <div class="toggle-row profile-actions">${blockButton(person.uid)}${reportButton('profile',person.uid,'perfil')}</div></div></div>
+ ${profileNavigation(view,'person')}
+ <section id="person-profile-content" aria-label="${profileViews[view]}">${view==='media'?renderProfileMedia(person)||'<p class="tip">Nenhuma foto ou vídeo no perfil.</p>':view==='posts'?posts.length?posts.map(postCard).join(''):'<p class="tip">Nenhuma publicação disponível.</p>':`
  ${state.testimonialStatus?`<p class="tip">${esc(state.testimonialStatus)}</p>`:renderTestimonials(state.visibleTestimonials)}
  ${state.sentTestimonial?`<div class="toggle-row"><small>${state.sentTestimonial.approved?'Seu depoimento está visível.':'Seu depoimento aguarda aprovação.'}</small><button class="text-action" data-action="testimonial-withdraw">Retirar depoimento</button></div>`:state.testimonialStatus?'':`
- <form id="testimonial-form" data-draft="true" class="form-stack"><label class="field">Escrever depoimento<textarea class="textarea" name="text" maxlength="600" required></textarea></label><p class="tip">A pessoa que recebe decide se o depoimento aparece no perfil.</p><button class="btn btn-primary" type="submit">Enviar depoimento</button></form>`}`);
+ <form id="testimonial-form" data-draft="true" data-draft-key="testimonial:${esc(person.uid)}" class="form-stack"><label class="field">Escrever depoimento<textarea class="textarea" name="text" maxlength="600" required></textarea></label><p class="tip">A pessoa que recebe decide se o depoimento aparece no perfil.</p><button class="btn btn-primary" type="submit">Enviar depoimento</button></form>`}`}</section>`);
  }
  if(state.modal==='report'&&state.reportTarget){
  const target=state.reportTarget;
@@ -6743,7 +6766,8 @@ async function onAction(btn) {
       await loadGroupReportQueue(notice.groupId);return;
     }
     if(notice.type==='testimonial'){
-      setTab('profile');document.getElementById('received-testimonials')?.scrollIntoView();return;
+      state.profileView='testimonials';
+      setTab('profile');document.getElementById('received-testimonials')?.focus();return;
     }
     if(['comment','comment-reply','followed-comment','group-welcome'].includes(notice.type)&&state.posts.some(post=>post.id===notice.postId)){
       openComments(notice.postId,['comment','group-welcome'].includes(notice.type)?'':notice.commentId);return;
@@ -6752,7 +6776,7 @@ async function onAction(btn) {
       openComments(notice.postId);return;
     }
     if(notice.type==='follow'&&member(notice.actorId)){
-      state.viewUser=notice.actorId;state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='Carregando depoimentos…';
+      state.viewUser=notice.actorId;state.personProfileView='posts';state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='Carregando depoimentos…';
       openModal('person');await loadPersonTestimonials(notice.actorId);return;
     }
     render();showToast('Este conteúdo está indisponível.');return;
@@ -6856,10 +6880,18 @@ async function onAction(btn) {
   case 'explore-view':state.exploreView=btn.dataset.value==='posts'?'posts':'people';render();return;
   case 'more-post-results':state.postSearchLimit+=20;render();return;
   case 'quiz-topic':{const value=btn.dataset.topic;closeModal();state.exploreView='people';state.search=value;setTab('explore');return;}
+  case 'profile-view':{
+    const {scope,value}=btn.dataset;
+    if(!Object.hasOwn(profileViews,value))return;
+    if(scope==='person'&&state.modal==='person')state.personProfileView=value;
+    else if(scope==='own'&&state.tab==='profile'&&!state.modal)state.profileView=value;
+    else return;
+    render();return;
+  }
   case 'person':{
     if(id===me()){setTab('profile');return;}
     if(!id||!me())return;
-    state.viewUser=id;state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='Carregando depoimentos…';
+    state.viewUser=id;state.personProfileView='posts';state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='Carregando depoimentos…';
     openModal('person');await loadPersonTestimonials(id);return;
   }
   case 'testimonial-visibility':await attempt(async()=>{
@@ -8070,6 +8102,7 @@ document.addEventListener('submit',async(event)=>{
     const recipient=state.viewUser,text=val('text');
     if(!recipient||recipient===me()||!text)return;
     await firebase.setDoc(ref('members',recipient,'testimonials',me()),{text,createdAt:now(),approved:false});
+    clearSubmittedDraft(form.id,form.dataset.draftKey,'text',data.text);
     await loadPersonTestimonials(recipient);
     showToast('Depoimento enviado para aprovação.');
   });return;
