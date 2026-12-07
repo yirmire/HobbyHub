@@ -1566,21 +1566,23 @@ function editedPostLabel(post){
  return post.editedAt?'<small class="muted">Editado</small>':'';
 }
 function postCard(post) {
- const liked=Array.isArray(post.likes)&&post.likes.includes(me()),saved=state.savedIds.includes(post.id);
+ const likes=Array.isArray(post.likes)?post.likes:[];
+ const liked=likes.includes(me()),saved=state.savedIds.includes(post.id);
  const owner=post.userId===me(),author=authorName(post);
  return `<article class="card post"><div class="post-head">${avatar({avatar:member(post.userId)?.avatar || post.userAvatar})}
  <div class="author"><button data-action="person" data-id="${esc(post.userId)}">${esc(author)}</button><small>${icon('map')} ${esc(post.location||'Comunidade')} · ${when(post.createdAt)}</small></div>
- <span class="post-category">${emoji(post.hobby)} ${esc(post.hobby||'Interesses')}</span></div>
- ${post.groupId?`<button class="pill" style="margin-top:14px" data-action="view-group" data-id="${esc(post.groupId)}">${icon('users')} ${esc(short(state.groups.find(g=>g.id===post.groupId)?.name||'Comunidade',34))}</button>`:''}
+ <span class="post-category"><span aria-hidden="true">${emoji(post.hobby)}</span> ${esc(post.hobby||'Interesses')}</span>
+ ${postOptionsButton(post)}</div>
+ ${post.groupId?`<button class="pill post-community" data-action="view-group" data-id="${esc(post.groupId)}">${icon('users')} ${esc(short(state.groups.find(g=>g.id===post.groupId)?.name||'Comunidade',34))}</button>`:''}
  ${post.content?`<div class="post-copy">${esc(post.content)}</div>`:''}${renderSharedMedia(post,'na publicação')}${editedPostLabel(post)}
  ${recapEventButton(post)}
  ${post.format==='highlight'?`<div class="post-visual"><span class="emoji">${emoji(post.hobby)}</span><div><small>Uma paixão, mil possibilidades</small><br><strong>Compartilhe o que faz você feliz.</strong></div></div>`:''}
- <div class="post-stats"><span>${Array.isArray(post.likes)?post.likes.length:0} curtidas</span><span>${esc(post.location||'HobbyHub')}</span></div>
- <div class="post-actions"><button class="post-action ${liked?'liked':''}" data-action="like" data-id="${esc(post.id)}" aria-label="${liked?'Descurtir':'Curtir'}">${icon('heart')} ${liked?'Curtido':'Curtir'}</button>
+ <div class="post-stats"><span>${likes.length} ${likes.length===1?'curtida':'curtidas'}</span></div>
+ <div class="post-actions"><button class="post-action ${liked?'liked':''}" data-action="like" data-id="${esc(post.id)}" aria-label="Curtir" aria-pressed="${liked}">${icon('heart')} ${liked?'Curtido':'Curtir'}</button>
  <button class="post-action" data-action="comments" data-id="${esc(post.id)}">${icon('chat')} ${state.tab==='explore'?'Abrir publicação':'Comentar'}</button>
- <button class="post-action ${saved?'bookmarked':''}" data-action="save" data-id="${esc(post.id)}">${icon('bookmark')} ${saved?'Salvo':'Salvar'}</button>
- <button class="post-action" data-action="share-post" data-id="${esc(post.id)}" aria-label="Compartilhar publicação">${icon('send')} Compartilhar</button>
- ${postOptionsButton(post)}${owner?'':`<button class="post-action" data-action="report-post" data-id="${esc(post.id)}" aria-label="Denunciar publicação" title="Denunciar">${icon('info')}</button>`}</div></article>`;
+ <button class="post-action ${saved?'bookmarked':''}" data-action="save" data-id="${esc(post.id)}" aria-label="Salvar publicação" aria-pressed="${saved}">${icon('bookmark')} ${saved?'Salvo':'Salvar'}</button>
+ <button class="post-action" data-action="share-post" data-id="${esc(post.id)}" aria-label="Compartilhar publicação" title="Compartilhar">${icon('send')} <span>Compartilhar</span></button>
+ ${owner?'':`<button class="post-action" data-action="report-post" data-id="${esc(post.id)}" aria-label="Denunciar publicação" title="Denunciar">${icon('info')}</button>`}</div></article>`;
 }
 function filteredPosts(posts=state.posts) {
  let found=[...posts];
@@ -1646,15 +1648,16 @@ function renderHome() {
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="tab" data-tab="explore">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
- <div class="card composer-bar">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Qual hobby fez seu dia melhor hoje?</button><button class="circle-btn" data-action="compose" aria-label="Publicar">${icon('plus')}</button>
- ${state.user?.emailVerified?`<button type="button" class="circle-btn now-home-shortcut" data-action="now-home" aria-label="Abrir HobbyHub Now" title="HobbyHub Now"><img src="./brand/now-neon.png" alt="" width="256" height="128"></button>`:''}
+ <div class="card composer-bar home-composer">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Criar publicação</button>
+ <div class="home-composer-actions"><button class="circle-btn home-publish" data-action="compose" aria-label="Publicar" title="Criar publicação">${icon('plus')}</button>
+ ${state.user?.emailVerified?`<button type="button" class="circle-btn now-home-shortcut" data-action="now-home" aria-label="Abrir HobbyHub Now" title="HobbyHub Now"><img src="./brand/now-neon.png" alt="" width="256" height="128"></button>`:''}</div>
  </div>
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
- ${feed.length?feed.map(postCard).join(''):empty('🌱','Uma boa história começa aqui',state.feed==='local'?'Ainda não há publicações com o nome da sua cidade. Você pode inaugurar essa conversa.':state.feed==='following'?'Siga pessoas pela aba Explorar para ver o que elas compartilham.':'Nenhuma publicação encontrada. Faça parte do começo dessa comunidade.',state.feed==='following'?'Encontrar pessoas':'Publicar agora',state.feed==='following'?'explore':'compose')}`;
+ ${feed.length?feed.map(postCard).join(''):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
 }
 function personCard(p) {
  const followed=state.followingIds.includes(p.uid);

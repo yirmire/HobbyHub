@@ -1781,7 +1781,7 @@ test('only the author can open the edit menu and the form updates just the post 
   assert.equal(vm.runInContext('JSON.stringify(state.written.data)',context),'{"content":"Texto atualizado","editedAt":123}');
   assert.match(vm.runInContext('state.written.path',context),/\/posts\/own$/);
   assert.equal(vm.runInContext('state.modal',context),'comments');
-  assert.match(vm.runInContext('state.posts[0].editedAt=123;postCard(state.posts[0])',context),/Editado[\s\S]*1 curtidas/);
+  assert.match(vm.runInContext('state.posts[0].editedAt=123;postCard(state.posts[0])',context),/Editado[\s\S]*1 curtida</);
 });
 
 test('followed posts watch only new comments, avoid duplicates and stop when unfollowed', async () => {
