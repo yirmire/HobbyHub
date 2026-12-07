@@ -19,6 +19,16 @@ function active(intent, now) {
   return intent?.status === 'active' && intent.expiresAt > now;
 }
 
+function currentNotices(data, now) {
+  return (data?.entries ?? []).filter(entry => entry.expiresAt > now);
+}
+
+export async function hobbyHubNowNotices(db, projectId, uid, now = Date.now()) {
+  if (!id.test(projectId ?? '') || !id.test(uid ?? '')) return [];
+  const ref = db.doc(`artifacts/${projectId}/nowInboxes/${uid}`);
+  return currentNotices((await ref.get()).data(), now);
+}
+
 export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock = Date.now, increment }) {
   if (!id.test(projectId ?? '') || !id.test(groupId ?? '')) throw new Error('Comunidade do piloto não configurada.');
   const root = db.collection('artifacts').doc(projectId);
@@ -142,17 +152,24 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
         const peer = match.participants.find(person => person !== uid);
         if (!await canPair(await members(), uid, peer)) return { state: 'unavailable' };
         const [source, target] = (await transaction.getAll(intentions.doc(uid), intentions.doc(peer))).map(record => record.data());
-        if (!compatible(source, target, clock()) || source.id !== match.intentIds[uid] || target.id !== match.intentIds[peer]) {
+        const now = clock();
+        if (!compatible(source, target, now) || source.id !== match.intentIds[uid] || target.id !== match.intentIds[peer]) {
           return { state: 'unavailable' };
         }
         const responses = match.responses;
         if (Object.values(responses).includes('dismissed')) return { state: 'unavailable' };
         if (response !== 'status' && responses[uid] !== response) {
+          if (response === 'accepted' && responses[peer] === 'accepted') {
+            const inbox = root.collection('nowInboxes').doc(peer);
+            const entries = currentNotices((await transaction.get(inbox)).data(), now);
+            transaction.set(inbox, { entries: [
+              { matchId, groupId, actorId: uid, createdAt: now, expiresAt: Math.min(source.expiresAt, target.expiresAt) },
+              ...entries
+            ].slice(0, 30) });
+            recordMetric(transaction, now, 'mutualAccepts');
+          }
           responses[uid] = response;
           transaction.update(ref, { responses });
-          if (response === 'accepted' && responses[peer] === 'accepted') {
-            recordMetric(transaction, clock(), 'mutualAccepts');
-          }
         }
         if (responses[uid] === 'dismissed') return { state: 'unavailable' };
         // The caller still has to use the existing contact flow. This never opens a chat.

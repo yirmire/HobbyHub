@@ -1,4 +1,4 @@
-export function hobbyHubNowHandler({ verify, serviceFor }) {
+export function hobbyHubNowHandler({ verify, serviceFor, noticesFor }) {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const reply = (code, body) => res.status(code).json(body);
@@ -6,12 +6,13 @@ export function hobbyHubNowHandler({ verify, serviceFor }) {
     const token = req.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
     if (!token) return reply(401, { message: 'Entre na sua conta.' });
     const { groupId, action, intent, matchId } = req.body ?? {};
-    if (!['publish', 'suggest', 'dashboard', 'cancel', 'accepted', 'dismissed', 'status'].includes(action)) {
+    if (!['publish', 'suggest', 'dashboard', 'cancel', 'accepted', 'dismissed', 'status', 'notices'].includes(action)) {
       return reply(400, { message: 'Ação inválida.' });
     }
     try {
       const user = await verify(token);
       if (!user?.uid) return reply(403, { message: 'Confirme o e-mail da sua conta.' });
+      if (action === 'notices') return reply(200, await noticesFor(user.uid));
       const service = serviceFor(groupId);
       if (!service || !await service.available(user.uid)) return reply(404, { message: 'Piloto indisponível nesta comunidade.' });
       if (action === 'dashboard') {

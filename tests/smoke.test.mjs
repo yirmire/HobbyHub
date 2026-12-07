@@ -110,6 +110,30 @@ test('Now introduces the feature once and skips the introduction when suggestion
   assert.doesNotMatch(run('renderModal()'),/HH-NOW-01\.webp/);
 });
 
+test('the Now notification opens and highlights the exact mutual suggestion', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  let focused=false;
+  context.document.getElementById=id=>id==='now-selected-match'?{focus:()=>{focused=true;}}:null;
+  run(`
+    state.user={uid:'owner',emailVerified:true};
+    auth={currentUser:state.user};
+    state.groups=[{id:'photo',name:'Fotografia',members:['owner','peer']}];
+    render=()=>{};
+    nowRequest=async(_view,action)=>action==='dashboard'
+      ?{intent:{activity:'Fotografar',time:'today',expiresAt:Date.now()+60000},suggestions:[]}
+      :{state:'mutual',peer:'peer'};
+    nowNotices=[{matchId:'selected',groupId:'photo',actorId:'peer',createdAt:Date.now(),expiresAt:Date.now()+60000}];
+  `);
+  assert.match(run('renderNotifications()'), /teve um aceite mútuo/);
+  const key=run("notificationItems().find(item=>item.type==='now-mutual').readKey");
+  await run(`onAction({dataset:{action:'open-notification',id:${JSON.stringify(key)}}})`);
+  assert.equal(focused,true);
+  assert.equal(run('state.notificationReads.has('+JSON.stringify(key)+')'),true);
+  assert.match(run('renderModal()'), /id="now-selected-match"[\s\S]*data-id="selected"[^>]*>Combinar no chat/);
+  assert.equal(run("state.blockedIds=['peer'];notificationItems().some(item=>item.type==='now-mutual')"),false);
+});
+
 test('chat fields, recording controls, and notification switches have accessible names', () => {
   const context = appContext();
   const run = code => vm.runInContext(code, context);

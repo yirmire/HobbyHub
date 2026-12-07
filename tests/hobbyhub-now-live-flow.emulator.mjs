@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { hobbyHubNowPilot } from '../functions/hobbyhub-now-pilot.mjs';
+import { hobbyHubNowNotices, hobbyHubNowPilot } from '../functions/hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from '../functions/hobbyhub-now-http.mjs';
 
 const { GCLOUD_PROJECT: projectId, FIRESTORE_EMULATOR_HOST: firestoreHost, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
@@ -49,7 +49,8 @@ try {
       const account = await auth.verifyIdToken(token);
       return allowed.has(account.uid) ? account : null;
     },
-    serviceFor: group => group === groupId ? service : group === otherGroupId ? otherService : null
+    serviceFor: group => group === groupId ? service : group === otherGroupId ? otherService : null,
+    noticesFor: uid => hobbyHubNowNotices(pilotDb, projectId, uid, now)
   });
   const request = async (account, action, args = {}) => {
     const response = { set() { return this; }, status(value) { this.code = value; return this; }, json(value) { this.body = value; } };
@@ -68,6 +69,7 @@ try {
   const [match] = (await request(first, 'suggest')).body;
   assert(!Object.values(match).includes(second.localId));
   assert.equal((await request(first, 'accepted', { matchId:match.id })).body.state, 'waiting');
+  assert.deepEqual((await request(first, 'notices')).body, []);
   assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
   const dashboard = (await request(first, 'dashboard')).body;
   assert.equal(dashboard.intent.activity, baseIntent.activity);
@@ -75,6 +77,13 @@ try {
   assert.equal(Object.hasOwn(dashboard.suggestions[0], 'peer'), false);
   assert.deepEqual((await request(first, 'status', { matchId:match.id })).body, {state:'mutual',peer:second.localId});
   assert.equal((await request(second, 'accepted', { matchId:match.id })).body.state, 'mutual');
+  const notices = (await request(first, 'notices', { uid:second.localId, groupId:undefined })).body;
+  assert.deepEqual(notices, [{
+    matchId:match.id, groupId, actorId:second.localId, createdAt:now, expiresAt:dashboard.intent.expiresAt
+  }]);
+  assert.deepEqual((await request(second, 'notices', { uid:first.localId })).body, []);
+  assert.equal((await request(outsider, 'notices')).code, 403);
+  assert.deepEqual(await hobbyHubNowNotices(pilotDb, projectId, first.localId, dashboard.intent.expiresAt), []);
   assert.deepEqual((await pilotDb.doc(base + '/nowDailyMetrics/2026-12-04').get()).data(), {
     intentionsCreated: 3, suggestionsCreated: 1, mutualAccepts: 1
   });

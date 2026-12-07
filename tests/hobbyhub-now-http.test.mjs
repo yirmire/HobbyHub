@@ -13,7 +13,8 @@ test('the Now endpoint derives the acting account from Firebase and scopes the p
   };
   const handle = hobbyHubNowHandler({
     verify: async token => token === 'valid-member' ? { uid: 'member' } : token === 'valid-other' ? {uid:'other'} : null,
-    serviceFor: group => group === 'pilot' ? service : null
+    serviceFor: group => group === 'pilot' ? service : null,
+    noticesFor: async uid => uid === 'member' ? [{matchId:'fixture'}] : []
   });
   async function request(body, bearer, method = 'POST') {
     const res = { set(){ return this; }, status(code){ this.code=code; return this; }, json(value){ this.body=value; return this; } };
@@ -33,4 +34,7 @@ test('the Now endpoint derives the acting account from Firebase and scopes the p
   assert.deepEqual((await request({ ...body, action:'dashboard' }, 'valid-member')).body, {
     intent:{activity:'member activity'}, suggestions:[{id:'fixture',accepted:true,mutual:true}]
   });
+  assert.deepEqual((await request({ action:'notices', uid:'other' }, 'valid-member')).body, [{matchId:'fixture'}]);
+  assert.deepEqual((await request({ action:'notices', uid:'member' }, 'valid-other')).body, []);
+  assert.equal((await request({ action:'notices' })).code, 401);
 });

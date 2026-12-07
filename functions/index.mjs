@@ -11,7 +11,7 @@ import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/fire
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender } from './mobile-push.mjs';
-import { hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
+import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 
 const project = 'hubbyhub-98c71';
@@ -181,6 +181,7 @@ export const hobbyHubNow = onRequest({
     return user && (nowAllCommunities.value() || nowCommunityOpen.value() ||
       nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
   },
+  noticesFor: uid => hobbyHubNowNotices(getFirestore(app, 'hobbyhub-now-pilot'), project, uid),
   serviceFor: groupId => typeof groupId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(groupId)
     && (nowAllCommunities.value() || groupId === nowPilotGroup.value())
     ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), {

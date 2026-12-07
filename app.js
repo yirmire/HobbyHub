@@ -106,6 +106,9 @@ const nowPeriods={now:'Agora',today:'Hoje',week:'Nesta semana'};
 const nowExpiryFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 let nowView;
 const nowIntroductionSeen = new Set();
+let nowNotices = [];
+let nowNoticeRequest;
+let nowNoticeTimer;
 let galleryPilotUid='';
 
 const privateMediaUrls=new Set();
@@ -271,6 +274,9 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ clearInterval(nowNoticeTimer);
+ nowNoticeRequest=undefined;
+ nowNotices=[];
  operationsAccess=null;
  closureView=null;
  myAudioReports=null;
@@ -859,6 +865,10 @@ async function init() {
         const profile=await ensureMember(user);
         if(me()!==user.uid)return;
         state.profile=profile;state.pendingSignup=null;startSession();
+        void refreshNowNotices();
+        if(user.emailVerified)nowNoticeTimer=setInterval(()=>{
+          if(document.visibilityState==='visible')void refreshNowNotices();
+        },120000);
         if(operationsPage)void loadOperationsAccess();
         renewMobilePush(user.uid);
         if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
@@ -1019,7 +1029,7 @@ const notificationCategoryByType=new Map([
  ['poll-open','polls'],['poll-result','polls'],['event-bulletin','bulletins'],
  ['saved-event-change','savedEvents'],['follow','interactions'],['comment','interactions'],['comment-reply','interactions'],['testimonial','interactions'],['group-welcome','interactions']
 ]);
-const communityNoticeTypes=new Set(['event-hobby-alert','poll-open','poll-result','event-bulletin','saved-event-change','weekly-question','group-publication']);
+const communityNoticeTypes=new Set(['event-hobby-alert','poll-open','poll-result','event-bulletin','saved-event-change','weekly-question','group-publication','now-mutual']);
 function watchFollowedPosts(){
  const uid=me(),available=new Set(state.posts.map(post=>post.id));
  const watches=state.followedPostWatches;
@@ -1123,6 +1133,11 @@ function notificationItems(){
    }
    const followed=new Set(state.followingIds);
    const joined=new Set(state.groups.filter(group=>group.members?.includes(uid)).map(group=>group.id));
+   for(const notice of nowNotices){
+     if(joined.has(notice.groupId)&&notice.expiresAt>now()){
+       items.push({...notice,type:'now-mutual',key:'now-mutual:'+notice.matchId});
+     }
+   }
    const recent=now()-7*86400000;
    const blocked=new Set(state.blockedIds);
    for(const post of state.posts){
@@ -1275,6 +1290,7 @@ function renderNotifications(){
    const message={
      follow:actor+' começou a seguir você.',
      'direct-inbound':actor+' enviou uma mensagem direta.',
+     'now-mutual':'Sua sugestão no HobbyHub Now teve um aceite mútuo.',
      'community-inbound':item.mode==='global'?'Nova mensagem no chat global.':'Nova mensagem no chat da sua comunidade.',
      'followed-publication':actor+' fez uma nova publicação.',
      'group-publication':'Nova publicação em '+(group?.name||'uma comunidade')+'.',
@@ -1299,7 +1315,7 @@ function renderNotifications(){
      'event-answer':'Sua pergunta foi respondida · '+(state.events.find(event=>event.id===item.eventId)?.title||'Evento')
    }[item.type];
    const label={follow:'Abrir perfil',comment:'Abrir comentários','comment-reply':'Ver resposta','followed-comment':'Ver comentário',testimonial:'Ver depoimentos','group-welcome':'Abrir apresentação','weekly-question':'Abrir conversa',report:'Abrir denúncias','poll-open':'Abrir enquete','poll-result':'Ver resultado','event-answer':'Ver resposta','event-seat':'Ver vaga','event-reminder':'Ver evento','event-hobby-alert':'Ver evento','event-bulletin':'Ler recado','saved-event-change':'Ver evento','confirmed-event-cancellation':'Ver evento','feedback-resolved':item.hasResolution?'Ver resposta':'Ver feedback','feedback-resumed':'Ver feedback','product-news':'Ver novidades'}[item.type];
-   const actionLabel=label||({ 'direct-inbound':'Abrir conversa','community-inbound':'Abrir chat',
+   const actionLabel=label||({ 'direct-inbound':'Abrir conversa','community-inbound':'Abrir chat','now-mutual':'Ver sugestão',
      'followed-publication':'Abrir publicação','group-publication':'Abrir publicação' })[item.type];
    const changes=item.event?eventChangeDescriptions(item.event).map(change=>`<li>${esc(change)}</li>`).join(''):'';
    const date=item.type==='product-news'?productNewsDate.format(item.time):when(item.time);
@@ -4906,11 +4922,26 @@ async function nowRequest(view, action, data={}){
  const response=await fetch(nowPilotOrigin,{
    method:'POST',cache:'no-store',
    headers:await mediaRequestHeaders(view.user,{'content-type':'application/json'}),
-   body:JSON.stringify({groupId:view.group.id,action,...data})
+   body:JSON.stringify({groupId:view.group?.id,action,...data})
  });
  const result=await response.json();
  if(!response.ok)throw new Error(result.message||'Não foi possível acessar o HobbyHub Now.');
  return result;
+}
+async function refreshNowNotices(){
+ const user=auth?.currentUser;
+ if(!user?.emailVerified||me()!==user.uid||nowNoticeRequest)return;
+ const request={};
+ nowNoticeRequest=request;
+ try{
+   const entries=await nowRequest({user},'notices');
+   if(nowNoticeRequest===request&&auth.currentUser===user&&Array.isArray(entries)&&JSON.stringify(entries)!==JSON.stringify(nowNotices)){
+     nowNotices=entries;
+     render();
+   }
+ }catch{}finally{
+   if(nowNoticeRequest===request)nowNoticeRequest=undefined;
+ }
 }
 const currentNowView=()=>state.modal==='hobbyhub-now'&&nowView?.user===auth?.currentUser?nowView:null;
 async function refreshNow(view){
@@ -4944,7 +4975,7 @@ function renderNowPilot(){
   <button type="submit" class="btn btn-primary" ${state.busy?'disabled':''}>${view.intent?'Substituir intenção':'Criar intenção'}</button>
  </form>
  <section class="form-stack" aria-label="Sugestões do Now" style="margin-top:16px">
-  ${view.results?.length?view.results.map(item=>`<article class="card" style="padding:12px"><p>${esc(nowGoals[item.goal]||'Atividade em comum')}</p>
+  ${view.results?.length?view.results.map(item=>`<article class="card" style="padding:12px"${item.id===view.selectedMatch?' id="now-selected-match" tabindex="-1" aria-label="Sugestão da notificação"':''}><p>${esc(nowGoals[item.goal]||'Atividade em comum')}</p>
    <div class="toggle-row" style="flex-wrap:wrap">
     ${item.mutual?`<button type="button" class="btn btn-soft" data-action="now-open-match" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Combinar no chat</button>`:
     item.accepted?'<span class="mini muted">Aguardando o aceite da outra pessoa</span>':
@@ -6620,7 +6651,7 @@ async function onAction(btn) {
     await firebase.updateDoc(ref('posts',id),welcomed?{welcomedBy:firebase.arrayRemove(uid)}
       :{welcomedBy:firebase.arrayUnion(uid),welcomesChangedAt:firebase.serverTimestamp()});
   },'changingGroupWelcome');return;
-  case 'notifications':openModal('notifications');return;
+  case 'notifications':openModal('notifications');void refreshNowNotices();return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
@@ -6679,9 +6710,15 @@ async function onAction(btn) {
   case 'open-notification':{
     const notice=notificationItems().find(item=>item.readKey===id);
     if(!notice)return;
+    if(notice.type==='now-mutual'&&state.busy)return;
     if(notice.type==='event-answer'&&!state.eventsLoaded){showToast('Aguarde a agenda carregar para abrir a resposta.');return;}
     markNotificationsRead([notice]);
     if(notice.type==='direct-inbound'){closeModal();await startDirect(notice.actorId);return;}
+    if(notice.type==='now-mutual'){
+      await onAction({dataset:{action:'open-hobbyhub-now',id:notice.groupId,matchId:notice.matchId}});
+      if(state.modal==='hobbyhub-now')document.getElementById('now-selected-match')?.focus();
+      return;
+    }
     if(notice.type==='community-inbound'){closeModal();await onAction({dataset:{action:'chat-community',value:notice.mode}});return;}
     if(['group-publication','followed-publication'].includes(notice.type)){openComments(notice.postId);return;}
     if(notice.type==='product-news'){openModal('product-news');return;}
@@ -6878,10 +6915,23 @@ async function onAction(btn) {
       try{
         await refreshNow(view);
         if(currentNowView()!==view)return;
+        const matchId=btn.dataset.matchId;
+        if(matchId){
+          const match=await nowRequest(view,'status',{matchId});
+          if(currentNowView()!==view)return;
+          if(match.state==='mutual'){
+            const selected=view.results.find(item=>item.id===matchId)||{id:matchId,mutual:true};
+            view.selectedMatch=matchId;
+            view.results=[{...selected,mutual:true},...view.results.filter(item=>item.id!==matchId)];
+          }else{
+            view.results=view.results.filter(item=>item.id!==matchId);
+            showToast('Esta sugestão não está mais disponível.');
+          }
+        }
         const key=`hobbyhub-now-introduction:${view.user.uid}`;
         let seen=nowIntroductionSeen.has(key);
         try{seen=seen||localStorage.getItem(key)==='1';}catch{}
-        view.introduction=!seen&&!view.intent&&!view.results?.length;
+        view.introduction=!matchId&&!seen&&!view.intent&&!view.results?.length;
         nowIntroductionSeen.add(key);
         try{localStorage.setItem(key,'1');}catch{}
       }finally{
@@ -7517,7 +7567,7 @@ document.addEventListener('toggle',event=>{
  if(id&&section.isConnected)state.openGroupIntroductions=section.open?id:null;
 },true);
 document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState==='visible')void syncNotificationReads();
+ if(document.visibilityState==='visible'){void syncNotificationReads();void refreshNowNotices();}
  if(document.visibilityState==='visible'&&state.user){watchPollNotices();watchEventBulletins();scheduleEventOffers();scheduleEventReminderRefresh();loadHomeEventRooms();void loadPersonalHistory();render();}
  void markOpenConversationRead();
 });
