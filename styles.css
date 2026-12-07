@@ -265,3 +265,14 @@ body:not(.dark){--illustrated-muted:#635f74}
   .event-details-facts{grid-template-columns:minmax(0,1fr)}
   .event-details-facts > div:nth-child(2){grid-column:auto;grid-row:auto}
 }
+
+.explore-people{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.person-card-actions{display:grid;gap:6px}
+.person-card .person-data button{max-width:100%;text-align:left}
+.person-card .person-data p,.profile-views button:not([aria-pressed="true"]),.private-chat-panel .chat-send input::placeholder{color:var(--illustrated-muted,var(--muted))}
+@media(max-width:430px){
+  .explore-people .person-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px;padding:12px}
+  .explore-people .person-data h3{white-space:normal;overflow-wrap:anywhere}
+  .explore-people .person-card-actions{grid-column:2;display:flex;flex-wrap:wrap}
+  .explore-people .person-card-actions .btn{min-height:44px}
+}
