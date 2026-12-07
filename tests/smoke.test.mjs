@@ -28,7 +28,7 @@ test('Now lists joined communities from the home shortcut and opens chat after m
     state.groups=[{id:'photo',hobby:'Fotografia',name:'Fotografia',members:['member']},
       {id:'reading',hobby:'Leitura',name:'Leitura',members:['other']}];
     render=()=>{};showToast=()=>{};
-    startDirect=async uid=>opened.push(uid);
+    startDirect=async (uid,_messageId,draft)=>opened.push({uid,draft});
     nowRequest=async(_view,action)=>action==='dashboard'?{
       intent:{activity:'Fotografar no parque',time:'today',expiresAt:1796428800000},
       suggestions:[{id:'fixture',goal:'learn',accepted:true,mutual:true}]
@@ -45,9 +45,38 @@ test('Now lists joined communities from the home shortcut and opens chat after m
   assert.match(run('renderModal()'),/name="optIn" required/);
   const tap=()=>run("onAction({dataset:{action:'now-open-match',id:'fixture'}})");
   assert.deepEqual(context.opened,[]);
-  assert.match(run('renderModal()'),/>Conversar<\/button>/);
+  assert.match(run('renderModal()'),/>Combinar no chat<\/button>/);
   await tap();
-  assert.deepEqual(context.opened,['other']);
+  assert.equal(context.opened[0].uid,'other');
+  assert.match(context.opened[0].draft,/para hoje: Fotografar no parque/);
+});
+
+test('Now seeds the private composer only after opening the chat and preserves existing drafts', async () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    const storage=new Map();
+    localStorage.getItem=key=>storage.get(key);
+    localStorage.setItem=(key,value)=>storage.set(key,value);
+    localStorage.removeItem=key=>storage.delete(key);
+    state.user={uid:'owner'};
+    render=()=>{};showToast=()=>{};
+    firebase={
+      doc:(_db,...parts)=>parts.join('/'),collection:()=>({}),onSnapshot:()=>()=>{},
+      runTransaction:async(_db,callback)=>callback({get:async()=>({exists:()=>false}),set:()=>{}})
+    };
+  `);
+  const read=()=>JSON.parse(run("JSON.stringify(readPrivateMessageDraft(privateMessageDraftKey('peer')))"));
+  await run("startDirect('peer','','Sugestão do Now')");
+  assert.deepEqual(read(),{message:'Sugestão do Now',replyTo:''});
+  assert.match(run('renderMessages()'),/value="Sugestão do Now"/);
+  run("savePrivateMessageDraft(privateMessageDraftKey('peer'),'Já estava escrevendo','')");
+  await run("startDirect('peer','','Outra sugestão')");
+  assert.deepEqual(read(),{message:'Já estava escrevendo',replyTo:''});
+  run("savePrivateMessageDraft(privateMessageDraftKey('peer'),'','reply')");
+  await run("startDirect('peer','','Outra sugestão')");
+  assert.deepEqual(read(),{message:'',replyTo:'reply'});
+  assert.equal(run('state.directReply.id'),'reply');
 });
 
 test('Now introduces the feature once and skips the introduction when suggestions already exist', async () => {

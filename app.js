@@ -4946,7 +4946,7 @@ function renderNowPilot(){
  <section class="form-stack" aria-label="Sugestões do Now" style="margin-top:16px">
   ${view.results?.length?view.results.map(item=>`<article class="card" style="padding:12px"><p>${esc(nowGoals[item.goal]||'Atividade em comum')}</p>
    <div class="toggle-row" style="flex-wrap:wrap">
-    ${item.mutual?`<button type="button" class="btn btn-soft" data-action="now-open-match" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Conversar</button>`:
+    ${item.mutual?`<button type="button" class="btn btn-soft" data-action="now-open-match" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Combinar no chat</button>`:
     item.accepted?'<span class="mini muted">Aguardando o aceite da outra pessoa</span>':
     `<button type="button" class="btn btn-soft" data-action="now-accept" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Aceitar</button>`}
     <button type="button" class="text-action" data-action="now-dismiss" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>Dispensar</button>
@@ -5631,7 +5631,7 @@ function returnFromPostEditor(){
  else closeModal();
 }
 function changeTheme(){state.dark=!state.dark;localStorage.setItem('hobbyhub-theme',state.dark?'dark':'light');render();}
-async function startDirect(uid,messageId=''){
+async function startDirect(uid,messageId='',suggestedMessage=''){
  const focusOnOpen=!messageId;
  const sender=me();
  if(!sender||!uid||uid===sender)return;
@@ -5652,6 +5652,15 @@ async function startDirect(uid,messageId=''){
      throw error;
    }
    if(me()!==sender)return;
+   const draftKey=privateMessageDraftKey(uid);
+   const draft=readPrivateMessageDraft(draftKey);
+   const sameChat=state.tab==='messages'&&state.chatMode==='direct'&&state.chatTarget?.uid===uid;
+   const composer=sameChat?document.getElementById('message-text'):null;
+   const seedDraft=suggestedMessage&&!state.blockedIds.includes(uid)&&!draft?.message&&!draft?.replyTo&&!composer?.value&&!(sameChat&&state.directReply);
+   if(seedDraft){
+     savePrivateMessageDraft(draftKey,suggestedMessage,'');
+     if(composer)composer.value=suggestedMessage;
+   }
    stopDirectSavedMessages();
    if(state.messageUnsub)state.messageUnsub();
    closeAllSavedDirectMessages();state.directMuteMenu=null;
@@ -5660,9 +5669,10 @@ async function startDirect(uid,messageId=''){
    state.chatMode='direct';state.chatTarget={uid,name:p?.name||'Pessoa da comunidade'};
    void refreshPrivateAudioPilot(id);
    state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
-   const replyTo=readPrivateMessageDraft(privateMessageDraftKey(uid))?.replyTo;
+   const replyTo=draft?.replyTo;
    if(replyTo)state.directReply={id:replyTo};
    state.directMessages=[];state.tab='messages';state.modal=null;state.drafts.clear();
+   if(seedDraft)state.drafts.set(`message-form:${sender}:direct:${uid}`,{message:suggestedMessage});
    state.directSavedUnsub=firebase.onSnapshot(col('members',sender,'privateSaved',id,'messages'),snapshot=>{
      if(me()!==sender||state.chatTarget?.uid!==uid)return;
      state.directSavedIds=new Set(snapshot.docs.map(doc=>doc.id));
@@ -6895,7 +6905,14 @@ async function onAction(btn) {
     const requests={'now-accept':'accepted','now-dismiss':'dismissed','now-open-match':'status','now-cancel':'cancel'};
     const result=await nowRequest(view,requests[action],{matchId:id});
     if(currentNowView()!==view)return;
-    if(action==='now-open-match'&&result.state==='mutual')return startDirect(result.peer);
+    if(action==='now-open-match'&&result.state==='mutual'){
+      const activity=view.intent?.activity?.trim();
+      const period={now:'para agora',today:'para hoje',week:'para esta semana'}[view.intent?.time];
+      const introduction=activity
+        ?`Oi! Minha ideia no HobbyHub Now${period?' '+period:''}: ${activity.replace(/[.!?]+$/,'')}. Que horário funciona para você?`
+        :'Oi! A gente combinou no HobbyHub Now. Que horário funciona para você?';
+      return startDirect(result.peer,'',introduction);
+    }
     if(action==='now-cancel'){view.intent=null;view.results=[];showToast('Intenção cancelada.');return;}
     await refreshNow(view);
     if(currentNowView()===view&&result.state==='waiting')showToast('Aguardando o aceite da outra pessoa.');
