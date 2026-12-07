@@ -50,6 +50,37 @@ test('Now lists joined communities from the home shortcut and opens chat after m
   assert.deepEqual(context.opened,['other']);
 });
 
+test('Now introduces the feature once and skips the introduction when suggestions already exist', async () => {
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  let focused=false;
+  context.document.querySelector=()=>({focus:()=>{focused=true;}});
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'new-member',emailVerified:true};
+    auth={currentUser:state.user};
+    state.groups=[{id:'photo',name:'Fotografia',members:['new-member','returning-member']}];
+    render=()=>{};
+    nowRequest=async()=>({intent:null,suggestions:[]});
+  `);
+  const open=()=>run("onAction({dataset:{action:'open-hobbyhub-now',id:'photo'}})");
+  await open();
+  assert.match(run('renderModal()'),/HH-NOW-01\.webp/);
+  assert.doesNotMatch(run('renderModal()'),/id="now-intent-form"/);
+  await run("onAction({dataset:{action:'now-start-intention'}})");
+  assert.equal(focused,true);
+  assert.match(run('renderModal()'),/id="now-intent-form"/);
+  await open();
+  assert.doesNotMatch(run('renderModal()'),/HH-NOW-01\.webp/);
+  run(`
+    state.user={uid:'returning-member',emailVerified:true};
+    auth.currentUser=state.user;
+    nowRequest=async()=>({intent:null,suggestions:[{id:'match',goal:'learn'}]});
+  `);
+  await open();
+  assert.match(run('renderModal()'),/data-action="now-accept"/);
+  assert.doesNotMatch(run('renderModal()'),/HH-NOW-01\.webp/);
+});
+
 test('chat fields, recording controls, and notification switches have accessible names', () => {
   const context = appContext();
   const run = code => vm.runInContext(code, context);

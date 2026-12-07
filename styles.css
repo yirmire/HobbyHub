@@ -199,3 +199,11 @@ body:not(.dark){--illustrated-muted:#635f74}
 .community-card .card-desc,.community-card .muted,.community-card .card-meta{color:var(--illustrated-muted,var(--muted))}
 .community-card .card-bottom .btn,.communities-head .btn{min-height:44px}
 .community-invite-art{display:block;width:100%;height:auto;max-height:200px;object-fit:cover;border-radius:16px}
+
+/* First visit to the HobbyHub Now */
+.now-introduction{display:grid;gap:10px}
+.now-introduction img{display:block;width:100%;height:auto;max-height:180px;object-fit:cover;border-radius:16px}
+.now-introduction h3,.now-introduction p{margin:0}
+.now-introduction p{line-height:1.5}
+.now-introduction .muted{color:var(--illustrated-muted,var(--muted))}
+.now-introduction .btn{justify-self:start;min-height:44px}

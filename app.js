@@ -105,6 +105,7 @@ const nowGoals={meet:'Conhecer pessoas',learn:'Aprender algo novo',share:'Compar
 const nowPeriods={now:'Agora',today:'Hoje',week:'Nesta semana'};
 const nowExpiryFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 let nowView;
+const nowIntroductionSeen = new Set();
 let galleryPilotUid='';
 
 const privateMediaUrls=new Set();
@@ -4919,6 +4920,15 @@ async function refreshNow(view){
 function renderNowPilot(){
  const view=currentNowView();
  if(!view)return '';
+ if(view.opening)return modalWrap('HobbyHub Now','<p role="status">Carregando o Now…</p>');
+ if(view.introduction)return modalWrap('HobbyHub Now',`<section class="now-introduction">
+  <p class="mini muted">${esc(view.group.name)}</p>
+  <img src="./brand/HH-NOW-01.webp" alt="Amigos caminham juntos em uma trilha." width="1448" height="1086" decoding="async">
+  <h3>O que você quer fazer hoje?</h3>
+  <p>Conte o que você quer fazer e quando. Por exemplo, “Quero fotografar neste fim de semana”.</p>
+  <p>O Now pode sugerir alguém da comunidade com um interesse e horário parecidos. Vocês podem conversar quando os dois aceitarem.</p>
+  <button type="button" class="btn btn-primary" data-action="now-start-intention">Criar intenção</button>
+ </section>`);
  return modalWrap('HobbyHub Now',`${view.intent?`<section class="card" style="padding:12px;margin-bottom:16px" aria-label="Sua intenção ativa">
   <strong>Sua intenção ativa</strong><p>${esc(view.intent.activity)}</p>
   <p class="mini muted">${esc(nowPeriods[view.intent.time])} · Até ${esc(nowExpiryFormat.format(view.intent.expiresAt))} (Brasília)</p>
@@ -6850,11 +6860,32 @@ async function onAction(btn) {
     return;
   case 'open-hobbyhub-now':{
     const group=state.groups.find(item=>item.id===id&&item.members?.includes(me()));
-    if(!group||!auth?.currentUser?.emailVerified)return;
-    nowView={group,user:auth.currentUser};
+    if(state.busy||!group||!auth?.currentUser?.emailVerified)return;
+    nowView={group,user:auth.currentUser,opening:true};
     openModal('hobbyhub-now');
     const view=nowView;
-    await attempt(()=>refreshNow(view));
+    await attempt(async()=>{
+      try{
+        await refreshNow(view);
+        if(currentNowView()!==view)return;
+        const key=`hobbyhub-now-introduction:${view.user.uid}`;
+        let seen=nowIntroductionSeen.has(key);
+        try{seen=seen||localStorage.getItem(key)==='1';}catch{}
+        view.introduction=!seen&&!view.intent&&!view.results?.length;
+        nowIntroductionSeen.add(key);
+        try{localStorage.setItem(key,'1');}catch{}
+      }finally{
+        view.opening=false;
+      }
+    });
+    return;
+  }
+  case 'now-start-intention':{
+    const view=currentNowView();
+    if(!view?.introduction)return;
+    view.introduction=false;
+    render();
+    document.querySelector('#now-intent-form [name="activity"]')?.focus();
     return;
   }
   case 'now-accept':case 'now-dismiss':case 'now-open-match':case 'now-refresh':case 'now-cancel':await attempt(async()=>{
