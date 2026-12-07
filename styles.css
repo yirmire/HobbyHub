@@ -177,6 +177,9 @@
   .post-actions .post-action{font-size:11px;padding-inline:5px}
   .post-actions [data-action="share-post"] span{display:none}
 }
+@media(max-width:340px){
+  .home-composer > .avatar{display:none}
+}
 
 /* Illustrated entry and home */
 .illustrated-entry{grid-template-columns:minmax(0,1.15fr) minmax(330px,.85fr);gap:20px clamp(24px,5vw,64px);align-content:center;align-items:center;background:var(--bg);padding:clamp(24px,5vw,64px) max(24px,calc((100vw - 1120px)/2))}

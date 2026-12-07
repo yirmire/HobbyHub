@@ -1648,7 +1648,7 @@ function renderHome() {
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="tab" data-tab="explore">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
- <div class="card composer-bar home-composer">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">Criar publicação</button>
+ <div class="card composer-bar home-composer">${avatar(state.profile)}<button class="composer-prompt" data-action="compose">O que você quer compartilhar?</button>
  <div class="home-composer-actions"><button class="circle-btn home-publish" data-action="compose" aria-label="Publicar" title="Criar publicação">${icon('plus')}</button>
  ${state.user?.emailVerified?`<button type="button" class="circle-btn now-home-shortcut" data-action="now-home" aria-label="Abrir HobbyHub Now" title="HobbyHub Now"><img src="./brand/now-neon.png" alt="" width="256" height="128"></button>`:''}</div>
  </div>
