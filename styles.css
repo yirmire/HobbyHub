@@ -171,6 +171,32 @@
 .post-actions .liked{color:var(--ink);background:var(--panel2)}
 .post-actions .liked .icon{color:#ed5079;fill:currentColor}
 .post-actions .bookmarked{color:var(--purple);background:var(--purple2)}
+.modal:has(>.post-discussion){display:flex;flex-direction:column;width:min(100%,620px);padding:16px;overflow:hidden}
+.modal:has(>.post-discussion) .modal-head{flex:none;margin-bottom:10px}
+.modal:has(>.post-discussion) .modal-head h2{font-size:clamp(17px,4vw,21px)}
+.post-discussion{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:12px;padding:2px}
+.discussion-post{padding:14px;margin-bottom:16px}
+.discussion-post .post-copy{margin:10px 0 0;font-size:15px;line-height:1.6}
+.post-discussion .comment-list{max-height:none;overflow:visible;margin:0}
+.post-discussion .comment:focus{outline:2px solid var(--purple);outline-offset:-2px;border-radius:10px}
+.post-discussion [data-action="comment-options"]{min-width:44px;min-height:44px;justify-content:center}
+.comment-composer{flex:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.comment-composer-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.comment-composer-fields .textarea{min-height:54px;max-height:120px;padding:9px 10px;resize:none}
+.comment-composer-fields .btn{min-height:44px;padding-inline:12px}
+.comment-reply-context{padding:6px 8px 0;margin-bottom:6px;border-radius:10px;background:var(--panel2);font-size:13px}
+.comment-reply-context strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comment-reply-context p{margin:4px 0 0;color:var(--illustrated-muted,var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comment-reply-actions{display:flex;flex-wrap:wrap;gap:4px 12px}
+.comment-reply-actions button{min-height:44px;text-align:left}
+@media(max-width:850px){
+  .keyboard-open .modal:has(>.post-discussion){max-height:100%}
+  .keyboard-open .comment-reply-context p{display:none}
+}
+@media(max-width:390px){
+  .modal:has(>.post-discussion){padding:12px}
+  .comment-composer-fields .btn span{display:none}
+}
 .post-composer-destination{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--purple2);color:var(--ink)}
 .post-composer-destination .icon{flex:none;color:var(--purple)}
 .post-composer-destination small,.post-composer-destination strong{display:block;overflow-wrap:anywhere}

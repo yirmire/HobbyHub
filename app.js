@@ -5217,6 +5217,8 @@ function renderModal() {
    if(!post)return modalWrap('Publicação indisponível','<p>Esta publicação não está mais disponível.</p>');
    if(state.modal==='post-options')return modalWrap('Opções da publicação',`<div class="form-stack">
    <button class="btn btn-outline" data-action="toggle-followed-post" data-id="${esc(post.id)}" ${state.busy?'disabled':''}>${state.followedPosts.has(post.id)?'Parar de acompanhar':'Acompanhar publicação'}</button>
+   ${state.postEditor.previous==='comments'?`<button class="btn btn-outline" data-action="save" data-id="${esc(post.id)}" ${state.busy?'disabled':''}>${state.savedIds.includes(post.id)?'Remover dos salvos':'Salvar publicação'}</button>
+   <button class="btn btn-outline" data-action="share-post" data-id="${esc(post.id)}">Compartilhar publicação</button>`:''}
    ${post.userId===me()?`<button class="btn btn-primary" data-action="edit-post" data-id="${esc(post.id)}">Editar publicação</button>
    <button class="btn btn-outline" data-action="delete-post" data-id="${esc(post.id)}">Excluir publicação</button>`:''}
    <button class="text-action" data-action="return-to-post">Voltar</button></div>`);
@@ -5487,13 +5489,25 @@ function renderModal() {
  const canModerate=post?.groupId&&canManageGroup(state.groups.find(group=>group.id===post.groupId));
  const belongsToGroup=state.groups.find(group=>group.id===post.groupId)?.members?.includes(me());
  const parent=state.comments.find(item=>item.id===state.commentReplyId&&!item.parentId);
- return modalWrap('Conversas sobre a publicação',`<div class="card" style="padding:15px;margin-bottom:19px"><div class="toggle-row"><strong style="font-size:12px">${esc(authorName(post))}</strong>${editedPostLabel(post)}${postOptionsButton(post)}</div><p class="post-copy" style="margin:8px 0 0">${esc(post.content)}</p>${renderSharedMedia(post,'na publicação')}${recapEventButton(post)}${groupWelcomeControls(post)}</div>
+ return modalWrap('Conversas sobre a publicação',`<div class="post-discussion" id="post-discussion" data-post-discussion="${esc(post.id)}" role="region" aria-label="Publicação e comentários" tabindex="0">
+ <article class="card discussion-post">
+ <div class="post-head">${avatar({avatar:member(post.userId)?.avatar||post.userAvatar})}
+ <div class="author"><strong>${esc(authorName(post))}</strong><small>${when(post.createdAt)}${post.editedAt?' · Editado':''}</small></div>
+ ${postOptionsButton(post)}</div>
+ ${post.content?`<p class="post-copy">${esc(post.content)}</p>`:''}
+ ${renderSharedMedia(post,'na publicação')}${recapEventButton(post)}${groupWelcomeControls(post)}</article>
  <div class="comment-list">${state.comments.length?renderCommentThreads(belongsToGroup,canModerate):'<p class="tip">Ainda não há comentários. Comece a conversa!</p>'}</div>
- <form id="comment-form" data-draft="true" data-draft-key="${esc(`comment:${me()}:${state.selectedPost}:${state.commentReplyId||''}`)}" class="form-stack">
- ${state.commentReplyId?`<div class="toggle-row" style="flex-wrap:wrap"><strong>${parent?`Respondendo a ${esc(member(parent.userId)?.name||parent.userName||'Pessoa')}`:'Comentário original indisponível'}</strong>
- <button class="text-action" type="button" data-action="cancel-comment-reply" ${state.busy?'disabled':''}>Cancelar resposta</button></div>`:''}
- <label class="field">${parent?'Sua resposta':'Seu comentário'}<textarea id="comment-text" class="textarea" style="min-height:85px" name="text" required maxlength="800" placeholder="Escreva um comentário acolhedor..."></textarea></label>
- <button class="btn btn-primary" type="submit" ${state.busy||(state.commentReplyId&&!parent)?'disabled':''}>${icon('send')} ${parent?'Enviar resposta':'Enviar comentário'}</button></form>`);
+ </div>
+ <form id="comment-form" data-draft="true" data-draft-key="${esc(`comment:${me()}:${state.selectedPost}:${state.commentReplyId||''}`)}" class="comment-composer">
+ ${state.commentReplyId?`<div class="comment-reply-context">
+ <strong id="comment-reply-context">${parent?`Respondendo a ${esc(member(parent.userId)?.name||parent.userName||'Pessoa')}`:'Comentário original indisponível'}</strong>
+ ${parent?.text?`<p>${esc(short(parent.text,100))}</p>`:''}
+ <div class="comment-reply-actions">
+ ${parent?`<button class="text-action" type="button" data-action="view-replied-comment" data-id="${esc(parent.id)}">Ver comentário</button>`:''}
+ <button class="text-action" type="button" data-action="cancel-comment-reply" ${state.busy?'disabled':''}>Cancelar resposta</button></div></div>`:''}
+ <div class="comment-composer-fields"><label class="sr-only" for="comment-text">${parent?'Sua resposta':'Seu comentário'}</label>
+ <textarea id="comment-text" class="textarea" name="text" rows="2" required maxlength="800" ${state.commentReplyId?'aria-describedby="comment-reply-context"':''} placeholder="${parent?'Escreva sua resposta…':'Escreva um comentário…'}"></textarea>
+ <button class="btn btn-primary" type="submit" aria-label="${parent?'Enviar resposta':'Enviar comentário'}" ${state.busy||(state.commentReplyId&&!parent)?'disabled':''}>${icon('send')}<span>Enviar</span></button></div></form>`);
  }
  if(state.modal==='quiz'){
  const categories={creative:['Arte','Fotografia','Música'],curious:['Leitura','Tecnologia','Games'],social:['Gastronomia','Esportes','Viagens'],calm:['Natureza','Bem-estar','Fotografia']};
@@ -5712,6 +5726,8 @@ function render() {
  const formId=active?.form?.id,fieldName=active?.name,draftKey=active?.form?.dataset.draftKey;
  const previousModal=container.querySelector('.modal');
  const modalView=previousModal?.dataset.view,modalScroll=previousModal?.scrollTop;
+ const previousDiscussion=previousModal?.querySelector('[data-post-discussion]');
+ const discussionScroll=previousDiscussion?.scrollTop;
  const cursor=active&&typeof active.selectionStart==='number'?{start:active.selectionStart,end:active.selectionEnd}:null;
  const eventTabsScroll=document.getElementById('event-agenda-tabs')?.scrollLeft||0;
  const chatLog=document.getElementById('chat-log');
@@ -5749,6 +5765,8 @@ function render() {
    if(cursor&&typeof next.setSelectionRange==='function')try{next.setSelectionRange(cursor.start,cursor.end);}catch{}
  }
  if(sameDialog)nextModal.scrollTop=modalScroll;
+ const nextDiscussion=nextModal?.querySelector('[data-post-discussion]');
+ if(nextDiscussion&&previousDiscussion?.dataset.postDiscussion===nextDiscussion.dataset.postDiscussion)nextDiscussion.scrollTop=discussionScroll;
  const eventTabs=document.getElementById('event-agenda-tabs');if(eventTabs)eventTabs.scrollLeft=eventTabsScroll;
  const nextChat=document.getElementById('chat-log');if(nextChat)restoreChatScroll(wasVisible?chatLog:null,nextChat,chatScroll,wasNearBottom);
  window.scrollTo({top:pageScroll,behavior:'instant'});
@@ -5807,9 +5825,15 @@ function setTab(tab){
  window.scrollTo({top:0,behavior:'instant'});
 }
 function returnFromPostEditor(){
- const previous=state.postEditor?.previous;
+ const {previous,discussionScroll}=state.postEditor||{};
  state.postEditor=null;
- if(previous){state.modal=previous;render();}
+ if(previous){
+   state.modal=previous;render();
+   if(previous==='comments'){
+     const discussion=document.getElementById('post-discussion');
+     if(discussion)discussion.scrollTop=discussionScroll||0;
+   }
+ }
  else closeModal();
 }
 function changeTheme(){state.dark=!state.dark;localStorage.setItem('hobbyhub-theme',state.dark?'dark':'light');render();}
@@ -6142,6 +6166,12 @@ function downloadFile(content,name,type){
  document.body.appendChild(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function focusPostComment(id){
+ const target=document.getElementById('post-comment-'+id);
+ if(!target)return false;
+ target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+ return true;
+}
 function openComments(postId,focusCommentId=''){
  if(!state.posts.some(p=>p.id===postId))return;
  state.commentEditor=null;
@@ -6155,10 +6185,7 @@ function openComments(postId,focusCommentId=''){
    const focused=focusCommentId&&state.modal==='comments'?state.comments.find(item=>item.id===focusCommentId):null;
    if(focused?.parentId)state.expandedCommentReplies.add(focused.parentId);
    render();
-   if(focused){
-     const target=document.getElementById('post-comment-'+focusCommentId);
-     if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'center'});focusCommentId='';}
-   }
+   if(focused&&focusPostComment(focusCommentId))focusCommentId='';
  },(error)=>{showToast(`Comentários: ${friendlyError(error)}`,true);});
  render();
 }
@@ -7451,6 +7478,9 @@ async function onAction(btn) {
       state.commentReplyId=id;render();document.getElementById('comment-text')?.focus();
     }
     return;
+  case 'view-replied-comment':
+    if(state.modal==='comments'&&state.commentReplyId===id)focusPostComment(id);
+    return;
   case 'cancel-comment-reply':
     if(state.modal==='comments'&&!state.busy){
       state.commentReplyId=null;render();document.getElementById('comment-text')?.focus();
@@ -7574,7 +7604,8 @@ async function onAction(btn) {
   });return;
   case 'post-options':{
     if(!me()||!state.posts.some(post=>post.id===id))return;
-    state.postEditor={id,previous:['comments','group-detail'].includes(state.modal)?state.modal:null};
+    state.postEditor={id,previous:['comments','group-detail'].includes(state.modal)?state.modal:null,
+      discussionScroll:document.getElementById('post-discussion')?.scrollTop};
     state.modal='post-options';render();return;
   }
   case 'saved-view':

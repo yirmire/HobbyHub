@@ -1708,6 +1708,10 @@ test('long reply threads can be collapsed and a notice expands the correct threa
 test('comment replies sit under their parent and open from the privacy-aware bell', async () => {
   const handlers={},context=appContext(handlers);
   context.FormData=function(){return [['text',' Uma resposta nova ']];};
+  const focused=[];
+  const discussion={scrollTop:180};
+  context.document.getElementById=id=>id==='post-discussion'?discussion:id==='post-comment-parent'?
+    {focus:()=>focused.push(id),scrollIntoView:()=>focused.push('scroll')}:null;
   vm.runInContext(`
     state.user={uid:'reader'};state.modal='comments';state.selectedPost='post';
     state.posts=[{id:'post',userId:'owner',content:'Publicação'}];
@@ -1723,6 +1727,15 @@ test('comment replies sit under their parent and open from the privacy-aware bel
   assert.doesNotMatch(list,/data-action="reply-to-comment" data-id="child"/);
   await vm.runInContext("onAction({dataset:{action:'reply-to-comment',id:'parent'}})",context);
   assert.match(vm.runInContext('renderModal()',context),/Respondendo a Ana/);
+  assert.match(vm.runInContext('renderModal()',context),/data-action="view-replied-comment" data-id="parent"/);
+  await vm.runInContext("onAction({dataset:{action:'view-replied-comment',id:'parent'}})",context);
+  assert.deepEqual(focused,['post-comment-parent','scroll']);
+  assert.equal(vm.runInContext('state.commentReplyId',context),'parent');
+  await vm.runInContext("onAction({dataset:{action:'post-options',id:'post'}})",context);
+  assert.match(vm.runInContext('renderModal()',context),/Salvar publicação[\s\S]*Compartilhar publicação/);
+  discussion.scrollTop=0;
+  await vm.runInContext("onAction({dataset:{action:'return-to-post'}})",context);
+  assert.equal(discussion.scrollTop,180);
   await handlers.submit({target:{id:'comment-form',dataset:{draftKey:'comment:reader:post:parent'}},preventDefault(){}});
   assert.equal(vm.runInContext('state.writes[0].data.parentId',context),'parent');
   assert.match(vm.runInContext('state.writes[1].path',context),/\/author\/notifications\/comment-reply-post:new$/);
