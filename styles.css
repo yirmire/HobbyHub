@@ -171,6 +171,18 @@
 .post-actions .liked{color:var(--ink);background:var(--panel2)}
 .post-actions .liked .icon{color:#ed5079;fill:currentColor}
 .post-actions .bookmarked{color:var(--purple);background:var(--purple2)}
+.post-composer-destination{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--purple2);color:var(--ink)}
+.post-composer-destination .icon{flex:none;color:var(--purple)}
+.post-composer-destination small,.post-composer-destination strong{display:block;overflow-wrap:anywhere}
+.post-composer-destination small{color:var(--illustrated-muted,var(--muted))}
+#post-content{min-height:124px}
+.post-composer-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px}
+.post-gallery-item{min-width:0;padding:8px}
+.post-gallery-item:has(.post-gallery-preview){grid-column:1 / -1}
+.post-gallery-actions{display:flex;flex-wrap:wrap;gap:4px}
+.post-gallery-actions .btn,#post-form .form-actions .btn{min-height:44px;white-space:normal}
+.post-gallery-name{overflow-wrap:anywhere;margin:8px 0}
+.post-gallery-preview img,.post-gallery-preview video{display:block;width:100%;max-height:200px;object-fit:contain;background:var(--panel2);border-radius:10px}
 @media(max-width:480px){
   .home-composer{gap:8px;padding-inline:10px}
   .home-composer .composer-prompt{padding:8px 10px;line-height:1.25}

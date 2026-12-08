@@ -126,6 +126,7 @@ let openingNowLink;
 let galleryPilotUid='';
 
 const privateMediaUrls=new Set();
+let postComposer=null;
 
 let protectedLocalChat=LOCAL_CHAT_PILOT;
 let pilotLocalRoom={id:'',messages:[],stop:null};
@@ -298,6 +299,7 @@ function unsubscribeAll() {
  myAudioReports=null;
  audioReviewQueue=null;
  clearVoiceDraft();
+ postComposer=null;
  galleryPilotUid='';
  privateAudioThread='';
  protectedLocalChat=LOCAL_CHAT_PILOT;
@@ -3152,8 +3154,8 @@ function renderSharedMedia(entry,context,preview=false){
 function renderProfileMedia(profile){
  return renderSharedMedia(profile,'no perfil');
 }
-function sharedMediaFields(entry={}){
- return `${galleryPilotAllowed()?`<label class="field">Foto da galeria<input class="input" type="file" name="photoFile" accept="image/jpeg,image/png,image/webp"></label>
+function sharedMediaFields(entry={},includeGallery=true){
+ return `${includeGallery&&galleryPilotAllowed()?`<label class="field">Foto da galeria<input class="input" type="file" name="photoFile" accept="image/jpeg,image/png,image/webp"></label>
  <label class="field">Vídeo da galeria<input class="input" type="file" name="videoFile" accept="video/mp4,video/webm,video/quicktime"></label>
  ${entry.photoAsset?'<label><input type="checkbox" name="removePhotoAsset"> Remover foto enviada</label>':''}
  ${entry.videoAsset?'<label><input type="checkbox" name="removeVideoAsset"> Remover vídeo enviado</label>':''}`:''}
@@ -3162,8 +3164,23 @@ function sharedMediaFields(entry={}){
  <label class="field">Link HTTPS do vídeo (opcional)<input class="input" type="url" name="videoUrl" maxlength="1500" value="${esc(entry.videoUrl||'')}" placeholder="https://…/video.mp4"></label>
  <label class="field">Resumo do vídeo (opcional)<textarea class="textarea" name="videoDescription" rows="2" maxlength="${sharedMediaFieldsLimits.videoDescription}" placeholder="Resuma o que aparece ou é dito">${esc(entry.videoDescription||'')}</textarea></label>
  <label class="field">Link das legendas do vídeo (opcional)<input class="input" type="url" name="captionsUrl" maxlength="${sharedMediaFieldsLimits.captionsUrl}" value="${esc(entry.captionsUrl||'')}" placeholder="https://…/legendas.vtt"><small class="muted">Use um link HTTPS direto para um arquivo .vtt que permita acesso pelo HobbyHub. Confira em Testar legendas na prévia.</small></label>
- <div><button class="btn btn-outline btn-small" type="button" data-action="preview-shared-media">Prévia de fotos e vídeos</button>
+ <div><button class="btn btn-outline btn-small" type="button" data-action="preview-shared-media">${includeGallery?'Prévia de fotos e vídeos':'Prévia dos links'}</button>
  <p class="mini muted" data-media-preview-status role="status"></p><div data-media-preview></div></div>`;
+}
+const postGalleryFields=Object.freeze({
+ photoFile:{kind:'image',label:'foto',previewLabel:'Prévia da foto',accept:'image/jpeg,image/png,image/webp'},
+ videoFile:{kind:'video',label:'vídeo',previewLabel:'Prévia do vídeo',accept:'video/mp4,video/webm,video/quicktime'}
+});
+function renderPostGalleryFields(){
+ if(!galleryPilotAllowed())return '';
+ return `<section class="post-composer-gallery" aria-label="Fotos e vídeos">${Object.entries(postGalleryFields).map(([name,{label,accept}])=>{
+   const file=postComposer?.files[name];
+   return `<div class="card post-gallery-item"><div class="post-gallery-actions">
+   <input type="file" name="${name}" accept="${accept}" hidden>
+   <button type="button" class="btn btn-soft btn-small" data-action="choose-post-file" data-id="${name}" ${state.busy?'disabled':''}>${file?'Trocar':'Escolher'} ${label}</button>
+   ${file?`<button type="button" class="btn btn-ghost btn-small" data-action="remove-post-file" data-id="${name}" ${state.busy?'disabled':''}>Remover ${label}</button>`:''}
+   </div>${file?`<p class="mini muted post-gallery-name">${esc(file.name)}</p><div class="post-gallery-preview" data-post-file-preview="${name}"></div>`:''}</div>`;
+ }).join('')}</section>`;
 }
 function previewSharedMedia(form){
  const status=form.querySelector('[data-media-preview-status]');
@@ -3174,17 +3191,24 @@ function previewSharedMedia(form){
  }
  preview.replaceChildren();
  try {
-   const files={photoFile:form.elements.photoFile?.files?.[0],videoFile:form.elements.videoFile?.files?.[0]};
+   const isPost=form.id==='post-form';
+   const files=isPost?postComposer?.files||{}:{photoFile:form.elements.photoFile?.files?.[0],videoFile:form.elements.videoFile?.files?.[0]};
    const photo=selectedMediaFile(files,'photoFile','image'),video=selectedMediaFile(files,'videoFile','video');
    const media=readSharedMediaFields(name=>form.elements[name]?.value.trim()||'',{photo,video});
+   if(isPost&&photo)media.photoUrl='';
+   if(isPost&&video)media.videoUrl='';
+   if(isPost&&(photo||video)&&!media.photoUrl&&!media.videoUrl){
+     status.textContent='A prévia dos arquivos escolhidos aparece acima.';
+     return;
+   }
    if(!media.photoUrl&&!media.videoUrl&&!photo&&!video){
      status.textContent=galleryPilotAllowed()?'Escolha uma foto ou um vídeo, ou adicione um link.':'Adicione o link de uma foto ou de um vídeo para ver a prévia.';
      return;
    }
    status.textContent='Prévia da mídia';
    preview.innerHTML=renderSharedMedia(media,'na prévia',true);
-   if(photo)preview.append(uploadedMediaElement(photo.file,'image',media.photoDescription||'Prévia da foto'));
-   if(video)preview.append(uploadedMediaElement(video.file,'video','Prévia do vídeo'));
+   if(!isPost&&photo)preview.append(uploadedMediaElement(photo.file,'image',media.photoDescription||'Prévia da foto'));
+   if(!isPost&&video)preview.append(uploadedMediaElement(video.file,'video','Prévia do vídeo'));
  } catch(error) {
    status.textContent=error.message;
  }
@@ -5312,24 +5336,30 @@ function renderModal() {
  }
  if(state.modal==='compose'){
  const recap=state.events.find(event=>event.id===state.composingRecapId);
+ const group=state.groups.find(g=>g.id===state.composingGroup);
  const title=recap?'Relato do encontro':state.composingIntroduction?'Apresente-se à comunidade':state.composingGroup?'Publicar na comunidade':'Criar publicação';
  const key=postDraftKey();
+ const destination=state.composingGroup?group?.name||'Comunidade':'Feed geral';
+ const target=`<div class="post-composer-destination">${icon(state.composingGroup?'users':'home')}<div><small>Publicando em</small><strong>${esc(destination)}</strong></div></div>`;
  if(key&&state.pendingPostDraft===key)return modalWrap(title,`<div class="form-stack">
+ ${target}
  <p>Você tem um rascunho salvo neste aparelho.</p>
  <button class="btn btn-primary" data-action="continue-post-draft">${state.composingIntroduction?'Continuar apresentação':'Continuar escrevendo'}</button>
  <button class="btn btn-outline" data-action="discard-post-draft">Descartar rascunho</button>
  </div>`);
- return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack"><div class="toggle-row">${avatar(state.profile)}<div><strong style="font-size:13px">${esc(myName())}</strong><div class="muted mini">Compartilhando com a comunidade</div></div></div>
- ${state.composingGroup?`<span class="pill">${icon('users')} ${esc(state.groups.find(g=>g.id===state.composingGroup)?.name||'Comunidade')}</span>`:''}
+ return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
+ ${target}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
  <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
- ${sharedMediaFields()}
- <p class="mini muted">Inclua texto, uma foto ou um vídeo. Use links diretos para os arquivos.</p>
- <div class="field-grid"><div class="field"><label>Seu interesse</label>${topicSelect(state.composingGroup?state.groups.find(g=>g.id===state.composingGroup)?.hobby:(state.topic==='Todos'?'Arte':state.topic))}</div><div class="field"><label>Formato</label><select class="select" name="format"><option value="text">Post simples</option><option value="highlight">Post em destaque</option></select></div></div>
+ ${renderPostGalleryFields()}
+ ${sharedMediaFields({},false)}
+ <div class="field-grid"><div class="field"><label>Seu interesse</label>${topicSelect(state.composingGroup?group?.hobby:(state.topic==='Todos'?'Arte':state.topic))}</div><div class="field"><label>Formato</label><select class="select" name="format"><option value="text">Post simples</option><option value="highlight">Post em destaque</option></select></div></div>
  <div class="tip">A publicação pode ser vista por outras pessoas cadastradas. Não compartilhe dados pessoais sensíveis.</div>
- ${key?'<p class="mini muted">Seu rascunho é salvo neste aparelho.</p>':''}
- <div class="form-actions"><button class="btn btn-ghost" type="button" data-action="close">Cancelar</button><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${icon('send')} Publicar</button></div></form>`);
+ ${key?'<p class="mini muted">O texto e os links do rascunho são salvos neste aparelho.</p>':''}
+ ${postComposer?.error?`<p class="tip" role="alert">${esc(postComposer.error)}</p>`:''}
+ <p class="mini muted" role="status" data-post-progress ${postComposer?.progress?'':'hidden'}>${esc(postComposer?.progress||'')}</p>
+ <div class="form-actions"><button class="btn btn-ghost" type="button" data-action="close">Cancelar</button><button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${icon('send')} ${postComposer?.progress?'Publicando…':postComposer?.error?'Tentar publicar novamente':'Publicar'}</button></div></form>`);
  }
  if(state.modal==='all-weekly-questions'){
    const filter=state.weeklyAnswerFilter||'all',result=state.weeklyAnswers;
@@ -5529,7 +5559,7 @@ function scheduleEventReminderRefresh(){
 }
 function captureDrafts(){
  document.querySelectorAll('form[data-draft]').forEach(f=>{
-   const values={};f.querySelectorAll('input[name],textarea[name],select[name]').forEach(el=>{values[el.name]=el.value;});
+   const values={};f.querySelectorAll('input[name],textarea[name],select[name]').forEach(el=>{if(el.type!=='file')values[el.name]=el.value;});
    state.drafts.set(f.dataset.draftKey||f.id,values);
  });
 }
@@ -5612,7 +5642,15 @@ function openPostComposer(){
 function restoreDrafts(){
  document.querySelectorAll('form[data-draft]').forEach(f=>{
    const values=state.drafts.get(f.dataset.draftKey||f.id);
-   if(values)f.querySelectorAll('input[name],textarea[name],select[name]').forEach(el=>{if(Object.hasOwn(values,el.name))el.value=values[el.name];});
+   if(values)f.querySelectorAll('input[name],textarea[name],select[name]').forEach(el=>{if(el.type!=='file'&&Object.hasOwn(values,el.name))el.value=values[el.name];});
+   if(f.id==='post-form'&&postComposer&&galleryPilotAllowed()){
+     for(const [name,{kind,previewLabel}] of Object.entries(postGalleryFields)){
+       const file=postComposer.files[name];
+       if(!file)continue;
+       const description=kind==='image'?f.elements.photoDescription?.value.trim():'';
+       f.querySelector(`[data-post-file-preview="${name}"]`)?.append(uploadedMediaElement(file,kind,description||previewLabel));
+     }
+   }
    if(f.id==='event-form'||f.id==='event-edit-form')syncEventFormatFields(f);
  });
 }
@@ -5666,6 +5704,7 @@ function handleDialogKey(event){
 }
 function render() {
  if(voiceDraft&&(voiceDraft.uid!==me()||voiceDraft.thread!==voiceConversation()))clearVoiceDraft();
+ if(state.modal!=='compose')postComposer=null;
  const container=root();if(!container)return;
  const active=document.activeElement;
  const focusId=active?.id||null;
@@ -5750,7 +5789,11 @@ function closeModal(){
  state.composingRecapId=null;
  clearContentLink();
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
-function openModal(name){state.drafts.clear();state.modal=name;render();}
+function openModal(name){
+ state.drafts.clear();
+ postComposer=name==='compose'?{files:{}}:null;
+ state.modal=name;render();
+}
 function setTab(tab){
  if(tab!=='messages'){state.communitySearch=null;state.communitySavedPanel=null;state.mobileChatOpen=false;state.mobileChatOptions=false;state.directMessageMenu=null;state.mobileChatListScroll=0;closeAllSavedDirectMessages();state.directSavedLimit=0;state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directReactionPicker=null;}
  if(tab!=='saved')state.savedSelection=null;
@@ -6242,6 +6285,15 @@ async function onAction(btn) {
   case 'stop-voice':if(voiceDraft?.recorder?.state==='recording')voiceDraft.recorder.stop();return;
   case 'discard-voice':if(!state.busy){clearVoiceDraft();render();}return;
   case 'preview-shared-media':previewSharedMedia(btn.form);return;
+  case 'choose-post-file':
+  case 'remove-post-file':{
+    if(state.modal!=='compose'||state.busy||!postComposer||!galleryPilotAllowed()||!Object.hasOwn(postGalleryFields,id))return;
+    if(btn.form?.id!=='post-form')return;
+    if(action==='choose-post-file'){btn.form.elements[id].click();return;}
+    delete postComposer.files[id];
+    postComposer.error='';
+    render();document.querySelector(`[data-action="choose-post-file"][data-id="${id}"]`)?.focus();return;
+  }
   case 'load-private-audio':await loadPrivateAudio(btn);return;
   case 'load-uploaded-media':await loadGalleryMedia(btn);return;
   case 'discard-private-audio':await attempt(async()=>{
@@ -7537,6 +7589,7 @@ async function onAction(btn) {
     if(!item)return;
     state.composingGroup=item.groupId||null;state.composingIntroduction=item.introduction;state.composingRecapId=null;
     state.pendingPostDraft=null;state.drafts.clear();state.drafts.set(item.key,item.draft);
+    postComposer={files:{}};
     state.modal='compose';render();document.getElementById('post-content')?.focus();
     return;
   }
@@ -7757,7 +7810,24 @@ document.addEventListener('change',(event)=>{
  if(event.target.id==='my-comment-community'){
    void filterMyComments(state.myCommentActivity?.type||'all',event.target.value);return;
  }
- if(event.target.form?.id==='post-form')savePostDraft(event.target.form);
+ if(event.target.form?.id==='post-form'){
+   const input=event.target;
+   if(input.type==='file'&&Object.hasOwn(postGalleryFields,input.name)){
+     const file=input.files?.[0],{kind}=postGalleryFields[input.name];
+     if(!file||!postComposer||!galleryPilotAllowed()||state.busy)return;
+     try{
+       selectedMediaFile({[input.name]:file},input.name,kind);
+       postComposer.files[input.name]=file;
+       postComposer.error='';
+       render();
+     }catch(error){
+       input.value='';
+       showToast(error.message,true);
+     }
+     return;
+   }
+   savePostDraft(input.form);
+ }
  if(['format','timeZone'].includes(event.target.name)&&['event-form','event-edit-form'].includes(event.target.form?.id)){
    syncEventFormatFields(event.target.form);return;
  }
@@ -7825,6 +7895,10 @@ document.addEventListener('error',(event)=>{
 document.addEventListener('input',(event)=>{
  if(Object.hasOwn(sharedMediaFieldsLimits,event.target.name)){
    const form=event.target.form;
+   if(form?.id==='post-form'&&event.target.name==='photoDescription'){
+     const photo=form.querySelector('[data-post-file-preview="photoFile"] img');
+     if(photo)photo.alt=event.target.value.trim()||postGalleryFields.photoFile.previewLabel;
+   }
    form?.querySelector('[data-media-preview]')?.replaceChildren();
    const status=form?.querySelector('[data-media-preview-status]');
    if(status)status.textContent='';
@@ -7960,32 +8034,52 @@ document.addEventListener('submit',async(event)=>{
     }
     if(state.postEditor===editor&&state.modal==='edit-post')returnFromPostEditor();
   });return;
-  case 'post-form':await attempt(async()=>{
-    const content=val('content');
-    if(content.length>2000)return;
-    const uid=me(),key=postDraftKey(),originalDraft=readPostDraft(key);
-    const groupId=state.composingGroup,eventRecapId=state.composingRecapId,introduction=state.composingIntroduction;
-    if(eventRecapId){
-      const event=state.events.find(item=>item.id===eventRecapId);
-      if(!canComposeEventRecap(event)||event.groupId!==groupId)throw new Error('Este encontro não está mais disponível para publicar um relato.');
+  case 'post-form':{
+   if(state.modal!=='compose')return;
+   const editor=postComposer??={files:{}};
+   Object.assign(data,editor.files);
+   savePostDraft(form);
+   await attempt(async()=>{
+    editor.error='';
+    editor.progress=Object.keys(editor.files).length?'Enviando mídia…':'Publicando…';
+    render();
+    try{
+      const content=val('content');
+      if(content.length>2000)throw new Error('A publicação aceita até 2.000 caracteres.');
+      const uid=me(),key=postDraftKey(),originalDraft=readPostDraft(key);
+      const groupId=state.composingGroup,eventRecapId=state.composingRecapId,introduction=state.composingIntroduction;
+      if(eventRecapId){
+        const event=state.events.find(item=>item.id===eventRecapId);
+        if(!canComposeEventRecap(event)||event.groupId!==groupId)throw new Error('Este encontro não está mais disponível para publicar um relato.');
+      }
+      const destination=galleryPilotAllowed()?firebase.doc(col('posts')):null;
+      const media=destination?await readGalleryMedia(data,val,{},galleryBase(uid,destination.id)):readSharedMediaFields(val);
+      if(!content&&!media.photoUrl&&!media.videoUrl&&!media.photoAsset&&!media.videoAsset)throw new Error('Inclua texto, uma foto ou um vídeo.');
+      if(me()!==uid)return;
+      const mediaFields=Object.fromEntries(Object.entries(media).filter(([,value])=>value));
+      const payload={userId:uid,userName:myName(),userAvatar:state.profile.avatar,location:myLocation(),hobby:val('hobby'),content,...mediaFields,format:val('format'),likes:[],createdAt:now(),...(groupId?{groupId}:{}),...(eventRecapId?{eventRecapId}:{}),...(groupId&&introduction?{groupIntroduction:true}:{})};
+      if(editor.progress!=='Publicando…'){
+        editor.progress='Publicando…';
+        if(postComposer===editor)render();
+      }
+      if(destination)await writeGalleryMedia(galleryBase(uid,destination.id),{},media,()=>firebase.setDoc(destination,payload));
+      else await firebase.addDoc(col('posts'),payload);
+      const saved=readPostDraft(key);
+      if(key&&originalDraft?.content===data.content&&Object.keys(sharedMediaFieldsLimits).every(name=>originalDraft[name]===(data[name]||''))&&JSON.stringify(saved)===JSON.stringify(originalDraft))removePostDraft(key);
+      if(me()!==uid||postComposer!==editor||state.modal!=='compose')return;
+      if(groupId===state.invitedGroupId)state.invitedGroupId=null;
+      if(groupId===state.groupFirstStepsId&&introduction)state.groupFirstStepsId=null;
+      closeModal();setTab(groupId?'groups':'home');
+      if(groupId){state.selectedGroup=groupId;openModal('group-detail');}
+      showToast('Sua publicação está no ar!');
+    }catch(error){
+      if(postComposer===editor)editor.error=friendlyError(error);
+      else throw error;
+    }finally{
+      editor.progress='';
     }
-    const destination=galleryPilotAllowed()?firebase.doc(col('posts')):null;
-    const media=destination?await readGalleryMedia(data,val,{},galleryBase(uid,destination.id)):readSharedMediaFields(val);
-    if(!content&&!media.photoUrl&&!media.videoUrl&&!media.photoAsset&&!media.videoAsset)throw new Error('Inclua texto, uma foto ou um vídeo.');
-    if(me()!==uid)return;
-    const mediaFields=Object.fromEntries(Object.entries(media).filter(([,value])=>value));
-    const payload={userId:uid,userName:myName(),userAvatar:state.profile.avatar,location:myLocation(),hobby:val('hobby'),content,...mediaFields,format:val('format'),likes:[],createdAt:now(),...(groupId?{groupId}:{}),...(eventRecapId?{eventRecapId}:{}),...(groupId&&introduction?{groupIntroduction:true}:{})};
-    if(destination)await writeGalleryMedia(galleryBase(uid,destination.id),{},media,()=>firebase.setDoc(destination,payload));
-    else await firebase.addDoc(col('posts'),payload);
-    const saved=readPostDraft(key);
-    if(key&&originalDraft?.content===data.content&&Object.keys(media).every(name=>originalDraft[name]===(data[name]||''))&&JSON.stringify(saved)===JSON.stringify(originalDraft))removePostDraft(key);
-    if(me()!==uid)return;
-    if(groupId===state.invitedGroupId)state.invitedGroupId=null;
-    if(groupId===state.groupFirstStepsId&&introduction)state.groupFirstStepsId=null;
-    closeModal();setTab(groupId?'groups':'home');
-    if(groupId){state.selectedGroup=groupId;openModal('group-detail');}
-    showToast('Sua publicação está no ar!');
-  });return;
+   });return;
+  }
   case 'saved-note-form':await attempt(async()=>{
     const uid=me(),id=state.savedNotePostId,note=val('note');
     if(!uid||state.modal!=='edit-saved-note'||!state.savedIds.includes(id)||note.length>500)return;

@@ -4737,6 +4737,49 @@ test('the normal site offers gallery uploads only after the server opens access'
   assert.match(run('sharedMediaFields()'),/name="photoFile"/);
 });
 
+test('the composer keeps selected media and the local draft after an upload failure', async () => {
+  const handlers={},context=appContext(handlers,'https://www.hobbyhub.app.br/');
+  const stored=new Map();
+  context.localStorage={getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
+  context.photo=new File(['image'],'trilha.jpg',{type:'image/jpeg'});
+  context.document.querySelector=()=>null;
+  context.FormData=class {constructor(){return [['content','Minha trilha'],['hobby','Arte'],['format','text']];}};
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};state.profile={name:'Pessoa',avatar:'🌟'};
+    state.groups=[{id:'art',name:'Arte & Trilhas',members:['reader']}];
+    galleryPilotUid='reader';render=()=>{};showToast=()=>{};
+    state.composingGroup='art';openPostComposer();
+    const form={id:'post-form',dataset:{draftKey:postDraftKey()},elements:{
+      content:{value:'Minha trilha'},hobby:{value:'Arte'},format:{value:'text'}
+    }};
+    const uploads=[],posts=[];
+    firebase={collection:()=>({}),doc:()=>({id:'first'}),setDoc:async(_doc,post)=>posts.push(post)};
+    readGalleryMedia=async data=>{
+      uploads.push({photo:data.photoFile,progress:postComposer.progress});
+      if(uploads.length===1)throw new Error('O envio foi interrompido.');
+      return {photoAsset:'3f22248f-d15b-47cb-b264-c63ca0388034',photoUrl:'',photoDescription:''};
+    };
+  `);
+  assert.match(run('renderModal()'),/Publicando em[\s\S]*Arte &amp; Trilhas/);
+  handlers.change({target:{type:'file',name:'photoFile',files:[context.photo],form:run('form')}});
+  assert.match(run('renderModal()'),/Trocar foto[\s\S]*Remover foto[\s\S]*trilha.jpg/);
+  const submit=()=>handlers.submit({target:run('form'),preventDefault(){}});
+  await submit();
+  assert.equal(run('posts.length'),0);
+  assert.match(run('renderModal()'),/O envio foi interrompido\.[\s\S]*Tentar publicar novamente/);
+  assert.equal(run('postComposer.files.photoFile'),context.photo);
+  assert.equal(run('readPostDraft(postDraftKey()).content'),'Minha trilha');
+  await submit();
+  assert.equal(run('uploads[1].photo'),context.photo);
+  assert.equal(run('uploads[1].progress'),'Enviando mídia…');
+  assert.equal(run('posts[0].groupId'),'art');
+  assert.equal(stored.size,0);
+  await run("onAction({dataset:{action:'compose'}})");
+  assert.match(run('renderModal()'),/Publicando em[\s\S]*Feed geral/);
+  assert.equal(run('Object.keys(postComposer.files).length'),0);
+});
+
 test('gallery cleanup follows successful writes and preserves current uploads on uncertain failures', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/?piloto-galeria=1');
   const run=code=>vm.runInContext(code,context);
