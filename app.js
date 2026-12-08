@@ -1298,6 +1298,15 @@ function notificationButton(mobile=false){
  const badge=count?`<span class="unread-count" aria-hidden="true">${count}</span>`:'';
  return `<button class="${mobile?'circle-btn':'nav-btn'}" data-action="notifications" title="Notificações" aria-label="Notificações${count?', '+count+' não lidas':''}">${icon('bell')}${mobile?'':'<span>Notificações</span>'}${badge}</button>`;
 }
+function notificationIcon(type){
+ if(type==='now-mutual')return 'spark';
+ if((typeof type==='string'&&type.startsWith('event-'))||['saved-event-change','confirmed-event-cancellation'].includes(type))return 'calendar';
+ if(['direct-inbound','community-inbound','comment','comment-reply','followed-comment'].includes(type))return 'chat';
+ if(communityNoticeTypes.has(type)||type==='group-welcome')return 'users';
+ if(type==='follow')return 'user';
+ if(type==='testimonial')return 'heart';
+ return 'bell';
+}
 function renderNotifications(){
  const items=notificationItems();
  const unread=items.filter(item=>!isNotificationRead(item));
@@ -1309,7 +1318,7 @@ function renderNotifications(){
    const message={
      follow:actor+' começou a seguir você.',
      'direct-inbound':actor+' enviou uma mensagem direta.',
-     'now-mutual':'Sua sugestão no HobbyHub Now teve um aceite mútuo.',
+     'now-mutual':'Sua combinação no HobbyHub Now foi aceita pelas duas pessoas.',
      'community-inbound':item.mode==='global'?'Nova mensagem no chat global.':'Nova mensagem no chat da sua comunidade.',
      'followed-publication':actor+' fez uma nova publicação.',
      'group-publication':'Nova publicação em '+(group?.name||'uma comunidade')+'.',
@@ -1320,8 +1329,8 @@ function renderNotifications(){
      'group-welcome':(item.count===1?'1 pessoa deu':item.count+' pessoas deram')+' boas-vindas à sua apresentação.',
      'weekly-question':'Nova pergunta da semana em '+(group?.name||'uma comunidade')+'.',
      report:'Nova denúncia em '+(group?.name||'uma comunidade')+'.',
-     'poll-open':'Nova enquete em '+group?.name+' · '+item.poll?.question,
-     'poll-result':'Resultado da enquete em '+group?.name+' · '+item.poll?.question,
+     'poll-open':'Nova enquete em '+(group?.name||'uma comunidade')+(item.poll?.question?' · '+item.poll.question:''),
+     'poll-result':'Resultado da enquete em '+(group?.name||'uma comunidade')+(item.poll?.question?' · '+item.poll.question:''),
      'event-bulletin':'Recado do organizador · '+(state.events.find(event=>event.id===item.eventId)?.title||'Evento'),
      'event-seat':'Uma vaga está reservada para você · '+(state.events.find(event=>event.id===item.eventId)?.title||'Evento'),
      'event-hobby-alert':item.searchName?'Novo evento em '+item.searchName+' · '+item.eventTitle:'Novo encontro · '+item.eventTitle,
@@ -1334,20 +1343,28 @@ function renderNotifications(){
      'event-answer':'Sua pergunta foi respondida · '+(state.events.find(event=>event.id===item.eventId)?.title||'Evento')
    }[item.type];
    const label={follow:'Abrir perfil',comment:'Abrir comentários','comment-reply':'Ver resposta','followed-comment':'Ver comentário',testimonial:'Ver depoimentos','group-welcome':'Abrir apresentação','weekly-question':'Abrir conversa',report:'Abrir denúncias','poll-open':'Abrir enquete','poll-result':'Ver resultado','event-answer':'Ver resposta','event-seat':'Ver vaga','event-reminder':'Ver evento','event-hobby-alert':'Ver evento','event-bulletin':'Ler recado','saved-event-change':'Ver evento','confirmed-event-cancellation':'Ver evento','feedback-resolved':item.hasResolution?'Ver resposta':'Ver feedback','feedback-resumed':'Ver feedback','product-news':'Ver novidades'}[item.type];
-   const actionLabel=label||({ 'direct-inbound':'Abrir conversa','community-inbound':'Abrir chat','now-mutual':'Ver sugestão',
-     'followed-publication':'Abrir publicação','group-publication':'Abrir publicação' })[item.type];
+   const actionLabel=label||({ 'direct-inbound':'Abrir conversa','community-inbound':'Abrir chat','now-mutual':'Ver combinação',
+     'followed-publication':'Abrir publicação','group-publication':'Abrir publicação' })[item.type]||'Abrir aviso';
    const changes=item.event?eventChangeDescriptions(item.event).map(change=>`<li>${esc(change)}</li>`).join(''):'';
    const date=item.type==='product-news'?productNewsDate.format(item.time):when(item.time);
-   return `<div class="card" style="padding:12px"><p>${isUnread?'<strong>Novo · </strong>':''}${esc(message)}</p>${changes?`<ul class="mini" style="padding-left:20px">${changes}</ul>`:''}<div class="toggle-row" style="flex-wrap:wrap"><small>${date}</small><button class="text-action" data-action="open-notification" data-id="${esc(item.readKey)}">${actionLabel}</button>
-   ${item.searchId?`<button type="button" class="text-action" data-action="view-saved-event-search-news" data-id="${esc(item.searchId)}">Ver novidades</button>`:''}
-   ${isUnread?`<button class="text-action" data-action="read-notification" data-id="${esc(item.readKey)}" aria-label="Marcar como lida: ${esc(message)}">Marcar como lida</button>`:''}</div></div>`;
+   return `<article class="card notification-row${isUnread?' notification-unread':''}">
+   <button type="button" class="notification-open" data-action="open-notification" data-id="${esc(item.readKey)}">
+   <span class="notification-icon">${icon(notificationIcon(item.type))}</span>
+   <span class="notification-copy"><span class="notification-meta">${isUnread?'<strong>Nova</strong>':''}<small>${esc(date)}</small></span>
+   <span class="notification-message">${esc(message||'Nova atividade no HobbyHub')}</span>
+   <span class="notification-destination">${actionLabel} ${icon('arrow')}</span></span></button>
+   ${isUnread?`<button type="button" class="circle-btn notification-read" data-action="read-notification" data-id="${esc(item.readKey)}" title="Marcar como lida" aria-label="Marcar como lida: ${esc(message||'Nova atividade no HobbyHub')}">${icon('check')}</button>`:''}
+   ${changes?`<ul class="mini notification-changes">${changes}</ul>`:''}
+   ${item.searchId?`<button type="button" class="text-action notification-extra" data-action="view-saved-event-search-news" data-id="${esc(item.searchId)}">Ver novidades</button>`:''}
+   </article>`;
  }).join('');
- const options=[['all','Todas'],['unread','Não lidas']].map(([id,label])=>
-   `<button id="notification-filter-${id}" class="filter ${filter===id?'active':''}" data-action="notification-filter" data-value="${id}" aria-pressed="${filter===id}">${label}</button>`).join('');
- const emptyMessage=filter==='unread'?'Nenhuma notificação não lida.':'Nenhuma notificação por enquanto.';
- return modalWrap('Notificações',`<div class="form-stack"><button class="text-action" data-action="notification-settings">Configurar avisos</button>
- <div class="filters" role="group" aria-label="Filtrar notificações">${options}</div>
- ${unread.length?'<button class="btn btn-outline btn-small" data-action="read-notifications">Marcar todas como lidas</button>':''}
+ const options=[['unread','Novas'],['all','Todas']].map(([id,label])=>
+   `<button type="button" id="notification-filter-${id}" class="filter ${filter===id?'active':''}" data-action="notification-filter" data-value="${id}" aria-pressed="${filter===id}">${label}${id==='unread'&&unread.length?` <span class="notification-filter-count">${unread.length}</span>`:''}</button>`).join('');
+ const emptyMessage=filter==='unread'?'Você está em dia. Nenhuma notificação nova.':'Nenhuma notificação por enquanto.';
+ return modalWrap('Notificações',`<div class="notification-center">
+ <div class="notification-toolbar"><div class="notification-filters" role="group" aria-label="Filtrar notificações">${options}</div>
+ <button type="button" class="text-action" data-action="notification-settings">Configurar avisos</button></div>
+ ${unread.length?'<button type="button" class="text-action notification-mark-all" data-action="read-notifications">Marcar todas como lidas</button>':''}
  ${list||`<p class="tip">${emptyMessage}</p>`}</div>`);
 }
 const mobilePushCategories=Object.freeze({
@@ -6879,7 +6896,9 @@ async function onAction(btn) {
     await firebase.updateDoc(ref('posts',id),welcomed?{welcomedBy:firebase.arrayRemove(uid)}
       :{welcomedBy:firebase.arrayUnion(uid),welcomesChangedAt:firebase.serverTimestamp()});
   },'changingGroupWelcome');return;
-  case 'notifications':openModal('notifications');void refreshNowNotices();return;
+  case 'notifications':
+    if(state.modal!=='notification-settings')state.notificationFilter=notificationItems().some(item=>!isNotificationRead(item))?'unread':'all';
+    openModal('notifications');void refreshNowNotices();return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
@@ -6982,7 +7001,7 @@ async function onAction(btn) {
       setTab('profile');document.getElementById('received-testimonials')?.focus();return;
     }
     if(['comment','comment-reply','followed-comment','group-welcome'].includes(notice.type)&&state.posts.some(post=>post.id===notice.postId)){
-      openComments(notice.postId,['comment','group-welcome'].includes(notice.type)?'':notice.commentId);return;
+      openComments(notice.postId,notice.type==='group-welcome'?'':notice.commentId||'');return;
     }
     if(notice.type==='weekly-question'&&state.posts.some(post=>post.id===notice.postId)){
       openComments(notice.postId);return;

@@ -125,7 +125,7 @@ test('the Now notification opens and highlights the exact mutual suggestion', as
       :{state:'mutual',peer:'peer'};
     nowNotices=[{matchId:'selected',groupId:'photo',actorId:'peer',createdAt:Date.now(),expiresAt:Date.now()+60000}];
   `);
-  assert.match(run('renderNotifications()'), /teve um aceite mútuo/);
+  assert.match(run('renderNotifications()'), /foi aceita pelas duas pessoas[\s\S]*Ver combinação/);
   const key=run("notificationItems().find(item=>item.type==='now-mutual').readKey");
   await run(`onAction({dataset:{action:'open-notification',id:${JSON.stringify(key)}}})`);
   assert.equal(focused,true);
@@ -1388,9 +1388,10 @@ test('unread notifications can be marked individually without opening the conten
     ];
     state.members=[{uid:'a',name:'Ana'},{uid:'b',name:'Bruno'}];
   `,context);
-  await vm.runInContext("onAction({dataset:{action:'notification-filter',value:'unread'}})",context);
+  await vm.runInContext("onAction({dataset:{action:'notifications'}})",context);
   await vm.runInContext("onAction({dataset:{action:'read-notification',id:'first:10'}})",context);
   const unread=vm.runInContext('renderNotifications()',context);
+  assert.match(unread,/id="notification-filter-unread"[^>]*aria-pressed="true">Novas/);
   assert.doesNotMatch(unread,/Ana começou/);
   assert.match(unread,/Bruno começou/);
   assert.match(vm.runInContext('notificationButton()',context),/2 não lidas/);
@@ -1399,7 +1400,7 @@ test('unread notifications can be marked individually without opening the conten
   assert.match(all,/Ana começou/);
   assert.equal((all.match(/data-action="read-notification"/g)||[]).length,2);
   await vm.runInContext("onAction({dataset:{action:'read-notifications'}});state.notificationFilter='unread';",context);
-  assert.match(vm.runInContext('renderNotifications()',context),/Nenhuma notificação não lida/);
+  assert.match(vm.runInContext('renderNotifications()',context),/Nenhuma notificação nova/);
 });
 
 test('notification read sync merges older browser reads with the account and retries failures', async () => {
@@ -1746,6 +1747,9 @@ test('comment replies sit under their parent and open from the privacy-aware bel
   assert.match(vm.runInContext('renderNotifications()',context),/respondeu ao seu comentário/);
   await vm.runInContext("onAction({dataset:{action:'open-notification',id:'notice:10'}})",context);
   assert.equal(vm.runInContext('state.openedReply',context),'post:child');
+  vm.runInContext("state.notifications=[{id:'comment',type:'comment',actorId:'author',postId:'post',commentId:'parent',createdAt:11}]",context);
+  await vm.runInContext("onAction({dataset:{action:'open-notification',id:'comment:11'}})",context);
+  assert.equal(vm.runInContext('state.openedReply',context),'post:parent');
 });
 
 test('the comment author can edit in place without changing the conversation order', async () => {
