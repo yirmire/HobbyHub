@@ -36,6 +36,7 @@ test('general rollout delivers a new Now match outside the pilot to its designat
 test('Now sends only to eligible recipient devices and respects muted communities and blocks', async () => {
   const sends=[];
   const preferences=new Set();
+  const ageRestricted=new Set();
   let choices;
   const devices=['first','second','outsider'].map(uid=>({uid,token:uid+'-device',updatedAt:{toMillis:()=>Date.now()}}));
   const query={where:(_field,_op,uids)=>({orderBy:()=>({limit:()=>({get:async()=>({docs:devices.filter(device=>uids.includes(device.uid)).map(data=>({data:()=>data}))})})})})};
@@ -48,8 +49,14 @@ test('Now sends only to eligible recipient devices and respects muted communitie
     exists:preferences.has(ref.path||ref),
     data:()=>ref==='public/data/members/first/notificationSettings/main'?choices:undefined
   }))};
-  const send=createMobilePushSender(db,{sendEachForMulticast:async payload=>sends.push(payload)},'project');
+  const send=createMobilePushSender(db,{sendEachForMulticast:async payload=>sends.push(payload)},'project',async uid=>!ageRestricted.has(uid));
   const notice={kind:'now',actor:'second',recipient:'first',groupId:'group',matchId:'a'.repeat(64),expiresAt:Date.now()+50000};
+  for(const uid of ['first','second']){
+    ageRestricted.add(uid);
+    await send(notice);
+    ageRestricted.delete(uid);
+  }
+  assert.equal(sends.length,0);
   await send(notice);
   assert.deepEqual(sends[0].tokens,['first-device']);
   preferences.add('public/data/members/first/mutedCommunities/group');
@@ -100,7 +107,7 @@ test('direct notifications only reach the other participant and honor block and 
       { data: () => undefined }, { exists: blocked }, { data: () => muted ? { muted: true } : undefined }, { exists: false }
     ]
   };
-  const send = createMobilePushSender(db, { sendEachForMulticast: async payload => sends.push(payload) }, 'project');
+  const send = createMobilePushSender(db, { sendEachForMulticast: async payload => sends.push(payload) }, 'project', async () => true);
   const notification = { kind:'direct', actor:'sender', threadId:'thread', tag:'direct-thread' };
   await send(notification);
   assert.deepEqual(sends[0].tokens, ['peer-device']);
@@ -135,7 +142,7 @@ test('mobile category preferences affect only their matching notifications and d
         path.startsWith('localChatMemberships/') ? { cityId: 'city' } : undefined
     }))
   };
-  const send = createMobilePushSender(db, { sendEachForMulticast: async () => { sent = true; } }, 'project');
+  const send = createMobilePushSender(db, { sendEachForMulticast: async () => { sent = true; } }, 'project', async () => true);
   const byCategory = { pushDirect: ['direct'], pushFeed: ['post'], pushCommunities: ['group', 'local'], pushGlobal: ['global'] };
   const kinds = Object.values(byCategory).flat();
   async function delivery(kind) {

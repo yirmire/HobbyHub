@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { seedAdultAccess } from './adult-access-fixture.mjs';
 
 const { FIREBASE_AUTH_EMULATOR_HOST: authHost, FIRESTORE_EMULATOR_HOST: storeHost, GCLOUD_PROJECT: project } = process.env;
 assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
@@ -17,7 +18,9 @@ async function signUp() {
     })
   });
   assert.equal(response.status, 200);
-  return response.json();
+  const account = await response.json();
+  await seedAdultAccess(account.localId);
+  return account;
 }
 
 const [sender, recipient, other] = await Promise.all([signUp(), signUp(), signUp()]);

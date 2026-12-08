@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { seedAdultAccess } from './adult-access-fixture.mjs';
 
 const { FIRESTORE_EMULATOR_HOST: store, FIREBASE_AUTH_EMULATOR_HOST: auth, GCLOUD_PROJECT: demo } = process.env;
 assert.match(store || '', /^127\.0\.0\.1:\d+$/);
@@ -30,6 +31,7 @@ async function account() {
 const owner = await account();
 const reviewer = await account();
 const other = await account();
+await Promise.all([owner, reviewer, other].map(account => seedAdultAccess(account.localId)));
 const request = root + '/accountClosureRequests/' + owner.localId;
 const marker = root + '/closedAccounts/' + owner.localId;
 const role = root + '/accountClosureReviewers/' + reviewer.localId;

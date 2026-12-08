@@ -1,0 +1,9 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{object=**} {
+      // Private audio and gallery use the existing Cloud Functions and IAM.
+      allow read, write: if false;
+    }
+  }
+}

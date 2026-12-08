@@ -1,0 +1,59 @@
+# Acesso 18+ no HobbyHub
+
+**PR de desenvolvimento. A publicação destas regras e funções bloquearia as áreas privadas para todas as contas sem uma aprovação válida. A emissão de aprovações depende do contrato de servidor do Kai e ainda não está disponível nesta branch.**
+
+## Compatibilidade e escopo do Kai
+
+- A página do Kai informa que o plano inclui aferição de idade, com gratuidade para os primeiros 10.000 usuários ativos por mês por aplicativo e cobrança de US$ 0,02 por usuário adicional. Os termos contam IDs de sessão distintos em produção, inclusive quando um usuário recebe um novo ID. O modo de teste fica fora da contagem. Antes de qualquer uso real, confirme no painel ou com o suporte se há um limite rígido que impeça cobrança. [Página do Kai](https://k-id.com/products/kai) · [Termos do Kai](https://www.k-id.com/kai/terms-of-service)
+- O pacote publicado `@k-id/core-react@1.0.0` requer React e React DOM 18 ou 19. O HobbyHub usa HTML, CSS e JavaScript nativos no GitHub Pages, com imports do Firebase por CDN. Uma montagem isolada do React seria tecnicamente possível, com um passo de empacotamento ou equivalente. Nenhuma dependência React foi instalada. [Pacote npm](https://www.npmjs.com/package/@k-id/core-react) · [SDK oficial](https://github.com/kidentify/k-id-core-sdk-react)
+- O SDK documenta fluxo para produtos exclusivos para adultos, confirmação pela idade civil da jurisdição, `verifiedAge` e `verifiedAt` na sessão do cliente, e `onClaim(claimToken)` para resultados aprovados **ou pendentes**. O callback, o ID de sessão, a confirmação de e-mail e a idade declarada são insuficientes para conceder acesso. O contrato público consultado não descreve como resgatar no servidor o token de uso único do **Kai gratuito**, como vincular o resultado à tentativa e ao UID, ou como obter uma confirmação de 18+ com aferição suficiente para a política do HobbyHub. A capacidade do produto de devolver essa decisão ao backend permanece por confirmar. [SDK oficial](https://github.com/kidentify/k-id-core-sdk-react)
+- O portal público de documentação e o catálogo oficial de habilidades descrevem CDK e AgeKit+, inclusive endpoints, webhooks e credenciais próprios. Nenhum desses contratos foi utilizado como evidência de disponibilidade no Kai gratuito. O SDK React documenta que suas chamadas de navegador são assinadas para a URL do Kai e devem chegar diretamente ao provedor. [Documentação](https://docs.k-id.com/) · [Agent Skills](https://docs.k-id.com/get-started/agent-skills) · [Repositório das habilidades](https://github.com/kidentify/skills)
+
+## Arquitetura e controles
+
+| Superfície | Arquitetura e controle desta branch |
+| --- | --- |
+| Cadastro e autenticação | Firebase Authentication com e-mail e senha, confirmação de e-mail, recuperação e observação de sessão. A autenticação permite consultar a própria elegibilidade. A criação ou migração do perfil, os listeners de dados e o registro de push começam apenas depois da confirmação do servidor. A regra vale para contas novas e existentes. |
+| Feed, perfis, comunidades, eventos e mensagens | As regras do Firestore mantêm as verificações existentes de autoria, participação, moderação e encerramento. A função comum de autorização também exige elegibilidade vigente, inclusive em chamadas diretas ao Firestore. A coleção `adultAccess` permite apenas leitura individual pelo titular autenticado com conta ativa. A criação e alteração por clientes são negadas. |
+| Áudio, galeria e HobbyHub Now | As três Cloud Functions HTTP verificam a conta Firebase e consultam sua elegibilidade. O banco separado do Now permanece reservado ao servidor por regras e IAM. App Check continua conforme a configuração de cada função. Push verifica a elegibilidade do autor e do destinatário, inclusive para aparelhos registrados anteriormente. |
+| Storage e links | As regras do Storage negam acesso direto de clientes. As funções existentes leem e escrevem objetos privados com IAM. URLs externas já publicadas estão sob o controle dos seus hospedeiros. |
+| Privacidade e suporte | Conta autenticada sem aprovação ainda pode exercer direitos pelo canal de privacidade. O Firestore conserva o acesso do titular autenticado à própria solicitação de encerramento e permite abri-la com e-mail confirmado. A tela de bloqueio oferece o contato de suporte. |
+
+O registro de autorização guarda apenas a versão da política e o vencimento (`policyVersion` e `validUntil`), no documento de chave igual ao UID do Firebase. A expiração exige uma confirmação nova. A remoção do registro revoga a permissão. O navegador ignora resultados locais pendentes ou em cache, encerra os listeners privados quando perde autorização e mostra estados em português usando a interface do HobbyHub. A branch não recebe nem armazena data de nascimento, imagem facial, documento ou payload do provedor. O cadastro Firebase existente coleta e-mail antes da aferição. Nome e cidade fornecidos no cadastro ficam em memória até a criação do perfil e precisam ser preenchidos no perfil se a página for fechada antes dessa etapa.
+
+## O que confirmar no painel Kai
+
+1. Abra o produto HobbyHub no [portal do k-ID](https://portal.k-id.com), em modo de teste, e confirme que ele está no plano gratuito. Use a chave publicável `kgp_test_…` e autorize a origem exata da aplicação de teste, com esquema, host e porta. Reserve as origens `https://hobbyhub.app.br` e `https://www.hobbyhub.app.br` para o ambiente ao qual elas realmente pertencem. O frontend atual e as Functions usam `www` em pontos como links e CORS, então confirme o redirecionamento e a origem efetiva antes de liberar o domínio.
+2. Confirme se o painel permite marcar o produto como exclusivo para adultos e se o Kai gratuito oferece um sinal com limiar **18+** no Brasil e nos demais mercados atendidos. Peça os métodos de aferição disponíveis, seu nível de garantia e os casos de teste oficiais, incluindo idade limítrofe, rejeição e tentativa inconclusiva.
+3. Obtenha a instrução oficial do painel para o backend. Confirme autenticação, ambiente, identificador do produto, validade, uso único, como associar a prova ao UID e se o resultado distingue aferição de autodeclaração. Confirme como receber ou consultar revogações e como renovar a aferição. Compartilhe a documentação com a equipe pelo repositório e configure credenciais pelo cofre.
+4. Revise o catálogo de capacidades, e-mail de suporte, ícone, política de privacidade e termos com base no fluxo real do produto. Confirme a separação de test e live e se existe uma trava para manter o uso gratuito. As instruções deste PR usam exclusivamente teste.
+
+## Segredos e próximo passo técnico
+
+A aprovação só deve ser emitida por uma função de backend após validação do provedor. A função deverá autenticar o usuário Firebase, vincular a tentativa ao UID antes de iniciar o fluxo, aceitar somente uma confirmação aferida de 18+ para o produto e ambiente de teste e consumir a prova de maneira atômica com a gravação da aprovação. Defina expiração, cancelamento, limite de tentativas e revisão de fraude sem reter o payload. Caso o provedor documente webhooks para este plano, valide assinatura no corpo bruto e idempotência. Falha de rede, prova inválida, resultado pendente e cancelamento devem manter a conta restrita. O prazo de validade e o tratamento de falsos resultados precisam ser definidos com o provedor e com a política aprovada.
+
+Se o contrato oficial exigir um segredo, crie-o **somente no projeto Firebase de desenvolvimento**. Use um nome interno como `KAI_SERVER_CREDENTIAL`, apresentado abaixo como exemplo, e forneça o valor no prompt da CLI. Vincule-o com `defineSecret` somente à futura função verificadora, com acesso de Secret Manager restrito à identidade de execução. Faça o mesmo com o segredo de webhook apenas se o plano o documentar. Aplique o procedimento de rotação do provedor e revogue a versão antiga após a troca. [Firebase Secret Manager](https://firebase.google.com/docs/functions/config-env#secret-manager)
+
+```sh
+npx firebase-tools functions:secrets:set KAI_SERVER_CREDENTIAL --project ID_DO_PROJETO_DE_DESENVOLVIMENTO
+```
+
+A chave `kgp_test_…` é publicável e tem restrição de origem. Segredos, tokens de resultado e provas não devem entrar no Git, no HTML, no JavaScript público, em URLs ou em logs. Nenhum segredo foi criado neste trabalho. Antes de configurar recursos Google Cloud fora dos emuladores, confirme o plano de faturamento existente, quotas e custos. Consultas de regras a documentos adicionais e verificações do push podem aumentar leituras e latência.
+
+## Riscos e obrigações da HobbyHub
+
+- **LGPD.** Determine a base legal de cada operação, documente finalidade, necessidade e retenção, mantenha registro das operações e avalie um RIPD. Confirme os papéis de controlador e operador, suboperadores, local de tratamento, salvaguardas para transferências internacionais, descarte e atendimento a direitos. O tratamento eventual de biometria ou documento pelo provedor exige avaliação própria, ainda que a HobbyHub só receba o resultado. Avalie a base para dados sensíveis quando aplicável e o melhor interesse no tratamento que alcance menores. Mantenha canal de contestação e revisão de negativa automatizada, além de processo de resposta e comunicação de incidentes. [LGPD](https://www.lexml.gov.br/urn/urn:lex:br:federal:lei:2018-08-14;13709) · [Termos do Kai e tratamento de dados](https://www.k-id.com/kai/terms-of-service)
+- **ECA Digital.** Avalie se a HobbyHub é de acesso provável por crianças e adolescentes apesar da política 18+. Analise os riscos de conteúdo, mensagens, comunidades, mídia e encontros. Valide a confiabilidade, proporcionalidade, acessibilidade e resistência à fraude do método, inclusive perto do limiar, e revise deveres de prevenção, denúncia, moderação e transparência com assessoria jurídica. Uma política de acesso 18+ requer controles efetivos e acompanhamento das orientações da ANPD. [Lei 15.211/2025](https://www.lexml.gov.br/urn/urn:lex:br:federal:lei:2025-09-17;15211) · [Decreto 12.880/2026 e orientações da ANPD](https://www.gov.br/anpd/pt-br/assuntos/eca-digital)
+- **Controles fora do Git.** Verifique, em ambiente autorizado, as regras publicadas de cada bucket, IAM, URLs assinadas, tokens de download Firebase e o acesso público do Google Cloud Storage. Regras Firebase não substituem IAM. Revise URLs externas antigas e retire links públicos ou transfira seu conteúdo para armazenamento privado quando a política exigir. Uma revogação futura não recolhe conteúdo guardado por usuários ou notificações já entregues.
+- **Migração.** Atualize termos e aviso de privacidade antes de encaminhar pessoas para o provedor. Planeje a comunicação e revalidação das contas existentes, exclusão de dados de contas restritas e acesso aos canais de suporte. Confirme que os fluxos de perfil e moderação funcionam no ambiente de desenvolvimento e que as regras, Functions e frontend serão ativados de forma coordenada após o teste do provedor.
+
+## Como testar localmente
+
+```sh
+node --check app.js
+node --test tests/*.test.mjs
+npm ci --prefix functions
+npx firebase-tools emulators:exec --only auth,firestore,storage --project demo-hobbyhub 'node tests/adult-access.emulator.mjs && node tests/messages.emulator.mjs && node tests/account-closure.emulator.mjs && node tests/hobbyhub-now-live-flow.emulator.mjs'
+```
+
+Os registros de aprovação dos testes são sintéticos e só podem ser semeados no emulador local com projeto `demo-*`. Os testes cobrem acesso de conta elegível, ausência de aprovação, resultado inválido, cópia da aprovação entre contas, acesso direto, expiração, renovação, revogação e indisponibilidade da consulta usada pelas funções. A reutilização do token real do Kai e os resultados adulto, menor, cancelado e inconclusivo no provedor seguem pendentes. A aprovação real e a liberação para produção dependem desses testes.

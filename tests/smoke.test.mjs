@@ -18,6 +18,16 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
+test('the age restriction screen preserves the brand and offers support without a provider result', () => {
+  const context = appContext();
+  const run = code => vm.runInContext(code, context);
+  assert.match(run("renderAdultAccess('required')"), /brand\/logo\.svg[\s\S]*18 anos ou mais[\s\S]*privacidade\.html/);
+  assert.match(run("renderAdultAccess('expired')"), /Sua confirmação venceu/);
+  assert.match(run("renderAdultAccess('unavailable')"), /Consultar novamente/);
+  assert.match(run("renderAdultAccess('denied')"), /Acesso não autorizado/);
+  assert.match(run("renderAdultAccess('checking')"), /role="status"/);
+});
+
 test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];

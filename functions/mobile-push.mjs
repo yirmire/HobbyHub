@@ -40,12 +40,12 @@ export function pushMessage(kind, tag, tokens, {matchId, ttl = 3600} = {}) {
   };
 }
 
-export function createMobilePushSender(db, messaging, project) {
+export function createMobilePushSender(db, messaging, project, isAdult) {
   const root = db.collection('artifacts').doc(project);
   const devices = root.collection('mobilePushDevices');
   const member = uid => root.doc('public/data/members/' + uid);
   return async function send({ kind, actor, groupId, threadId, cityId, tag, recipient, matchId, expiresAt }) {
-    if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor)) return;
+    if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor) || !await isAdult(actor)) return;
     let recipients;
     if (kind === 'direct') {
       if (!validId.test(threadId || '')) return;
@@ -85,6 +85,7 @@ export function createMobilePushSender(db, messaging, project) {
         });
         const accountIds = [...new Set(eligible.map(device => device.uid))];
         const preferences = new Map(await Promise.all(accountIds.map(async uid => {
+          if (!await isAdult(uid)) return [uid, false];
           const refs = [member(uid).collection('notificationSettings').doc('main'), member(uid).collection('blocked').doc(actor)];
           if (kind === 'direct') refs.push(member(uid).collection('privateMuted').doc(threadId), member(actor).collection('blocked').doc(uid));
           if (kind === 'group') refs.push(member(uid).collection('mutedCommunities').doc(groupId));

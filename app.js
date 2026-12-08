@@ -12,6 +12,7 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+let adultAccess=null;
 const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
@@ -837,7 +838,11 @@ async function init() {
       firebase.connectAuthEmulator(auth,'http://127.0.0.1:9099');
       firebase.connectFirestoreEmulator(db,'127.0.0.1',8080);
     }
-    firebase.onAuthStateChanged(auth,async(user)=>{
+    let accessUnsubscribe;
+    let accessTimer;
+    let sessionVersion=0;
+    async function setApplicationUser(user){
+      const version=++sessionVersion;
       const justSignedUp=Boolean(user&&state.pendingSignup);
       unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
@@ -882,7 +887,7 @@ async function init() {
       state.pinnedDirectThreads=[];state.directThreadFilter='all';state.directThreadSearch='';state.manualUnreadThreads.clear();state.mutedDirectThreads.clear();state.directMuteMenu=null;clearTimeout(state.directMuteTimer);state.archivedDirectThreads.clear();state.latestInboundAt.clear();state.privateReadAt.clear();state.pendingReads=new Set();
       if(user){try{
         const profile=await ensureMember(user);
-        if(me()!==user.uid)return;
+        if(version!==sessionVersion)return;
         state.profile=profile;state.pendingSignup=null;startSession();
         void refreshNowNotices();
         if(user.emailVerified)nowNoticeTimer=setInterval(()=>{
@@ -891,8 +896,44 @@ async function init() {
         if(operationsPage)void loadOperationsAccess();
         renewMobilePush(user.uid);
         if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
-      }catch(error){console.error(error);state.alerts=[`Não foi possível abrir seu perfil: ${friendlyError(error)}`];}}
+      }catch(error){
+        if(version!==sessionVersion)return;
+        console.error(error);state.alerts=[`Não foi possível abrir seu perfil: ${friendlyError(error)}`];
+      }}
       state.boot=false;render();
+    }
+    firebase.onAuthStateChanged(auth,user=>{
+      accessUnsubscribe?.();
+      clearTimeout(accessTimer);
+      adultAccess=user?{status:'checking'}:null;
+      const access=adultAccess;
+      void setApplicationUser(null);
+      if(!user)return;
+      function updateAccess(status,validUntil){
+        if(adultAccess!==access)return;
+        clearTimeout(accessTimer);
+        const previous=access.status;
+        access.status=status;
+        if(status==='approved'){
+          const wait=Math.min(2147483647,validUntil-Date.now());
+          accessTimer=setTimeout(()=>{
+            if(Date.now()>=validUntil)updateAccess('expired');
+            else updateAccess('approved',validUntil);
+          },Math.max(0,wait));
+          if(previous!=='approved'){
+            showToast('Maioridade confirmada.');
+            void setApplicationUser(user);
+          }
+        }else if(previous==='approved')void setApplicationUser(null);
+        else render();
+      }
+      accessUnsubscribe=firebase.onSnapshot(firebase.doc(db,'adultAccess',user.uid),{includeMetadataChanges:true},snapshot=>{
+        if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){updateAccess('unavailable');return;}
+        const data=snapshot.data();
+        const validUntil=data?.validUntil?.toMillis?.();
+        if(data?.policyVersion!==1||Object.keys(data).length!==2||!Number.isFinite(validUntil)){updateAccess('required');return;}
+        updateAccess(validUntil>Date.now()?'approved':'expired',validUntil);
+      },error=>updateAccess(error.code==='permission-denied'?'denied':'unavailable'));
     },(error)=>{state.boot=false;state.initError=friendlyError(error);render();});
   } catch(error) {console.error(error);state.boot=false;state.initError='Não foi possível conectar ao Firebase. Verifique sua internet e tente recarregar.';render();}
 }
@@ -914,6 +955,7 @@ function renderAuth() {
     <div class="eyebrow">BEM-VINDO AO HOBBYHUB</div>
     <h2>${recovering?'Recuperar acesso':register?'Crie seu espaço.':'Que bom ter você aqui!'}</h2>
     <p>${recovering?'Digite seu e-mail. Enviaremos um link para redefinir sua senha.':register?'Comece pelas coisas que te fazem feliz.':'Entre para reencontrar sua comunidade.'}</p>
+    ${recovering?'':'<p>A comunidade é exclusiva para pessoas com 18 anos ou mais. Você precisará confirmar sua maioridade.</p>'}
     <form id="${recovering?'reset-form':'auth-form'}" data-draft="true" class="form-stack">
     ${register?`<div class="field"><label for="register-name">Seu nome</label><input class="input" id="register-name" name="name" maxlength="60" required autocomplete="name" placeholder="Como podemos chamar você?"></div>
     <div class="field"><label for="register-location">Sua cidade</label><input class="input" id="register-location" name="location" required maxlength="90" autocomplete="address-level2" placeholder="Ex.: Nova Friburgo"><small class="mini muted">Sua cidade fica privada e permite encontrar sua sala local.</small></div>`:''}
@@ -928,6 +970,30 @@ function renderAuth() {
     <div class="auth-switch"><button data-action="theme">${icon(state.dark?'sun':'moon')} ${state.dark?'Tema claro':'Tema escuro'}</button></div>
   </div></section>
   <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="Amigos conversam ao pôr do sol." width="1448" height="1086" decoding="async">
+  </div>`;
+}
+function renderAdultAccess(status){
+  const [title,description]={
+    checking:['Consultando sua verificação','Aguarde enquanto consultamos a situação da sua conta.'],
+    required:['Verificação de idade necessária','O HobbyHub é exclusivo para pessoas com 18 anos ou mais. Sua conta ainda não tem uma confirmação válida. O início da verificação está indisponível.'],
+    expired:['Atualize sua verificação de idade','Sua confirmação venceu. O acesso ficará bloqueado até uma nova confirmação. O início da verificação está indisponível.'],
+    denied:['Acesso não autorizado','Não conseguimos confirmar a elegibilidade desta conta. Se precisar de ajuda, fale com o suporte.'],
+    unavailable:['Não foi possível consultar sua verificação','Confira sua conexão e tente novamente. O acesso permanece bloqueado até a confirmação.']
+  }[status];
+  return `<div class="auth-shell illustrated-entry"><section class="entry-intro">
+    ${brand()}<h1>Onde paixões viram conexões.</h1>
+  </section><section class="auth-right"><div class="auth-box">
+    <h2>${title}</h2><p role="status">${description}</p>
+    <p>O HobbyHub não solicita fotos do rosto nem documentos por esta página. Para exercer seus direitos sobre sua conta, use o canal de privacidade.</p>
+    ${status==='checking'?'':'<button class="btn btn-primary" data-action="reload">Consultar novamente</button>'}
+    ${auth?.currentUser?.email&&!auth.currentUser.emailVerified?`<div class="auth-switch">
+      <button data-action="verify-account-email">Enviar confirmação de e-mail</button>
+      <button data-action="refresh-account-email">Já confirmei meu e-mail</button>
+    </div>`:''}
+    <div class="auth-switch"><button data-action="logout">Sair da conta</button></div>
+    <nav class="auth-legal" aria-label="Informações legais"><a href="./privacidade.html">Política de Privacidade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
+  </div></section>
+  <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="" width="1448" height="1086" decoding="async">
   </div>`;
 }
 function watchReportNotices() {
@@ -5786,6 +5852,7 @@ function render() {
  privateMediaUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
+ adultAccess&&adultAccess.status!=='approved'?renderAdultAccess(adultAccess.status):
  !state.user?renderAuth():renderLayout();
  restoreDrafts();
  const nextModal=container.querySelector('.modal');
@@ -7091,15 +7158,15 @@ async function onAction(btn) {
     const user=auth.currentUser;
     if(!user?.email||user.emailVerified)return;
     await sendAccountVerification(user);
-    if(me()===user.uid)showToast('Link de confirmação enviado.');
+    if(auth.currentUser?.uid===user.uid)showToast('Link de confirmação enviado.');
   },'changingEmailVerification');return;
   case 'refresh-account-email':await attempt(async()=>{
     const user=auth.currentUser;
     if(!user)return;
     await user.reload();
     await user.getIdToken(true);
-    if(me()!==user.uid)return;
-    updateFeedbackAdminAccess();
+    if(auth.currentUser?.uid!==user.uid)return;
+    if(me()===user.uid)updateFeedbackAdminAccess();
     showToast(user.emailVerified?'E-mail confirmado.':'Seu e-mail ainda aguarda confirmação.');
   },'changingEmailVerification');return;
   case 'open-contact-requests':if(contactPilot.enabled)openModal('contact-requests');return;
@@ -7563,7 +7630,8 @@ async function onAction(btn) {
     return;
   }
   case 'logout':await attempt(async()=>{
-    try{await disableMobilePush(me());}catch{ /* O aparelho pode estar offline. */ }
+    if(me())try{await disableMobilePush(me());}catch{ /* O aparelho pode estar offline. */ }
+    state.pendingSignup=null;
     unsubscribeAll();await firebase.signOut(auth);showToast('Você saiu da sua conta. Até logo!');
   });return;
   case 'follow':await attempt(async()=>{
@@ -8107,7 +8175,7 @@ document.addEventListener('submit',async(event)=>{
         showToast('Conta criada. Enviamos um link para confirmar seu e-mail.');
       }catch(error){
         console.warn('HobbyHub: falha no envio da confirmação de e-mail.',error);
-        showToast('Conta criada. Use Enviar confirmação no seu perfil.',true);
+        showToast('Conta criada. Use Enviar confirmação de e-mail para tentar de novo.',true);
       }
     }
   });return;
