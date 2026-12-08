@@ -1917,6 +1917,8 @@ test('saved collections filter the existing library and allow a post in multiple
   vm.runInContext("state.selectedSavedCollection='photo';state.savedSearch='camera'",context);
   assert.match(vm.runInContext('renderSaved()',context),/Câmera analógica/);
   assert.doesNotMatch(vm.runInContext('renderSaved()',context),/Salvo antigo/);
+  await vm.runInContext("onAction({dataset:{action:'saved-post-options',id:'p'}})",context);
+  assert.match(vm.runInContext('renderModal()',context),/Organizar em coleções[\s\S]*Remover dos salvos/);
   await vm.runInContext("onAction({dataset:{action:'manage-saved-collections',id:'p'}})",context);
   assert.match(vm.runInContext('renderModal()',context),/aria-pressed="true"[^>]*>Fotografia/);
   await vm.runInContext("onAction({dataset:{action:'toggle-saved-collection',id:'weekend'}})",context);
@@ -1949,6 +1951,31 @@ test('exports contain private notes and clean links for all saved posts or just 
   assert.equal(selected.name,'hobbyhub-colecao.txt');
   assert.match(selected.file,/^Receitas[\s\S]*Pôr menos açúcar/);
   assert.doesNotMatch(selected.file,/#post=other|#post=missing/);
+});
+
+test('saved cards keep opening content separate from removal and show saved events independently', async () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  run(`
+    state.user={uid:'reader'};state.tab='saved';state.eventsLoaded=true;
+    state.posts=[{id:'p',content:'Uma foto de sábado'}];state.savedIds=['p'];
+    state.events=[{id:'kept',title:'Oficina salva',date:'2099-01-01'},{id:'other',title:'Evento de fora',date:'2099-01-02'}];
+    state.savedEventDates.set('kept',1);
+    render=()=>{};showToast=()=>{};
+    const removed=[];let opened='';
+    openComments=id=>{opened=id;};
+    firebase={doc:(_db,...parts)=>parts.join('/'),deleteDoc:async path=>removed.push(path),setDoc:async()=>{throw new Error('Não deve salvar novamente');}};
+  `);
+  assert.match(run('renderSaved()'),/data-action="comments" data-id="p"[\s\S]*Abrir publicação[\s\S]*data-action="saved-post-options" data-id="p"/);
+  await run("onAction({dataset:{action:'comments',id:'p'}})");
+  assert.equal(run('opened'),'p');
+  await run("onAction({dataset:{action:'saved-post-options',id:'p'}})");
+  run('state.savedIds=[]');
+  await run("onAction({dataset:{action:'save',id:'p'}})");
+  assert.match(run('removed[0]'),/\/members\/reader\/saved\/p$/);
+  await run("onAction({dataset:{action:'saved-view',value:'events'}})");
+  assert.match(run('renderSaved()'),/Oficina salva/);
+  assert.doesNotMatch(run('renderSaved()'),/Evento de fora|Uma foto de sábado/);
 });
 
 test('a saved note is searchable inside its collections and saves only on the private record', async () => {
@@ -3188,7 +3215,10 @@ test('saved reading status updates only the saved record and filters unread post
   assert.deepEqual(writes[0][1],{read:true});
   vm.runInContext("state.readSavedPosts.add('first')",context);
   const list=()=>vm.runInContext('renderSaved()',context);
-  assert.match(list(),/Marcar para ler/);
+  assert.match(list(),/>Lida</);
+  await invoke('saved-post-options','first');
+  assert.match(vm.runInContext('renderModal()',context),/Marcar para ler/);
+  await invoke('return-to-post');
   await invoke('toggle-saved-reading-filter');
   assert.doesNotMatch(list(),/Pintura a óleo/);
   assert.match(list(),/Outra pintura/);

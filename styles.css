@@ -193,6 +193,30 @@
 .notification-changes,.notification-extra{grid-column:1 / -1;margin:0 8px 4px}
 .notification-extra{justify-self:start}
 .notification-center button:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.saved-views,.saved-collection-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.saved-views{margin-bottom:14px}
+.saved-views .filter,.saved-collection-actions button{min-height:44px}
+.saved-collections{display:grid;gap:6px;padding:12px;margin-bottom:12px}
+.saved-collections select{min-width:0;min-height:44px}
+.saved-search{margin-bottom:12px}
+.saved-post-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px}
+.saved-post-filters .select{min-width:0}
+.saved-results-heading{flex-wrap:wrap;gap:6px 12px}
+.saved-results-heading h2{min-width:0;overflow-wrap:anywhere}
+.saved-post-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px;margin-bottom:10px;padding:6px}
+.saved-post-open{display:grid;gap:7px;min-height:70px;padding:8px;text-align:left;border-radius:12px}
+.saved-post-open[aria-pressed="true"],.saved-post-open:hover{background:var(--panel2)}
+.saved-post-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.saved-post-meta small,.saved-private-note{color:var(--illustrated-muted,var(--muted))}
+.saved-post-meta,.saved-post-preview,.saved-private-note{overflow-wrap:anywhere}
+.saved-post-preview{line-height:1.5}
+.saved-post-link{display:flex;align-items:center;gap:6px;color:var(--purple);font-size:12px;font-weight:800}
+.saved-post-link .icon{width:14px;height:14px}
+.saved-post-options{min-width:44px;min-height:44px;font-size:20px}
+.saved-private-note,.saved-post-read{grid-column:1 / -1;justify-self:start;margin:0 8px 4px}
+.saved-private-note{background:var(--panel2);padding:8px 10px;border-radius:10px;font-size:12px}
+.saved-private-note p{margin:4px 0 0;white-space:pre-wrap}
+.saved-post-card button:focus-visible,.saved-views button:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
 .modal:has(>.post-discussion){display:flex;flex-direction:column;width:min(100%,620px);padding:16px;overflow:hidden}
 .modal:has(>.post-discussion) .modal-head{flex:none;margin-bottom:10px}
 .modal:has(>.post-discussion) .modal-head h2{font-size:clamp(17px,4vw,21px)}

@@ -2846,13 +2846,22 @@ function renderMyPostDrafts(){
  <div class="toggle-row" style="flex-wrap:wrap">${available?`<button type="button" class="btn btn-primary btn-small" data-action="resume-local-post-draft" data-id="${esc(key)}">Continuar</button>`:''}
  <button type="button" class="text-action" data-action="discard-local-post-draft" data-id="${esc(key)}">Descartar</button></div></article>`).join('')||'<p class="tip">Você ainda não tem rascunhos neste aparelho.</p>'}</section>`;
 }
+const savedViews=Object.freeze({saved:'Publicações',comments:'Comentários',events:'Eventos',drafts:'Rascunhos',following:'Acompanhando'});
+function renderSavedEventList(){
+ const events=state.events.filter(event=>state.savedEventDates.has(event.id))
+   .sort((first,second)=>eventScheduleKey(first).localeCompare(eventScheduleKey(second)));
+ return events.length?`<div class="grid-two">${events.map(event=>eventCard(event)).join('')}</div>`:
+   !state.eventsLoaded?'<p class="tip" role="status">Carregando eventos…</p>':
+   empty('🗓️','Nenhum evento salvo','Salve um encontro para voltar aos detalhes mais tarde.','Ver próximos eventos','upcoming-events');
+}
 function renderSaved() {
  const query=norm(state.savedSearch);
- const filters=`<div class="filters" role="group" aria-label="Tipo de item salvo">${[['saved','Salvos'],['following','Acompanhando'],['comments','Comentários'],['drafts','Meus rascunhos']].map(([view,label])=>
-   `<button class="filter ${state.savedView===view?'active':''}" data-action="saved-view" data-value="${view}" aria-pressed="${state.savedView===view}">${label}</button>`).join('')}</div>`;
- const search=`<div class="form-stack" style="margin-bottom:16px"><label class="field">${state.savedView==='comments'?'Buscar comentários':'Buscar publicações'}<input class="input" id="saved-search" type="search" placeholder="${state.savedView==='saved'?'Texto, autor, comunidade ou nota':'Texto, autor ou comunidade'}" value="${esc(state.savedSearch)}"></label>
+ const filters=`<div class="saved-views" role="group" aria-label="Tipo de item salvo">${Object.entries(savedViews).map(([view,label])=>
+   `<button type="button" id="saved-view-${view}" class="filter ${state.savedView===view?'active':''}" data-action="saved-view" data-value="${view}" aria-pressed="${state.savedView===view}">${label}</button>`).join('')}</div>`;
+ const search=`<div class="form-stack saved-search"><label class="field">${state.savedView==='comments'?'Buscar comentários':'Buscar publicações'}<input class="input" id="saved-search" type="search" placeholder="${state.savedView==='saved'?'Texto, autor, comunidade ou nota':'Texto, autor ou comunidade'}" value="${esc(state.savedSearch)}"></label>
  ${query?'<button class="text-action" data-action="clear-saved-search">Limpar busca</button>':''}</div>`;
  if(state.savedView==='drafts')return filters+renderMyPostDrafts();
+ if(state.savedView==='events')return filters+renderSavedEventList();
  if(state.savedView==='following')return filters+search+renderFollowedPosts(query);
  if(state.savedView==='comments')return filters+search+renderSavedComments(query);
  const selected=state.selectedSavedCollection;
@@ -2863,14 +2872,14 @@ function renderSaved() {
  const savedGroupIds=new Set(state.posts.filter(post=>savedIds.has(post.id)&&post.groupId).map(post=>post.groupId));
  const savedGroups=new Map(state.groups.filter(group=>savedGroupIds.has(group.id)).map(group=>[group.id,group.name]));
  const groupId=savedGroups.has(state.savedGroup)?state.savedGroup:'';
- const groupFilter=savedGroups.size?`<label class="field" style="margin-top:12px">Por grupo<select class="select" id="saved-group-filter">
+ const groupFilter=savedGroups.size?`<label class="field">Por grupo<select class="select" id="saved-group-filter">
  <option value="">Todos os grupos</option>${searchOptions(savedGroups,groupId)}</select></label>`:'';
- const collections=`<div class="toggle-row" style="flex-wrap:wrap"><label class="field">Coleção<select class="select" id="saved-collection-filter">
+ const collections=`<section class="card saved-collections" aria-label="Coleções"><label class="field">Coleção ativa<select class="select" id="saved-collection-filter">
  <option value="">Todos os salvos</option>${state.savedCollections.map(item=>`<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.name)}</option>`).join('')}
- </select></label><button class="btn btn-outline btn-small" data-action="create-saved-collection">Nova coleção</button>
+ </select></label><div class="saved-collection-actions"><button class="btn btn-outline btn-small" data-action="create-saved-collection">Nova coleção</button>
  ${collection?`<button class="text-action" data-action="rename-saved-collection" data-id="${esc(collection.id)}">Renomear</button>
  <button class="text-action" data-action="delete-saved-collection" data-id="${esc(collection.id)}">Excluir coleção</button>`:''}
- ${collectionIds.size&&!selection?`<button class="text-action" data-action="export-saved-posts">${collection?'Exportar coleção e notas':'Exportar salvos e notas'}</button>`:''}</div>`;
+ ${collectionIds.size&&!selection?`<button class="text-action" data-action="export-saved-posts">${collection?'Exportar coleção e notas':'Exportar salvos e notas'}</button>`:''}</div></section>`;
  const posts=state.posts.filter(post=>collectionIds.has(post.id)&&(!groupId||post.groupId===groupId)
    &&(!state.savedReadingOnly||!state.readSavedPosts.has(post.id)));
  const results=posts.filter(post=>savedPostMatches(post,query,true)).sort((a,b)=>{
@@ -2879,7 +2888,7 @@ function renderSaved() {
    if(!Number.isFinite(second))return -1;
    return state.savedPostOrder==='oldest'?first-second:second-first;
  });
- const ordering=`<label class="field" style="margin-top:12px">Ordenar por data em que salvou<select class="select" id="saved-post-order">
+ const ordering=`<label class="field">Ordenar por data em que salvou<select class="select" id="saved-post-order">
  <option value="recent" ${state.savedPostOrder==='recent'?'selected':''}>Salvas recentemente</option>
  <option value="oldest" ${state.savedPostOrder==='oldest'?'selected':''}>Salvas há mais tempo</option></select></label>`;
  const unreadSelected=selection?unreadSavedSelection(selection).length:0;
@@ -2889,10 +2898,25 @@ function renderSaved() {
  <button type="button" class="btn btn-outline btn-small" data-action="mark-selected-saved-read" ${!unreadSelected||state.busy?'disabled':''}>Marcar selecionadas como lidas (${unreadSelected})</button>
  ${collection?`<button class="btn btn-outline btn-small" data-action="remove-selected-from-collection" data-id="${esc(collection.id)}" ${!selection.size||state.busy?'disabled':''}>Retirar desta coleção</button>`:''}</div>`:'';
  const readingFilter=savedIds.size?`<div class="filters" style="margin-top:12px"><button type="button" class="filter ${state.savedReadingOnly?'active':''}" data-action="toggle-saved-reading-filter" aria-pressed="${state.savedReadingOnly}">Para ler</button></div>`:'';
- return filters+search+collections+groupFilter+(savedIds.size?ordering:'')+readingFilter+`<div class="section-head"><h2>${collection?esc(collection.name):'Publicações para guardar'}</h2><div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${posts.length} salvas</span>
+ return filters+collections+search+`<div class="saved-post-filters">${groupFilter}${savedIds.size?ordering:''}</div>`+readingFilter+`<div class="section-head saved-results-heading"><h2>${collection?esc(collection.name):'Publicações salvas'}</h2><div class="toggle-row" style="flex-wrap:wrap"><span class="pill">${posts.length} ${posts.length===1?'salva':'salvas'}</span>
  ${posts.length||selection?`<button class="text-action" data-action="toggle-saved-selection" ${state.busy?'disabled':''}>${selection?'Cancelar seleção':'Selecionar'}</button>`:''}</div></div>${selectionControls}
- ${results.length?results.map(post=>`<div class="form-stack" style="margin-bottom:16px">${selection?`<button class="btn btn-outline btn-small" data-action="select-saved-post" data-id="${esc(post.id)}" aria-pressed="${selection.has(post.id)}" ${state.busy?'disabled':''}>${selection.has(post.id)?'Selecionada ✓':'Selecionar publicação'}</button>`:''}${postCard(post)}
- ${selection?'':renderSavedPostActions(post)}</div>`).join(''):query?'<p class="tip" role="status">Nenhuma publicação encontrada com esta busca.</p>':state.savedReadingOnly?'<p class="tip" role="status">Nenhuma publicação para ler com os filtros atuais.</p>':groupId?'<p class="tip" role="status">Nenhuma publicação salva deste grupo nesta lista.</p>':collection?'<p class="tip">Esta coleção ainda está vazia. Use Organizar em coleções em Todos os salvos para adicionar publicações.</p>':empty('🔖','Sua coleção começa aqui','Salve publicações que inspiram seus hobbies. Elas aparecem neste espaço.','Explorar publicações','explore-posts')}`;
+ ${results.length?results.map(post=>renderSavedPostCard(post,selection)).join(''):query?'<p class="tip" role="status">Nenhuma publicação encontrada com esta busca.</p>':state.savedReadingOnly?'<p class="tip" role="status">Nenhuma publicação para ler com os filtros atuais.</p>':groupId?'<p class="tip" role="status">Nenhuma publicação salva deste grupo nesta lista.</p>':collection?'<p class="tip">Esta coleção ainda está vazia. Em Todos os salvos, abra os três pontinhos de uma publicação para adicioná-la.</p>':empty('🔖','Sua coleção começa aqui','Salve publicações que inspiram seus hobbies. Elas aparecem neste espaço.','Explorar publicações','explore-posts')}`;
+}
+function renderSavedPostCard(post,selection){
+ const id=esc(post.id),note=state.savedNotes.get(post.id);
+ const group=state.groups.find(item=>item.id===post.groupId);
+ const read=state.readSavedPosts.has(post.id);
+ const media=[(post.photoUrl||post.photoAsset)?'Foto':'',(post.videoUrl||post.videoAsset)?'Vídeo':''].filter(Boolean).join(' e ');
+ const preview=short(post.content?.trim()||media||'Publicação salva',220);
+ const selected=Boolean(selection?.has(post.id));
+ return `<article class="card saved-post-card">
+ <button type="button" class="saved-post-open" data-action="${selection?'select-saved-post':'comments'}" data-id="${id}" ${selection?`aria-pressed="${selected}" ${state.busy?'disabled':''}`:''}>
+ <span class="saved-post-meta"><strong>${esc(authorName(post))}</strong>${group?`<small>${esc(group.name)}</small>`:''}</span>
+ <span class="saved-post-preview">${esc(preview)}</span>
+ <span class="saved-post-link">${selection?(selected?'Selecionada ✓':'Selecionar publicação'):'Abrir publicação'} ${selection?'':icon('arrow')}</span></button>
+ ${selection?'':`<button type="button" class="circle-btn saved-post-options" data-action="saved-post-options" data-id="${id}" aria-haspopup="dialog" aria-label="Opções da publicação salva">⋯</button>
+ ${note?`<aside class="saved-private-note"><strong>Nota privada</strong><p>${esc(note)}</p></aside>`:''}`}
+ ${read?'<span class="pill saved-post-read">Lida</span>':''}</article>`;
 }
 function savedPostIdsForCollection(collectionId){
  return new Set(state.savedIds.filter(id=>!collectionId||state.savedMemberships.get(id)?.includes(collectionId)));
@@ -2913,10 +2937,14 @@ function savedPostsExport(collection){
 function renderSavedPostActions(post){
  const note=state.savedNotes.get(post.id),id=esc(post.id);
  const read=state.readSavedPosts.has(post.id);
- return `${note?`<aside class="card" style="padding:12px"><strong>Nota privada</strong><p class="post-copy" style="margin:4px 0 0">${esc(note)}</p></aside>`:''}
- <div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="manage-saved-collections" data-id="${id}">Organizar em coleções</button>
- <button class="text-action" data-action="edit-saved-note" data-id="${id}">${note?'Editar nota privada':'Adicionar nota privada'}</button>
- ${read?'<span class="pill">Lida</span>':''}<button type="button" class="text-action" data-action="toggle-saved-reading-status" data-id="${id}" ${state.busy?'disabled':''}>${read?'Marcar para ler':'Marcar como lida'}</button></div>`;
+ const liked=post.likes?.includes(me());
+ return `<button class="btn btn-outline" data-action="manage-saved-collections" data-id="${id}">Organizar em coleções</button>
+ <button class="btn btn-outline" data-action="edit-saved-note" data-id="${id}">${note?'Editar nota privada':'Adicionar nota privada'}</button>
+ <button class="btn btn-outline" data-action="toggle-saved-reading-status" data-id="${id}" ${state.busy?'disabled':''}>${read?'Marcar para ler':'Marcar como lida'}</button>
+ <button class="btn btn-outline" data-action="share-post" data-id="${id}">Compartilhar publicação</button>
+ <button class="btn btn-outline" data-action="like" data-id="${id}" ${state.busy?'disabled':''}>${liked?'Descurtir':'Curtir'}</button>
+ ${post.userId!==me()?`<button class="btn btn-outline" data-action="report-post" data-id="${id}">Denunciar publicação</button>`:''}
+ <button class="btn btn-outline" data-action="save" data-id="${id}" ${state.busy?'disabled':''}>Remover dos salvos</button>`;
 }
 function unreadSavedSelection(selection){
  return [...selection].filter(id=>state.savedIds.includes(id)&&!state.readSavedPosts.has(id));
@@ -5233,6 +5261,7 @@ function renderModal() {
    const post=state.posts.find(item=>item.id===state.postEditor?.id);
    if(!post)return modalWrap('Publicação indisponível','<p>Esta publicação não está mais disponível.</p>');
    if(state.modal==='post-options')return modalWrap('Opções da publicação',`<div class="form-stack">
+   ${state.postEditor.fromSaved&&state.savedIds.includes(post.id)?renderSavedPostActions(post):''}
    <button class="btn btn-outline" data-action="toggle-followed-post" data-id="${esc(post.id)}" ${state.busy?'disabled':''}>${state.followedPosts.has(post.id)?'Parar de acompanhar':'Acompanhar publicação'}</button>
    ${state.postEditor.previous==='comments'?`<button class="btn btn-outline" data-action="save" data-id="${esc(post.id)}" ${state.busy?'disabled':''}>${state.savedIds.includes(post.id)?'Remover dos salvos':'Salvar publicação'}</button>
    <button class="btn btn-outline" data-action="share-post" data-id="${esc(post.id)}">Compartilhar publicação</button>`:''}
@@ -6513,7 +6542,10 @@ async function onAction(btn) {
     return;
   }
   case 'refresh-event-history':await loadPersonalHistory();return;
-  case 'upcoming-events':state.eventFilter='upcoming';render();return;
+  case 'upcoming-events':
+    state.eventFilter='upcoming';
+    if(state.tab==='saved')setTab('events');else render();
+    return;
   case 'saved-event-searches':openModal('saved-event-searches');return;
   case 'view-saved-event-search-news':
     if(!['saved-event-searches','notifications'].includes(state.modal)||!state.savedEventSearches.get(id)?.alertSince)return;
@@ -7542,8 +7574,14 @@ async function onAction(btn) {
     if(me()===uid)showToast(intent==='save'?'Evento salvo.':'Evento removido dos salvos.');
   });return;
   case 'save':await attempt(async()=>{
-    const target=ref('members',me(),'saved',id);
-    if(state.savedIds.includes(id)){await firebase.deleteDoc(target);showToast('Removido dos seus salvos.');}
+    const uid=me(),target=ref('members',uid,'saved',id);
+    const editor=state.modal==='post-options'&&state.postEditor?.fromSaved&&state.postEditor.id===id?state.postEditor:null;
+    if(editor||state.savedIds.includes(id)){
+      await firebase.deleteDoc(target);
+      if(me()!==uid)return;
+      if(editor&&state.postEditor===editor&&state.modal==='post-options')returnFromPostEditor();
+      showToast('Removido dos seus salvos.');
+    }
     else{await firebase.setDoc(target,{savedAt:now()});showToast('Publicação salva!');}
   });return;
   case 'like':await attempt(async()=>{
@@ -7621,16 +7659,19 @@ async function onAction(btn) {
     watchEventBulletins();
     showToast(attending?'Participação removida.':event.groupId||invitation?'Presença confirmada!':'Sua participação foi marcada como interesse!');
   });return;
+  case 'saved-post-options':
   case 'post-options':{
     if(!me()||!state.posts.some(post=>post.id===id))return;
-    state.postEditor={id,previous:['comments','group-detail'].includes(state.modal)?state.modal:null,
+    const fromSaved=action==='saved-post-options';
+    if(fromSaved&&(state.tab!=='saved'||state.savedView!=='saved'||state.savedSelection||!state.savedIds.includes(id)))return;
+    state.postEditor={id,fromSaved,previous:['comments','group-detail'].includes(state.modal)?state.modal:null,
       discussionScroll:document.getElementById('post-discussion')?.scrollTop};
     state.modal='post-options';render();return;
   }
   case 'saved-view':
-    if(state.tab==='saved'&&['saved','following','comments','drafts'].includes(btn.dataset.value)){
+    if(state.tab==='saved'&&Object.hasOwn(savedViews,btn.dataset.value)){
       if(state.savedView!==btn.dataset.value)state.savedSelection=null;
-      state.savedView=btn.dataset.value;render();
+      state.savedView=btn.dataset.value;render();document.getElementById('saved-view-'+state.savedView)?.focus();
     }
     return;
   case 'resume-local-post-draft':{
