@@ -2333,6 +2333,40 @@ test('weekly question notices show only the current question for joined unmuted 
   assert.equal(notices().length,0);
 });
 
+test('sharing a weekly question opens the same publication after sign-in', async () => {
+  const context=appContext();
+  const run=code=>vm.runInContext(code,context);
+  const shared=[],copied=[];
+  const url='https://example.test/HobbyHub/#post=question';
+  context.navigator.share=async data=>shared.push(data);
+  context.navigator.clipboard={writeText:async value=>copied.push(value)};
+  context.window.location=new URL('https://example.test/HobbyHub/?utm_source=test');
+  run(`
+    state.user={uid:'reader'};state.selectedGroup='art';state.modal='group-detail';
+    state.groups=[{id:'art',name:'Arte',members:['reader'],weeklyQuestionPostId:'question'}];
+    state.posts=[{id:'question',groupId:'art',userId:'host',content:'Qual foto marcou a sua semana?'}];
+    openComments=id=>{state.linkedPost=id;};showToast=()=>{};
+  `);
+  assert.match(run('renderModal()'),/data-action="share-weekly-question" data-id="question"[^>]*>[\s\S]*Compartilhar pergunta/);
+  const share=()=>run("onAction({dataset:{action:'share-weekly-question',id:'question'}})");
+  await share();
+  assert.equal(shared[0].url,url);
+  assert.equal(shared[0].text,undefined);
+  context.navigator.share=async()=>{throw new Error('Compartilhamento indisponível');};
+  await share();
+  assert.deepEqual(copied,[url]);
+  run("state.groups[0].weeklyQuestionPostId='new'");
+  await share();
+  assert.deepEqual(copied,[url]);
+  context.window.location=new URL(url);
+  run("state.user=null;state.modal=null;openLinkedContent()");
+  assert.equal(run('state.linkedPost'),undefined);
+  run("state.user={uid:'reader'};openLinkedContent()");
+  assert.equal(run('state.linkedPost'),'question');
+  run("state.linkedPost=null;state.modal='notifications';openLinkedContent({type:'hashchange'})");
+  assert.equal(run('state.linkedPost'),'question');
+});
+
 test('a group can replace its weekly question without removing earlier conversations', async () => {
   const context=appContext();
   vm.runInContext(`

@@ -5492,7 +5492,8 @@ function renderModal() {
  ${weeklyQuestion?`<section class="card form-stack" aria-label="Pergunta da semana" style="padding:14px;margin:16px 0">
  <h3 style="margin:0;font-size:16px">Pergunta da semana</h3>
  <p class="post-copy">${esc(short(weeklyQuestion.content?.trim()||'Abra a publicação para ver a pergunta.',240))}</p>
- <div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary btn-small" data-action="comments" data-id="${esc(weeklyQuestion.id)}">Abrir conversa</button>
+ <div class="toggle-row weekly-question-actions"><button type="button" class="btn btn-primary btn-small" data-action="comments" data-id="${esc(weeklyQuestion.id)}">Abrir conversa</button>
+ ${joined?`<button type="button" class="btn btn-outline btn-small" data-action="share-weekly-question" data-id="${esc(weeklyQuestion.id)}">${icon('send')} Compartilhar pergunta</button>`:''}
  ${canManage?`<button type="button" class="text-action" data-action="clear-weekly-question" data-id="${esc(weeklyQuestion.id)}">Retirar destaque</button>`:''}</div></section>`:''}
  ${joined||canManage?`<div style="margin:12px 0"><button type="button" class="text-action" data-action="open-weekly-question-history" data-id="${esc(group.id)}">Histórico de perguntas da semana</button></div>`:''}
  </section>
@@ -6053,13 +6054,13 @@ function openLinkedContent(event) {
  const nowMatch=/^#now-match=([a-f0-9]{64})$/.exec(window.location.hash);
  if(state.user&&nowMatch){void openNowPushLink(nowMatch[1]);return;}
  const comment=/^#comment=([a-zA-Z0-9_-]{1,120}):([a-zA-Z0-9_-]{1,120})$/.exec(window.location.hash);
- if(!state.user||state.modal&&!(comment&&event?.type==='hashchange'))return;
+ const match=/^#(post|group|event)=([a-zA-Z0-9_-]{1,120})$/.exec(window.location.hash);
+ if(!state.user||state.modal&&!(event?.type==='hashchange'&&(comment||match?.[1]==='post')))return;
  if(comment){
    state.welcomePending=false;
    if(state.posts.some(post=>post.id===comment[1]))openComments(comment[1],comment[2]);
    return;
  }
- const match=/^#(post|group|event)=([a-zA-Z0-9_-]{1,120})$/.exec(window.location.hash);
  if(!match){
    if(state.welcomePending&&state.groupsLoaded){state.welcomePending=false;openModal('first-visit');}
    return;
@@ -6886,6 +6887,20 @@ async function onAction(btn) {
     }
   });return;
   case 'open-weekly-question-history':await openWeeklyQuestionHistory(id);return;
+  case 'share-weekly-question':{
+    if(!me()||!['group-detail','group-preview'].includes(state.modal))return;
+    const group=state.groups.find(item=>item.id===state.selectedGroup);
+    if(!group?.members?.includes(me())||group.weeklyQuestionPostId!==id)return;
+    const post=state.posts.find(item=>item.id===id&&item.groupId===group.id&&!state.blockedIds.includes(item.userId));
+    if(!post)return;
+    const url=contentLink('post',post.id);
+    if(navigator.share){
+      try{await navigator.share({title:'Pergunta da semana no HobbyHub',url});return;}
+      catch(error){if(error?.name==='AbortError')return;}
+    }
+    await copyContentLink(url,'Link da pergunta copiado!','Copie o link da pergunta');
+    return;
+  }
   case 'open-all-weekly-questions':
     if(me()){state.weeklyAnswers=null;openModal('all-weekly-questions');await refreshWeeklyAnswers();}
     return;

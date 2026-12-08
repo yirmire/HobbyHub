@@ -318,6 +318,8 @@ body:not(.dark){--illustrated-muted:#635f74}
 .group-detail-activities{border-top:1px solid var(--line);margin-top:18px}
 .group-activity-heading{justify-content:space-between;margin-top:8px}
 .group-activity-heading h3{margin:0;font-size:15px}
+.weekly-question-actions{flex-wrap:wrap}
+.weekly-question-actions button{min-height:44px;white-space:normal}
 .community-card-intro{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px}
 .cover.community-mark{width:48px;height:48px;min-height:0;margin:0;border-radius:12px;font-size:22px}
 .cover.community-mark span{font-size:22px}
