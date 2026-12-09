@@ -28,6 +28,19 @@ test('the age restriction screen preserves the brand and offers support without 
   assert.match(run("renderAdultAccess('checking')"), /role="status"/);
 });
 
+test('the Kai widget can start only on localhost and after Firebase email confirmation', () => {
+  const render = (origin, emailVerified) => {
+    const context = appContext({}, origin + '/?kai=1');
+    return vm.runInContext(`
+      auth={currentUser:{uid:'fixture',email:'fixture@example.test',emailVerified:${emailVerified}}};
+      renderAdultAccess('required');
+    `, context);
+  };
+  assert.match(render('http://127.0.0.1:3000', true), /data-action="kai-open"/);
+  assert.doesNotMatch(render('http://127.0.0.1:3000', false), /data-action="kai-open"/);
+  assert.doesNotMatch(render('https://www.hobbyhub.app.br', true), /data-action="kai-open"/);
+});
+
 test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];

@@ -1,0 +1,6 @@
+node_modules/
+.web/
+browser.mjs
+.env*
+.secret.local
+firebase-debug.log

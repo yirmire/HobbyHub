@@ -413,3 +413,7 @@ body:not(.dark){--illustrated-muted:#635f74}
   .explore-people .person-card-actions{grid-column:2;display:flex;flex-wrap:wrap}
   .explore-people .person-card-actions .btn{min-height:44px}
 }
+.kai-dialog{width:min(540px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:clamp(20px,5vw,34px);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:22px}
+.kai-dialog::backdrop{background:#17132db3}
+.kai-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.kai-actions [hidden]{display:none}

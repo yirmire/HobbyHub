@@ -9,10 +9,12 @@ const FIREBASE_CONFIG = {
   messagingSenderId: '97040838158',
   appId: '1:97040838158:web:47070af0ff42a9817fd65f'
 };
-const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
-  &&new URLSearchParams(window.location.search).get('piloto')==='1';
+const LOCAL_HOST=['localhost','127.0.0.1'].includes(window.location.hostname);
+const LOCAL_KAI_PILOT=LOCAL_HOST&&new URLSearchParams(window.location.search).get('kai')==='1';
+const LOCAL_CHAT_PILOT=LOCAL_KAI_PILOT||(LOCAL_HOST&&new URLSearchParams(window.location.search).get('piloto')==='1');
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 let adultAccess=null;
+let kaiDialogSession;
 const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
@@ -824,7 +826,7 @@ async function init() {
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js')
     ]);
     firebase={...appModule,...authModule,...storeModule};
-    const app=firebase.initializeApp(LOCAL_CHAT_PILOT?{...FIREBASE_CONFIG,apiKey:'demo',projectId:PROJECT}:FIREBASE_CONFIG);
+    const app=firebase.initializeApp(LOCAL_CHAT_PILOT?{apiKey:'demo',projectId:PROJECT}:FIREBASE_CONFIG);
     const appCheckKey=document.querySelector('meta[name="firebase-app-check-site-key"]')?.content.trim();
     if(appCheckKey&&!LOCAL_CHAT_PILOT){
       try{
@@ -836,7 +838,7 @@ async function init() {
     auth=firebase.getAuth(app);auth.languageCode='pt-BR';db=firebase.getFirestore(app);
     if(LOCAL_CHAT_PILOT){
       firebase.connectAuthEmulator(auth,'http://127.0.0.1:9099');
-      firebase.connectFirestoreEmulator(db,'127.0.0.1',8080);
+      firebase.connectFirestoreEmulator(db,'127.0.0.1',LOCAL_KAI_PILOT?8180:8080);
     }
     let accessUnsubscribe;
     let accessTimer;
@@ -903,6 +905,7 @@ async function init() {
       state.boot=false;render();
     }
     firebase.onAuthStateChanged(auth,user=>{
+      closeKaiDialog();
       accessUnsubscribe?.();
       clearTimeout(accessTimer);
       adultAccess=user?{status:'checking'}:null;
@@ -921,6 +924,7 @@ async function init() {
             else updateAccess('approved',validUntil);
           },Math.max(0,wait));
           if(previous!=='approved'){
+            closeKaiDialog();
             showToast('Maioridade confirmada.');
             void setApplicationUser(user);
           }
@@ -975,8 +979,8 @@ function renderAuth() {
 function renderAdultAccess(status){
   const [title,description]={
     checking:['Consultando sua verificação','Aguarde enquanto consultamos a situação da sua conta.'],
-    required:['Verificação de idade necessária','O HobbyHub é exclusivo para pessoas com 18 anos ou mais. Sua conta ainda não tem uma confirmação válida. O início da verificação está indisponível.'],
-    expired:['Atualize sua verificação de idade','Sua confirmação venceu. O acesso ficará bloqueado até uma nova confirmação. O início da verificação está indisponível.'],
+    required:['Verificação de idade necessária','O HobbyHub é exclusivo para pessoas com 18 anos ou mais. Sua conta ainda não tem uma confirmação válida.'],
+    expired:['Atualize sua verificação de idade','Sua confirmação venceu. O acesso ficará bloqueado até uma nova confirmação.'],
     denied:['Acesso não autorizado','Não conseguimos confirmar a elegibilidade desta conta. Se precisar de ajuda, fale com o suporte.'],
     unavailable:['Não foi possível consultar sua verificação','Confira sua conexão e tente novamente. O acesso permanece bloqueado até a confirmação.']
   }[status];
@@ -984,8 +988,10 @@ function renderAdultAccess(status){
     ${brand()}<h1>Onde paixões viram conexões.</h1>
   </section><section class="auth-right"><div class="auth-box">
     <h2>${title}</h2><p role="status">${description}</p>
-    <p>O HobbyHub não solicita fotos do rosto nem documentos por esta página. Para exercer seus direitos sobre sua conta, use o canal de privacidade.</p>
-    ${status==='checking'?'':'<button class="btn btn-primary" data-action="reload">Consultar novamente</button>'}
+    <p>O HobbyHub não recebe fotos do rosto nem documentos desta verificação. Para exercer seus direitos sobre sua conta, use o canal de privacidade.</p>
+    ${LOCAL_KAI_PILOT&&['required','expired'].includes(status)&&auth?.currentUser?.emailVerified
+      ?'<button class="btn btn-primary" data-action="kai-open">Verificar idade com o Kai</button>'
+      :status==='checking'?'':'<button class="btn btn-primary" data-action="reload">Consultar novamente</button>'}
     ${auth?.currentUser?.email&&!auth.currentUser.emailVerified?`<div class="auth-switch">
       <button data-action="verify-account-email">Enviar confirmação de e-mail</button>
       <button data-action="refresh-account-email">Já confirmei meu e-mail</button>
@@ -995,6 +1001,88 @@ function renderAdultAccess(status){
   </div></section>
   <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="" width="1448" height="1086" decoding="async">
   </div>`;
+}
+function closeKaiDialog(){
+ const session=kaiDialogSession;
+ kaiDialogSession=undefined;
+ if(!session)return;
+ session.unmount?.();
+ if(session.dialog.open)session.dialog.close();
+}
+function setKaiStatus(session,status){
+ if(kaiDialogSession!==session)return;
+ const labels={
+  opening:'Conectando ao ambiente de teste do Kai…',
+  ready:'Siga as etapas abaixo para confirmar sua maioridade.',
+  checking:'Consultando o resultado…',
+  claiming:'Recebendo o resultado do Kai…',
+  pending:'A verificação ainda está em andamento.',
+  'needs-verification':'Conclua a aferição de maioridade. A idade informada no formulário não libera acesso.',
+  approved:'Maioridade confirmada. Aguarde a atualização da sua conta.',
+  denied:'Acesso não autorizado. Não foi possível confirmar a maioridade.',
+  retry:'A tentativa não pôde ser concluída. Recomece a verificação.',
+  'try-later':'Aguarde alguns segundos antes de tentar novamente.',
+  'used-result':'Este resultado já foi recebido. Consulte a situação ou recomece.',
+  unavailable:'A verificação de teste está indisponível. Tente novamente em instantes.'
+ };
+ session.dialog.querySelector('#kai-status').textContent=labels[status]??labels.retry;
+ session.dialog.querySelector('[data-action="kai-refresh"]').hidden=!session.attempt||
+   ['opening','checking','claiming','approved','ready','retry'].includes(status);
+ session.dialog.querySelector('[data-action="kai-restart"]').hidden=['opening','checking','claiming','approved'].includes(status);
+}
+async function kaiRequest(session,body){
+ if(kaiDialogSession!==session||auth.currentUser?.uid!==session.uid)throw new Error('stale-attempt');
+ const token=await auth.currentUser.getIdToken();
+ if(kaiDialogSession!==session)throw new Error('stale-attempt');
+ const response=await fetch('http://127.0.0.1:5001/demo-hobbyhub/southamerica-east1/kaiTest',{
+  method:'POST',cache:'no-store',signal:AbortSignal.timeout(35000),
+  headers:{'content-type':'application/json',authorization:'Bearer '+token},
+  body:JSON.stringify(body)
+ });
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.code||'unavailable');
+ return result;
+}
+function queueKai(session,action,claimToken){
+ session.queue=session.queue.then(async()=>{
+  if(kaiDialogSession!==session||session.approved)return;
+  try{
+   const attemptId=session.attempt.attemptId;
+   if(action==='claim'){
+    setKaiStatus(session,'claiming');
+    await kaiRequest(session,{action,attemptId,claimToken});
+   }
+   setKaiStatus(session,'checking');
+   const result=await kaiRequest(session,{action:'refresh',attemptId});
+   session.approved=result.status==='approved';
+   setKaiStatus(session,result.status);
+  }catch(error){setKaiStatus(session,error instanceof TypeError||error.name==='TimeoutError'?'unavailable':error.message);}
+ });
+}
+async function openKaiDialog(restart=false){
+ const user=auth?.currentUser;
+ if(!LOCAL_KAI_PILOT||!user?.emailVerified||!['required','expired'].includes(adultAccess?.status))return;
+ const dialog=document.getElementById('kai-dialog');
+ if(!dialog)return;
+ kaiDialogSession?.unmount?.();
+ const session={uid:user.uid,dialog,queue:Promise.resolve()};
+ kaiDialogSession=session;
+ dialog.onclose=()=>{if(!dialog.open)closeKaiDialog();};
+ if(!dialog.open)dialog.showModal();
+ setKaiStatus(session,'opening');
+ try{
+  const attempt=await kaiRequest(session,{action:'start',restart});
+  if(kaiDialogSession!==session)return;
+  session.attempt=attempt;
+  if(['retry','claiming'].includes(attempt.status)){setKaiStatus(session,'retry');return;}
+  const {mountKaiWidget}=await import('./kai-test/browser.mjs');
+  if(kaiDialogSession!==session)return;
+  session.unmount=mountKaiWidget(dialog.querySelector('#kai-widget'),{
+   attempt,onClaim:claimToken=>queueKai(session,'claim',claimToken),onCheck:()=>queueKai(session,'refresh')
+  });
+  setKaiStatus(session,attempt.status);
+  if(attempt.sessionId||attempt.challengeId)queueKai(session,'refresh');
+ }catch(error){setKaiStatus(session,['try-later','pending'].includes(error.message)?error.message:'unavailable');}
 }
 function watchReportNotices() {
  const groups=state.groups.filter(canManageGroup);
@@ -5142,6 +5230,7 @@ function renderMyCommentActivity(){
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
 async function nowRequest(view, action, data={}){
+ if(LOCAL_KAI_PILOT)throw new Error('O HobbyHub Now não está conectado a este ambiente de teste.');
  const response=await fetch(nowPilotOrigin,{
    method:'POST',cache:'no-store',
    headers:await mediaRequestHeaders(view.user,{'content-type':'application/json'}),
@@ -6378,6 +6467,10 @@ async function onAction(btn) {
  const action=btn.dataset.action;
  const id=btn.dataset.id;
  switch(action){
+  case 'kai-open':await openKaiDialog();return;
+  case 'kai-close':closeKaiDialog();return;
+  case 'kai-restart':await openKaiDialog(true);return;
+  case 'kai-refresh':if(kaiDialogSession?.attempt)queueKai(kaiDialogSession,'refresh');return;
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'my-account-closure':await loadClosureView();return;
