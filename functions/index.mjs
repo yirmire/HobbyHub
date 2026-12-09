@@ -174,20 +174,24 @@ function objects(config) {
 }
 
 const region = 'southamerica-east1';
+function nowMemberAllowed(uid) {
+  return nowAllCommunities.value() || nowCommunityOpen.value() ||
+    nowPilotMembers.value().split(',').map(member => member.trim()).includes(uid);
+}
 export const hobbyHubNow = onRequest({
   region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',
   cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 30, maxInstances: 2
 }, monitorMediaAppCheck('now', hobbyHubNowHandler({
   async verify(token) {
     const user = await ports.verify(token);
-    return user && (nowAllCommunities.value() || nowCommunityOpen.value() ||
-      nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
+    return user && nowMemberAllowed(user.uid) ? user : null;
   },
   noticesFor: uid => hobbyHubNowNotices(getFirestore(app, 'hobbyhub-now-pilot'), project, uid),
   serviceFor: groupId => typeof groupId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(groupId)
     && (nowAllCommunities.value() || groupId === nowPilotGroup.value())
     ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), {
-      projectId: project, groupId, accessDb: getFirestore(app), increment: amount => FieldValue.increment(amount)
+      projectId: project, groupId, accessDb: getFirestore(app), increment: amount => FieldValue.increment(amount),
+      isPilotMember: nowMemberAllowed
     })
     : null
 }), () => true));
