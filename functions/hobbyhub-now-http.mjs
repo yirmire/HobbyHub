@@ -12,7 +12,20 @@ export function hobbyHubNowHandler({ verify, serviceFor, noticesFor }) {
     try {
       const user = await verify(token);
       if (!user?.uid) return reply(403, { message: 'Confirme o e-mail da sua conta.' });
-      if (action === 'notices') return reply(200, await noticesFor(user.uid));
+      if (action === 'notices') {
+        // Stored notices are not authorization: recheck current consent and access.
+        const entries = await noticesFor(user.uid);
+        const visible = [];
+        for (const entry of entries.slice(0, 30)) {
+          if (!entry || typeof entry.groupId !== 'string' || typeof entry.matchId !== 'string' ||
+              typeof entry.actorId !== 'string' || entry.actorId === user.uid) continue;
+          const service = serviceFor(entry.groupId);
+          if (!service || !await service.available(user.uid)) continue;
+          const status = await service.respond(user.uid, entry.matchId, 'status');
+          if (status?.state === 'mutual' && status.peer === entry.actorId) visible.push(entry);
+        }
+        return reply(200, visible);
+      }
       const service = serviceFor(groupId);
       if (!service || !await service.available(user.uid)) return reply(404, { message: 'Piloto indisponível nesta comunidade.' });
       if (action === 'dashboard') {

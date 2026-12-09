@@ -4,17 +4,18 @@ import { hobbyHubNowHandler } from '../functions/hobbyhub-now-http.mjs';
 
 test('the Now endpoint derives the acting account from Firebase and scopes the pilot', async () => {
   const calls = [];
+  let noticeStatus = { state:'mutual', peer:'peer' };
   const service = {
     available: async uid => uid === 'member',
     currentIntent: async uid => ({ activity: uid + ' activity' }),
     suggest: async () => [{id:'fixture',accepted:true,mutual:true}],
     publish: async (uid, intent) => { calls.push([uid, intent]); return { id: 'fixture' }; },
-    respond: async (...args) => { calls.push(args); return { state: 'waiting' }; }
+    respond: async (...args) => { calls.push(args); return args[2] === 'status' ? noticeStatus : { state: 'waiting' }; }
   };
   const handle = hobbyHubNowHandler({
     verify: async token => token === 'valid-member' ? { uid: 'member' } : token === 'valid-other' ? {uid:'other'} : null,
     serviceFor: group => group === 'pilot' ? service : null,
-    noticesFor: async uid => uid === 'member' ? [{matchId:'fixture'}] : []
+    noticesFor: async uid => uid === 'member' ? [{matchId:'fixture',groupId:'pilot',actorId:'peer'}, {matchId:'fixture',groupId:'outside',actorId:'peer'}, {matchId:'fixture',groupId:'pilot',actorId:'spoofed'}] : []
   });
   async function request(body, bearer, method = 'POST') {
     const res = { set(){ return this; }, status(code){ this.code=code; return this; }, json(value){ this.body=value; return this; } };
@@ -34,7 +35,11 @@ test('the Now endpoint derives the acting account from Firebase and scopes the p
   assert.deepEqual((await request({ ...body, action:'dashboard' }, 'valid-member')).body, {
     intent:{activity:'member activity'}, suggestions:[{id:'fixture',accepted:true,mutual:true}]
   });
-  assert.deepEqual((await request({ action:'notices', uid:'other' }, 'valid-member')).body, [{matchId:'fixture'}]);
+  assert.deepEqual((await request({ action:'notices', uid:'other' }, 'valid-member')).body, [{matchId:'fixture',groupId:'pilot',actorId:'peer'}]);
+  noticeStatus = { state:'unavailable' };
+  assert.deepEqual((await request({ action:'notices' }, 'valid-member')).body, []);
+  noticeStatus = { state:'waiting' };
+  assert.deepEqual((await request({ action:'notices' }, 'valid-member')).body, []);
   assert.deepEqual((await request({ action:'notices', uid:'member' }, 'valid-other')).body, []);
   assert.equal((await request({ action:'notices' })).code, 401);
 });

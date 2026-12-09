@@ -29,7 +29,7 @@ export async function hobbyHubNowNotices(db, projectId, uid, now = Date.now()) {
   return currentNotices((await ref.get()).data(), now);
 }
 
-export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock = Date.now, increment }) {
+export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock = Date.now, increment, isPilotMember = () => true }) {
   if (!id.test(projectId ?? '') || !id.test(groupId ?? '')) throw new Error('Comunidade do piloto não configurada.');
   const root = db.collection('artifacts').doc(projectId);
   const group = accessDb.doc(root.path + '/public/data/groups/' + groupId);
@@ -44,6 +44,7 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
   }
   const blocked = (uid, peer) => accessDb.doc(`${root.path}/public/data/members/${uid}/blocked/${peer}`);
   const closed = uid => accessDb.doc(`${root.path}/closedAccounts/${uid}`);
+  const adolescent = uid => accessDb.doc(`${root.path}/adolescentProtection/${uid}`);
   const matchKey = (first, second) => createHash('sha256').update([first, second].sort().join(':')).digest('hex');
 
   async function members() {
@@ -51,8 +52,9 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
   }
 
   async function canPair(groupMembers, uid, peer) {
-    if (uid === peer || !groupMembers.has(uid) || !groupMembers.has(peer)) return false;
-    const blocks = await accessDb.getAll(blocked(uid, peer), blocked(peer, uid), closed(uid), closed(peer));
+    if (uid === peer || !groupMembers.has(uid) || !groupMembers.has(peer) ||
+        !isPilotMember(uid) || !isPilotMember(peer)) return false;
+    const blocks = await accessDb.getAll(blocked(uid, peer), blocked(peer, uid), closed(uid), closed(peer), adolescent(uid), adolescent(peer));
     return blocks.every(record => !record.exists);
   }
 
@@ -70,9 +72,9 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
       return { activity, hobby, time, goal, expiresAt };
     },
     async available(uid) {
-      if (!id.test(uid ?? '')) return false;
-      const [community, closure] = await accessDb.getAll(group, closed(uid));
-      return !closure.exists && community.data()?.members?.includes(uid) === true;
+      if (!id.test(uid ?? '') || !isPilotMember(uid)) return false;
+      const [community, closure, protectedAge] = await accessDb.getAll(group, closed(uid), adolescent(uid));
+      return !closure.exists && !protectedAge.exists && community.data()?.members?.includes(uid) === true;
     },
     async publish(uid, { activity, hobby, time, goal, optIn }) {
       if (!id.test(uid ?? '') || optIn !== true || typeof activity !== 'string' ||
@@ -88,7 +90,8 @@ export function hobbyHubNowPilot(db, { projectId, groupId, accessDb = db, clock 
       };
       intent.purgeAt = new Date(intent.expiresAt);
       return db.runTransaction(async transaction => {
-        if (!(await members()).has(uid) || (await closed(uid).get()).exists) {
+        if (!isPilotMember(uid) || !(await members()).has(uid) ||
+            (await accessDb.getAll(closed(uid), adolescent(uid))).some(record => record.exists)) {
           throw new Error('Comunidade indisponível.');
         }
         transaction.set(intentions.doc(uid), intent);
