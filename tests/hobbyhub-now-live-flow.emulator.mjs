@@ -41,9 +41,10 @@ try {
   await db.doc(base + '/public/data/groups/' + otherGroupId).set({ name:'Segunda comunidade', members:[first.localId] });
   const now = Date.parse('2026-12-04T14:00:00Z');
   const service = hobbyHubNowPilot(pilotDb, {
-    projectId, groupId, accessDb: db, clock: () => now, increment: value => FieldValue.increment(value)
+    projectId, groupId, accessDb: db, clock: () => now, increment: value => FieldValue.increment(value),
+    isPilotMember: uid => allowed.has(uid)
   });
-  const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now });
+  const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now, isPilotMember: uid => allowed.has(uid) });
   const handler = hobbyHubNowHandler({
     verify: async token => {
       const account = await auth.verifyIdToken(token);
@@ -66,6 +67,7 @@ try {
   assert.equal((await request(second, 'publish', { intent:baseIntent })).code, 201);
   assert.deepEqual((await request(first, 'dashboard', { groupId:otherGroupId })).body, {intent:null,suggestions:[]});
   assert.equal((await request(second, 'dashboard', { groupId:otherGroupId })).code, 404);
+  await assert.rejects(() => service.publish(outsider.localId, baseIntent), /Comunidade indisponível/);
   const [match] = (await request(first, 'suggest')).body;
   assert(!Object.values(match).includes(second.localId));
   assert.equal((await request(first, 'accepted', { matchId:match.id })).body.state, 'waiting');
@@ -93,7 +95,28 @@ try {
   // The CLI loads rules for the default emulator database only. Named database rules are verified on deployment.
   const directRead = await fetch(storePath + '(default)/documents/' + privatePath, { headers:{authorization:'Bearer ' + first.idToken} });
   assert.equal(directRead.status, 403);
+  const block = db.doc(base + '/public/data/members/' + second.localId + '/blocked/' + first.localId);
+  await block.set({});
+  assert.deepEqual((await request(first, 'notices')).body, []);
+  assert.deepEqual((await request(first, 'suggest')).body, []);
+  assert.equal((await request(first, 'status', { matchId:match.id })).body.state, 'unavailable');
+  await block.delete();
+  const reverseBlock = db.doc(base + '/public/data/members/' + first.localId + '/blocked/' + second.localId);
+  await reverseBlock.set({});
+  assert.deepEqual((await request(first, 'notices')).body, []);
+  await reverseBlock.delete();
+  allowed.delete(second.localId);
+  assert.deepEqual((await request(first, 'notices')).body, []);
+  assert.deepEqual((await request(first, 'suggest')).body, []);
+  allowed.add(second.localId);
+  const adolescent = db.doc(base + '/adolescentProtection/' + second.localId);
+  await adolescent.set({});
+  assert.deepEqual((await request(first, 'notices')).body, []);
+  assert.equal((await request(second, 'suggest')).code, 404);
+  await adolescent.delete();
+  assert.deepEqual((await request(first, 'notices')).body, notices);
   await db.doc(base + '/closedAccounts/' + second.localId).set({});
+  assert.deepEqual((await request(first, 'notices')).body, []);
   assert.equal((await request(first, 'status', { matchId:match.id })).body.state, 'unavailable');
   assert.equal((await request(second, 'suggest')).code, 404);
   console.log('Login no emulador, banco separado, hobby escolhido, aceite mútuo e conta encerrada verificados.');
