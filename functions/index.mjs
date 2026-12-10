@@ -13,6 +13,7 @@ import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
+import { adultAccessVerifier, hasCurrentAdultAccess } from './adult-access.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -56,9 +57,9 @@ function monitorMediaAppCheck(service, handler, requiresAppCheck = () => false) 
   };
 }
 
-async function asMember(path, token, options = {}) {
+async function asMember(path, token, options = {}, root = firestoreRoot) {
   const appCheckToken = mediaAppCheck.getStore();
-  return fetch(firestoreRoot + '/' + path, {
+  return fetch(root + '/' + path, {
     ...options,
     headers: {
       authorization: 'Bearer ' + token,
@@ -74,8 +75,8 @@ async function readFields(path, token, allowForbidden = false) {
   if (!response.ok) throw new Error('Não foi possível consultar a conversa.');
   return (await response.json()).fields;
 }
-const ports = {
-  async verify(token) {
+const verifyMember = adultAccessVerifier(
+  async token => {
     const decoded = await getAuth(app).verifyIdToken(token).catch(error => {
       if (['auth/invalid-id-token','auth/id-token-expired','auth/argument-error'].includes(error.code)) return null;
       throw error;
@@ -91,6 +92,16 @@ const ports = {
     return record?.localId === decoded.uid && record.emailVerified === true && record.disabled !== true &&
       (!record.validSince || Number(record.validSince) <= decoded.auth_time) ? decoded : null;
   },
+  async (uid, token) => {
+    const response = await asMember('adultAccess/' + encodeURIComponent(uid), token, {},
+      'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents');
+    if ([403, 404].includes(response.status)) return null;
+    if (!response.ok) throw new Error('Não foi possível consultar a elegibilidade da conta.');
+    return (await response.json()).fields;
+  }
+);
+const ports = {
+  verify: verifyMember,
   async settings() {
     return audioOpen.value() && audioBucketName.value()
       ? { enabled: true, open: true }
@@ -196,7 +207,14 @@ const pushOptions = {
   maxInstances: 2, concurrency: 4, timeoutSeconds: 120
 };
 const pushRoot = 'artifacts/' + project + '/';
-const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project);
+const pushDb = getFirestore(app);
+const sendPush = createMobilePushSender(pushDb, getMessaging(app), project, async uid => {
+  const [access, closed] = await pushDb.getAll(
+    pushDb.doc('adultAccess/' + uid), pushDb.doc(pushRoot + 'closedAccounts/' + uid));
+  const data = access.data();
+  return !closed.exists && data && Object.keys(data).length === 2 &&
+    hasCurrentAdultAccess(data.policyVersion, data.validUntil?.toMillis?.());
+});
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
 
 export const pushNowMutual = onDocumentWritten({

@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from '../functions/hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from '../functions/hobbyhub-now-http.mjs';
+import { adultAccessVerifier } from '../functions/adult-access.mjs';
+import { seedAdultAccess } from './adult-access-fixture.mjs';
 
 const { GCLOUD_PROJECT: projectId, FIRESTORE_EMULATOR_HOST: firestoreHost, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
 assert.match(projectId ?? '', /^demo-/);
 assert.match(firestoreHost ?? '', /^127\.0\.0\.1:\d+$/);
 assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
-const require = createRequire(import.meta.url);
+const require = createRequire(new URL('../functions/package.json', import.meta.url));
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
@@ -32,7 +34,7 @@ async function register() {
 
 try {
   const [first, second, outsider] = await Promise.all([register(), register(), register()]);
-  const allowed = new Set([first.localId, second.localId]);
+  await Promise.all([first, second].map(account => seedAdultAccess(account.localId)));
   await db.doc(base + '/public/data/groups/' + groupId).set({
     name: 'Conversas aleatórias 🍃', hobby: 'Outros',
     members: [first.localId, second.localId, outsider.localId]
@@ -45,10 +47,13 @@ try {
   });
   const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now });
   const handler = hobbyHubNowHandler({
-    verify: async token => {
-      const account = await auth.verifyIdToken(token);
-      return allowed.has(account.uid) ? account : null;
-    },
+    verify: adultAccessVerifier(token => auth.verifyIdToken(token), async (uid, token) => {
+      const response = await fetch(storePath + '(default)/documents/adultAccess/' + uid,
+        { headers: { authorization: 'Bearer ' + token } });
+      if ([403, 404].includes(response.status)) return null;
+      if (!response.ok) throw new Error('Falha ao consultar a elegibilidade.');
+      return (await response.json()).fields;
+    }),
     serviceFor: group => group === groupId ? service : group === otherGroupId ? otherService : null,
     noticesFor: uid => hobbyHubNowNotices(pilotDb, projectId, uid, now)
   });

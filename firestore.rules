@@ -1,9 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function loggedIn() {
+    function activeAccount() {
       return request.auth != null
         && !exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/closedAccounts/$(request.auth.uid));
+    }
+    function loggedIn() {
+      return activeAccount() && currentAdultAccess(request.auth.uid);
+    }
+    function currentAdultAccess(uid) {
+      let access = get(/databases/$(database)/documents/adultAccess/$(uid)).data;
+      return access.keys().hasOnly(['policyVersion', 'validUntil'])
+        && access.policyVersion is int && access.policyVersion == 1
+        && access.validUntil is timestamp && access.validUntil > request.time;
+    }
+    match /adultAccess/{uid} {
+      allow get: if activeAccount() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
     }
     function closureReviewer() {
       return loggedIn() && request.auth.token.email_verified == true
@@ -28,9 +41,9 @@ service cloud.firestore {
         return data.keys().hasOnly(['status', 'createdAt', 'updatedAt'])
           && data.updatedAt == request.time;
       }
-      allow get: if isMe(uid) || closureReviewer();
+      allow get: if (activeAccount() && request.auth.uid == uid) || closureReviewer();
       allow list: if closureReviewer() && request.query.limit <= 25;
-      allow create: if isMe(uid) && request.auth.token.email_verified == true
+      allow create: if activeAccount() && request.auth.uid == uid && request.auth.token.email_verified == true
         && validRequest(request.resource.data) && request.resource.data.status == 'received'
         && request.resource.data.createdAt == request.time;
       allow update: if closureReviewer() && uid != request.auth.uid && validRequest(request.resource.data)
