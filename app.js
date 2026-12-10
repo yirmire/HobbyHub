@@ -11,8 +11,10 @@ const FIREBASE_CONFIG = {
 };
 const LOCAL_HOST=['localhost','127.0.0.1'].includes(window.location.hostname);
 const LOCAL_KAI_PILOT=LOCAL_HOST&&new URLSearchParams(window.location.search).get('kai')==='1';
+const LOCAL_DIDIT_PILOT=LOCAL_HOST&&new URLSearchParams(window.location.search).get('didit')==='1';
+const LOCAL_AGE_PILOT=LOCAL_KAI_PILOT||LOCAL_DIDIT_PILOT;
 const LOCAL_KAI_HTTP=LOCAL_KAI_PILOT&&new URLSearchParams(window.location.search).get('kai-http')==='1';
-const LOCAL_CHAT_PILOT=LOCAL_KAI_PILOT||(LOCAL_HOST&&new URLSearchParams(window.location.search).get('piloto')==='1');
+const LOCAL_CHAT_PILOT=LOCAL_AGE_PILOT||(LOCAL_HOST&&new URLSearchParams(window.location.search).get('piloto')==='1');
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 let adultAccess=null;
 let kaiDialogSession;
@@ -839,7 +841,7 @@ async function init() {
     auth=firebase.getAuth(app);auth.languageCode='pt-BR';db=firebase.getFirestore(app);
     if(LOCAL_CHAT_PILOT){
       firebase.connectAuthEmulator(auth,'http://127.0.0.1:9099');
-      firebase.connectFirestoreEmulator(db,'127.0.0.1',LOCAL_KAI_PILOT?8180:8080);
+      firebase.connectFirestoreEmulator(db,'127.0.0.1',LOCAL_AGE_PILOT?8180:8080);
     }
     let accessUnsubscribe;
     let accessTimer;
@@ -990,8 +992,8 @@ function renderAdultAccess(status){
   </section><section class="auth-right"><div class="auth-box">
     <h2>${title}</h2><p role="status">${description}</p>
     <p>O HobbyHub não recebe fotos do rosto nem documentos desta verificação. Para exercer seus direitos sobre sua conta, use o canal de privacidade.</p>
-    ${LOCAL_KAI_PILOT&&['required','expired'].includes(status)&&auth?.currentUser?.emailVerified
-      ?'<button class="btn btn-primary" data-action="kai-open">Verificar idade com o Kai</button>'
+    ${LOCAL_AGE_PILOT&&['required','expired'].includes(status)&&auth?.currentUser?.emailVerified
+      ?`<button class="btn btn-primary" data-action="kai-open">Verificar idade com ${LOCAL_DIDIT_PILOT?'a Didit':'o Kai'}</button>`
       :status==='checking'?'':'<button class="btn btn-primary" data-action="reload">Consultar novamente</button>'}
     ${auth?.currentUser?.email&&!auth.currentUser.emailVerified?`<div class="auth-switch">
       <button data-action="verify-account-email">Enviar confirmação de e-mail</button>
@@ -1023,12 +1025,16 @@ function setKaiStatus(session,status){
   denied:'Acesso não autorizado. Não foi possível confirmar a maioridade.',
   retry:'A tentativa não pôde ser concluída. Recomece a verificação.',
   'try-later':'Aguarde alguns segundos antes de tentar novamente.',
+  'configuration-required':'Configure a chave de sandbox e o ID do fluxo Didit no servidor local.',
+  'sandbox-unconfirmed':'Não foi possível confirmar o sandbox da Didit. Nenhuma sessão foi iniciada.',
+  'provider-unavailable':'A Didit está indisponível. O acesso continua restrito.',
   'used-result':'Este resultado já foi recebido. Consulte a situação ou recomece.',
   unavailable:'A verificação de teste está indisponível. Tente novamente em instantes.'
  };
  session.dialog.querySelector('#kai-status').textContent=labels[status]??labels.retry;
- session.dialog.querySelector('[data-action="kai-refresh"]').hidden=!session.attempt||
-   ['opening','checking','claiming','approved','ready','retry'].includes(status);
+ session.dialog.querySelector('[data-action="kai-refresh"]').hidden=LOCAL_DIDIT_PILOT
+   ?['opening','checking','approved'].includes(status)
+   :!session.attempt||['opening','checking','claiming','approved','ready','retry'].includes(status);
  session.dialog.querySelector('[data-action="kai-restart"]').hidden=['opening','checking','claiming','approved'].includes(status);
 }
 async function kaiRequest(session,body){
@@ -1036,7 +1042,9 @@ async function kaiRequest(session,body){
  const token=await auth.currentUser.getIdToken();
  if(kaiDialogSession!==session)throw new Error('stale-attempt');
  const port=LOCAL_KAI_HTTP?5002:5001;
- const response=await fetch(`http://127.0.0.1:${port}/demo-hobbyhub/southamerica-east1/kaiTest`,{
+ const endpoint=LOCAL_DIDIT_PILOT?'http://127.0.0.1:5003/didit-sandbox':
+  `http://127.0.0.1:${port}/demo-hobbyhub/southamerica-east1/kaiTest`;
+ const response=await fetch(endpoint,{
   method:'POST',cache:'no-store',signal:AbortSignal.timeout(35000),
   headers:{'content-type':'application/json',authorization:'Bearer '+token},
   body:JSON.stringify(body)
@@ -1061,16 +1069,48 @@ function queueKai(session,action,claimToken){
   }catch(error){setKaiStatus(session,error instanceof TypeError||error.name==='TimeoutError'?'unavailable':error.message);}
  });
 }
+function queueDidit(session,scenario){
+ session.queue=session.queue.then(async()=>{
+  if(kaiDialogSession!==session||session.approved)return;
+  try{
+   setKaiStatus(session,'checking');
+   const result=await kaiRequest(session,scenario
+     ?{action:'start',scenario,restart:session.restart}
+     :{action:'refresh'});
+   if(kaiDialogSession!==session)return;
+   if(result.url){
+    const link=document.createElement('a');
+    link.className='btn btn-primary';
+    link.textContent='Abrir verificação simulada';
+    link.href=result.url;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    session.dialog.querySelector('#kai-widget').replaceChildren(link);
+   }
+   session.approved=result.status==='approved';
+   setKaiStatus(session,result.status);
+  }catch(error){setKaiStatus(session,error instanceof TypeError||error.name==='TimeoutError'?'unavailable':error.message);}
+ });
+}
 async function openKaiDialog(restart=false){
  const user=auth?.currentUser;
- if(!LOCAL_KAI_PILOT||!user?.emailVerified||!['required','expired'].includes(adultAccess?.status))return;
+ if(!LOCAL_AGE_PILOT||!user?.emailVerified||!['required','expired'].includes(adultAccess?.status))return;
  const dialog=document.getElementById('kai-dialog');
  if(!dialog)return;
  kaiDialogSession?.unmount?.();
- const session={uid:user.uid,dialog,queue:Promise.resolve()};
+ const session={uid:user.uid,dialog,queue:Promise.resolve(),restart};
  kaiDialogSession=session;
  dialog.onclose=()=>{if(!dialog.open)closeKaiDialog();};
  if(!dialog.open)dialog.showModal();
+ if(LOCAL_DIDIT_PILOT){
+  dialog.querySelector('#kai-provider-note').textContent='Sandbox da Didit. Use os documentos de exemplo. Evite enviar documento, selfie ou dados pessoais reais.';
+  dialog.querySelector('#kai-widget').innerHTML=`<div class="kai-actions">
+    <button type="button" class="btn btn-outline" data-action="didit-start" data-id="approve">Simular adulto</button>
+    <button type="button" class="btn btn-outline" data-action="didit-start" data-id="decline_minimum_age">Simular menor</button>
+  </div>`;
+  setKaiStatus(session,'ready');
+  return;
+ }
  setKaiStatus(session,'opening');
  try{
   const attempt=await kaiRequest(session,{action:'start',restart});
@@ -5232,7 +5272,7 @@ function renderMyCommentActivity(){
  ${activity?.more&&!activity.loading?`<button class="btn btn-outline btn-small" data-action="load-my-comments">${activity.error?'Tentar novamente':'Carregar mais'}</button>`:''}</div>`);
 }
 async function nowRequest(view, action, data={}){
- if(LOCAL_KAI_PILOT)throw new Error('O HobbyHub Now não está conectado a este ambiente de teste.');
+ if(LOCAL_AGE_PILOT)throw new Error('O HobbyHub Now não está conectado a este ambiente de teste.');
  const response=await fetch(nowPilotOrigin,{
    method:'POST',cache:'no-store',
    headers:await mediaRequestHeaders(view.user,{'content-type':'application/json'}),
@@ -6472,7 +6512,11 @@ async function onAction(btn) {
   case 'kai-open':await openKaiDialog();return;
   case 'kai-close':closeKaiDialog();return;
   case 'kai-restart':await openKaiDialog(true);return;
-  case 'kai-refresh':if(kaiDialogSession?.attempt)queueKai(kaiDialogSession,'refresh');return;
+  case 'kai-refresh':
+    if(LOCAL_DIDIT_PILOT&&kaiDialogSession)queueDidit(kaiDialogSession);
+    else if(kaiDialogSession?.attempt)queueKai(kaiDialogSession,'refresh');
+    return;
+  case 'didit-start':if(LOCAL_DIDIT_PILOT&&kaiDialogSession)queueDidit(kaiDialogSession,id);return;
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'my-account-closure':await loadClosureView();return;

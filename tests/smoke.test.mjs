@@ -41,6 +41,16 @@ test('the Kai widget can start only on localhost and after Firebase email confir
   assert.doesNotMatch(render('https://www.hobbyhub.app.br', true), /data-action="kai-open"/);
 });
 
+test('the Didit pilot is accessible only through the dedicated local route', () => {
+  const render = url => vm.runInContext(`
+    auth={currentUser:{uid:'fixture',email:'fixture@example.test',emailVerified:true}};
+    renderAdultAccess('required');
+  `, appContext({}, url));
+  assert.match(render('http://localhost:3000/?didit=1'), /Verificar idade com a Didit/);
+  assert.doesNotMatch(render('https://www.hobbyhub.app.br/?didit=1'), /Verificar idade com a Didit/);
+  assert.match(render('http://localhost:3000/?kai=1'), /Verificar idade com o Kai/);
+});
+
 test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];
