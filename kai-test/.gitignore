@@ -3,4 +3,5 @@ node_modules/
 browser.mjs
 .env*
 .secret.local
+.didit.local
 firebase-debug.log
