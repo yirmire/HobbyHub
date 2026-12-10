@@ -11,6 +11,7 @@ const FIREBASE_CONFIG = {
 };
 const LOCAL_HOST=['localhost','127.0.0.1'].includes(window.location.hostname);
 const LOCAL_KAI_PILOT=LOCAL_HOST&&new URLSearchParams(window.location.search).get('kai')==='1';
+const LOCAL_KAI_HTTP=LOCAL_KAI_PILOT&&new URLSearchParams(window.location.search).get('kai-http')==='1';
 const LOCAL_CHAT_PILOT=LOCAL_KAI_PILOT||(LOCAL_HOST&&new URLSearchParams(window.location.search).get('piloto')==='1');
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 let adultAccess=null;
@@ -1034,7 +1035,8 @@ async function kaiRequest(session,body){
  if(kaiDialogSession!==session||auth.currentUser?.uid!==session.uid)throw new Error('stale-attempt');
  const token=await auth.currentUser.getIdToken();
  if(kaiDialogSession!==session)throw new Error('stale-attempt');
- const response=await fetch('http://127.0.0.1:5001/demo-hobbyhub/southamerica-east1/kaiTest',{
+ const port=LOCAL_KAI_HTTP?5002:5001;
+ const response=await fetch(`http://127.0.0.1:${port}/demo-hobbyhub/southamerica-east1/kaiTest`,{
   method:'POST',cache:'no-store',signal:AbortSignal.timeout(35000),
   headers:{'content-type':'application/json',authorization:'Bearer '+token},
   body:JSON.stringify(body)

@@ -58,6 +58,10 @@ npx firebase-tools emulators:start --only auth,firestore,functions --project dem
 
 Em outro terminal, sirva **apenas a pasta pública gerada** com `python3 -m http.server 3000 --bind 127.0.0.1 --directory kai-test/.web`. Abra `http://127.0.0.1:3000/?kai=1`, crie uma conta fictícia e confirme o e-mail pelo link que o Auth Emulator imprime. Use **Verificar idade com o Kai** e os cenários de teste autorizados pelo fornecedor. O conteúdo privado usa Firestore local, e o HobbyHub Now não se conecta à produção nesse modo.
 
+### Alternativa HTTP para o Windows
+
+Se o emulador de Functions registrar `Listening to port` em um canal `fire_emu_…` e a requisição HTTP travar, mantenha Auth e Firestore abertos. Na raiz do repositório, rode `node kai-test/local-server.mjs` em outro terminal e abra `http://127.0.0.1:3000/?kai=1&kai-http=1` após reconstruir o frontend. O servidor alternativo usa a mesma Function em `127.0.0.1:5002`, com os mesmos arquivos locais de chaves e os mesmos controles. Caso esteja iniciando do zero, pode iniciar apenas Auth e Firestore com `--only auth,firestore`. O evento automático de exclusão de conta continua sendo um teste separado do emulador de Functions.
+
 ```sh
 node --check app.js
 node --test tests/*.test.mjs
