@@ -94,7 +94,7 @@ function Pilot({user, initial}) {
   </>;
 }
 const root=createRoot(document.getElementById('kai-root'));
-function show(message){root.render(<p role="status">{message}</p>);}
+function show(message, retry=false){root.render(<><p role="status">{message}</p>{retry&&<button className="pilot-button" onClick={()=>location.reload()}>Tentar novamente</button>}</>);}
 try {
   if(location.origin!==site) throw new Error('Abra o ambiente de teste no domínio oficial.');
   const app=initializeApp({apiKey:'AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q',authDomain:'hubbyhub-98c71.firebaseapp.com',projectId:'hubbyhub-98c71',storageBucket:'hubbyhub-98c71.firebasestorage.app',messagingSenderId:'97040838158',appId:'1:97040838158:web:47070af0ff42a9817fd65f'});
@@ -108,6 +108,6 @@ try {
     try {
       const initial=await request(user,{action:'status'});
       if(current===generation && auth.currentUser===user)root.render(<Pilot key={user.uid} user={user} initial={initial}/>);
-    }catch(e){if(current===generation)show(e.message);}
+    }catch(e){if(current===generation)show(e.message,true);}
   });
 }catch(e){show(e.message);}

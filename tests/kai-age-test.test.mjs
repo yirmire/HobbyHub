@@ -104,3 +104,18 @@ test('an outdated result cannot replace a newer account binding', async () => {
   assert.equal(await store.transition('pilot', initial, { ...next, state: 'verified_adult_test' }), null);
   assert.equal((await store.read('pilot')).version, replacement.version);
 });
+
+test('diagnostics distinguish server stages without exposing private data', async () => {
+  const reports = [];
+  const handler = kaiAgeTestHandler({
+    verify: async () => ({uid:'pilot',email_verified:true}),
+    permitted: () => true,
+    serviceFor: () => ({status: async () => {throw Object.assign(new Error('private fixture'),{code:7});}}),
+    reportError: detail => reports.push(detail)
+  });
+  const res = {set(){return this;},status(code){this.code=code;return this;},json(body){this.body=body;return this;}};
+  await handler({method:'POST',body:{action:'status'},get:()=> 'Bearer test'},res);
+  assert.equal(res.code,503);
+  assert.deepEqual(reports,[{phase:'status-service',code:'grpc-7'}]);
+  assert.doesNotMatch(JSON.stringify(res),/private fixture/);
+});

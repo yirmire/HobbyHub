@@ -13,7 +13,7 @@ import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
-import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler } from './kai-age-test.mjs';
+import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -177,18 +177,43 @@ function objects(config) {
 }
 
 const region = 'southamerica-east1';
-export const hobbyHubAgeTest = onRequest({
-  region, serviceAccount: 'hobbyhub-age-assurance@' + project + '.iam.gserviceaccount.com',
-  cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 45, maxInstances: 1,
-  secrets: [kaiTestSecret]
-}, monitorMediaAppCheck('age-test', kaiAgeTestHandler({
+let kaiStartupCheck;
+async function checkKaiStartup() {
+  // One read-only probe per instance of the isolated pilot function.
+  // No user document is queried. No secret, payload or error message is logged.
+  if (!kaiStartupCheck) kaiStartupCheck = (async () => {
+    try {
+      createKaiTestApi(kaiTestSecret.value());
+      console.info(JSON.stringify({ event: 'kai_test_health', phase: 'configuration', status: 'ok' }));
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'kai_test_health', phase: 'configuration', status: ageTestErrorCode(error) }));
+    }
+    try {
+      await getFirestore(app, 'hobbyhub-age-test').collection('ageAssuranceHealth').doc('read-only-probe').get();
+      console.info(JSON.stringify({ event: 'kai_test_health', phase: 'database', status: 'ok' }));
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'kai_test_health', phase: 'database', status: ageTestErrorCode(error) }));
+    }
+  })();
+  return kaiStartupCheck;
+}
+const ageTestHandler = monitorMediaAppCheck('age-test', kaiAgeTestHandler({
   verify: ports.verify,
   permitted: uid => kaiTestMembers.value().split(',').map(value => value.trim()).includes(uid),
   serviceFor: () => createAgeTestService(
     createKaiTestApi(kaiTestSecret.value()),
     createAgeTestStore(getFirestore(app, 'hobbyhub-age-test'), project)
-  )
-}), () => true));
+  ),
+  reportError: detail => console.error(JSON.stringify({event:'kai_test_error', ...detail}))
+}), () => true);
+export const hobbyHubAgeTest = onRequest({
+  region, serviceAccount: 'hobbyhub-age-assurance@' + project + '.iam.gserviceaccount.com',
+  cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 45, maxInstances: 1,
+  secrets: [kaiTestSecret]
+}, async (req, res) => {
+  await checkKaiStartup();
+  return ageTestHandler(req, res);
+});
 
 export const hobbyHubNow = onRequest({
   region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',

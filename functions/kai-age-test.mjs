@@ -4,6 +4,15 @@ const testOrigin = 'https://kai-api.test.k-id.com/api/v1/';
 const providerId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const accountId = /^[a-zA-Z0-9_-]{1,128}$/;
 const validProviderId = value => typeof value === 'string' && providerId.test(value);
+// Only predefined diagnostic labels and numeric gRPC codes are logged.
+// Never log arbitrary exception messages, headers, identifiers or tokens.
+export function ageTestErrorCode(error) {
+  if (error?.message === 'Kai test key unavailable') return 'key-format';
+  if (Object.hasOwn({3:1,4:1,5:1,7:1,8:1,9:1,10:1,13:1,14:1,16:1}, error?.code)) return 'grpc-' + error.code;
+  if (error?.name === 'TimeoutError') return 'timeout';
+  if (error?.message === 'Kai test service unavailable') return 'provider-unavailable';
+  return 'unexpected';
+}
 
 export function createKaiTestApi(secret, fetchImpl = fetch) {
   if (typeof secret !== 'string' || !/^kgs_test_\S+$/.test(secret.trim())) {
@@ -117,13 +126,14 @@ export function createAgeTestService(api, store) {
   };
 }
 
-export function kaiAgeTestHandler({ verify, permitted, serviceFor }) {
+export function kaiAgeTestHandler({ verify, permitted, serviceFor, reportError = () => {} }) {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const fail = (code, message) => res.status(code).json({ message });
     if (req.method !== 'POST') return fail(405, 'Método indisponível.');
     const token = req.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
     if (!token) return fail(401, 'Entre na sua conta.');
+    let phase = 'auth';
     try {
       const user = await verify(token);
       if (!user?.email_verified || !accountId.test(user.uid || '') || !permitted(user.uid)) {
@@ -132,14 +142,17 @@ export function kaiAgeTestHandler({ verify, permitted, serviceFor }) {
       const body = req.body;
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Pedido inválido.');
       if (body.action === 'status' && Object.keys(body).length === 1) {
+        phase = 'status-service';
         return res.status(200).json(await serviceFor().status(user.uid));
       }
       if (body.action === 'claim' && Object.keys(body).length === 2 &&
           typeof body.claimToken === 'string' && body.claimToken.trim() && body.claimToken.length <= 4096) {
+        phase = 'claim-service';
         return res.status(200).json(await serviceFor().claim(user.uid, body.claimToken));
       }
       return fail(400, 'Pedido inválido.');
-    } catch {
+    } catch (error) {
+      reportError({ phase, code: ageTestErrorCode(error) });
       return fail(503, 'Não foi possível confirmar o teste. Tente novamente.');
     }
   };
