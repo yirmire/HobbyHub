@@ -3454,6 +3454,7 @@ function renderProfile() {
  <button class="text-action" data-action="compose">Publicar algo ${icon('plus')}</button></div></div>
  ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`}</section>
  <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
+ <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
  <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
  <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
 }
@@ -4960,6 +4961,9 @@ async function updateProductFeedbackStatus(id,status,resolution=''){
 }
 // Add new entries first, with a unique ID for each update.
 const productNews=[
+ {id:'legal-2026-12-11',date:'2026-12-11',title:'Termos de Uso e Política de Privacidade atualizados',
+  summary:'Atualizamos as informações sobre fotos, vídeos, áudios, notificações, HobbyHub Now e proteção de crianças e adolescentes. Os mecanismos de aferição de idade e de vinculação com responsáveis ainda estão em preparação.',
+  links:[{href:'./termos.html',label:'Ler os Termos de Uso'},{href:'./privacidade.html',label:'Ler a Política de Privacidade'}]},
  {id:'feedback-responses',date:'2026-11-23',title:'Respostas da equipe aos feedbacks',
   summary:'Ao resolver um feedback, a equipe pode deixar uma resposta privada. Se houver uma resposta, você pode abri-la pelo aviso no sino.',
   action:'my-product-feedback',label:'Abrir meus feedbacks'}
@@ -4969,7 +4973,8 @@ function renderProductNews(){
  return modalWrap('Novidades',`<div class="form-stack">${productNews.map(item=>`<article class="card form-stack" style="padding:14px">
  <time class="muted" datetime="${esc(item.date)}">${productNewsDate.format(new Date(item.date))}</time>
  <strong>${esc(item.title)}</strong><p class="post-copy" style="margin:0">${esc(item.summary)}</p>
- <button class="text-action" data-action="${esc(item.action)}">${esc(item.label)}</button>
+ ${item.action?`<button class="text-action" data-action="${esc(item.action)}">${esc(item.label)}</button>`:''}
+ ${item.links?.map(link=>`<a class="text-action" href="${esc(link.href)}">${esc(link.label)}</a>`).join('')||''}
  </article>`).join('')}</div>`);
 }
 function renderPostComment(comment,belongsToGroup,canModerate){

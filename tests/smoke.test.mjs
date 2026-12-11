@@ -1532,7 +1532,7 @@ test('the bell shows only the latest product update and marks it read when opene
   const context=appContext();
   vm.runInContext("state.user={uid:'reader'};state.notificationFilter='unread'",context);
   const first=vm.runInContext("notificationItems().find(item=>item.type==='product-news').readKey",context);
-  assert.match(vm.runInContext('renderNotifications()',context),/Respostas da equipe aos feedbacks[\s\S]*Ver novidades/);
+  assert.match(vm.runInContext('renderNotifications()',context),/Termos de Uso e Política de Privacidade atualizados[\s\S]*Ver novidades/);
   await vm.runInContext(`onAction({dataset:{action:'open-notification',id:${JSON.stringify(first)}}})`,context);
   assert.equal(vm.runInContext('state.modal',context),'product-news');
   assert.equal(vm.runInContext(`state.notificationReads.has(${JSON.stringify(first)})`,context),true);
@@ -1551,6 +1551,8 @@ test('product news shows dated public updates and links to the private feedback 
   const news=vm.runInContext('renderModal()',context);
   assert.match(news,/<time[^>]*datetime="2026-11-23">23 de novembro de 2026/);
   assert.match(news,/Respostas da equipe aos feedbacks/);
+  assert.match(news,/href="\.\/termos\.html">Ler os Termos de Uso/);
+  assert.match(news,/href="\.\/privacidade\.html">Ler a Política de Privacidade/);
   assert.match(news,/data-action="my-product-feedback">Abrir meus feedbacks/);
   assert.doesNotMatch(news,/Mensagem privada/);
   await vm.runInContext("onAction({dataset:{action:'my-product-feedback'}})",context);
