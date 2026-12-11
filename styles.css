@@ -404,6 +404,13 @@ body:not(.dark){--illustrated-muted:#635f74}
 }
 
 .explore-people{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.age-entry-shell{grid-template-columns:minmax(0,1fr)}
+.age-entry-shell .auth-box{max-width:480px;display:grid;gap:12px}
+.age-entry-shell .auth-box>p{margin:0}
+.age-entry-shell .auth-box .brand{margin-bottom:12px}
+.age-entry-shell .auth-box .eyebrow{margin-bottom:0}
+.age-entry-shell .auth-box .btn{min-height:44px;justify-content:center}
+.age-entry-shell .auth-box h1{font-size:clamp(24px,5vw,33px);line-height:1.2}
 .person-card-actions{display:grid;gap:6px}
 .person-card .person-data button{max-width:100%;text-align:left}
 .person-card .person-data p,.profile-views button:not([aria-pressed="true"]),.private-chat-panel .chat-send input::placeholder{color:var(--illustrated-muted,var(--muted))}

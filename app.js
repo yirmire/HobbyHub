@@ -12,6 +12,11 @@ const FIREBASE_CONFIG = {
 const LOCAL_CHAT_PILOT=['localhost','127.0.0.1'].includes(window.location.hostname)
   &&new URLSearchParams(window.location.search).get('piloto')==='1';
 const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
+// Temporary opt-in entry rehearsal. Production rules are not changed by
+// this UI pilot; only the Live server can confirm a participating account.
+const ageEntryPilot=window.location.hostname==='www.hobbyhub.app.br'&&
+ new URLSearchParams(window.location.search).get('entrada-18')==='1';
+const ageLiveEntryEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeLive';
 const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
@@ -180,7 +185,7 @@ const when = (value) => { const n=typeof value==='number'?value:0; if(!n)return 
 const dateLabel = (day) => {if(!day)return 'A combinar';const d=new Date(`${day}T12:00:00`);return Number.isNaN(d.getTime())? 'A combinar':d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short'});};
 const now = () => Date.now();
 const state = {
-  boot:true, initError:'', user:null, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
+  boot:true, initError:'', user:null, ageEntryState:null, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
   threads:[], directMessages:[], comments:[], savedIds:[], savedEventDates:new Map(), followingIds:[], followedPosts:new Map(), followedPostWatches:new Map(), blockedIds:[], receivedTestimonials:[], visibleTestimonials:[], sentTestimonial:null, testimonialStatus:'',
   tab:'home', feed:'all', topic:'Todos', groupView:'mine', groupNewsLimit:20, groupNewsGroup:'', groupNewsUnseenOnly:false, groupNewsSearch:'', groupHobby:'', groupMyInterests:false, savedDiscoveryOnly:false, groupDiscoveryOrder:'default', groupCity:'', eventFilter:'upcoming', receivedEventInvites:null, sentEventInvites:null, dismissedEventInviteIds:new Set(), showDismissedEventInvites:false, search:'', exploreCity:'', exploreHobby:'',
   exploreCommunityHobby:'',
@@ -221,6 +226,26 @@ const state = {
 };
 let firebase = null; let auth = null; let db = null; let toastTimer = null;
 let requestAppCheckToken;
+async function checkLiveAgeEntry(user){
+ if(!ageEntryPilot)return 'bypassed';
+ if(!user?.emailVerified)return 'email';
+ if(!requestAppCheckToken)return 'unavailable';
+ try{
+   const [idToken,appToken]=await Promise.all([user.getIdToken(),requestAppCheckToken()]);
+   if(auth.currentUser!==user||!idToken||!appToken)return 'unavailable';
+   const response=await fetch(ageLiveEntryEndpoint,{
+     method:'POST',cache:'no-store',credentials:'omit',
+     headers:{'Content-Type':'application/json',Authorization:'Bearer '+idToken,'X-Firebase-AppCheck':appToken},
+     body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(45000)
+   });
+   if(auth.currentUser!==user)return 'unavailable';
+   if(response.status===401||response.status===403)return 'restricted';
+   if(!response.ok)return 'unavailable';
+   const result=await response.json();
+   if(auth.currentUser!==user)return 'unavailable';
+   return ['verified_adult_live','not_started','pending','not_confirmed'].includes(result?.state)?result.state:'unavailable';
+ }catch{return 'unavailable';}
+}
 async function mediaRequestHeaders(user, headers){
  const result={...headers,authorization:'Bearer '+await user.getIdToken()};
  if(!requestAppCheckToken)return result;
@@ -839,7 +864,7 @@ async function init() {
     }
     firebase.onAuthStateChanged(auth,async(user)=>{
       const justSignedUp=Boolean(user&&state.pendingSignup);
-      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;
+      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
       state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
@@ -880,6 +905,15 @@ async function init() {
       state.weeklyQuestionHistory=null;
       state.weeklyAnswerFilter='all';state.weeklyAnswers=null;
       state.pinnedDirectThreads=[];state.directThreadFilter='all';state.directThreadSearch='';state.manualUnreadThreads.clear();state.mutedDirectThreads.clear();state.directMuteMenu=null;clearTimeout(state.directMuteTimer);state.archivedDirectThreads.clear();state.latestInboundAt.clear();state.privateReadAt.clear();state.pendingReads=new Set();
+      if(user&&ageEntryPilot){
+        state.ageEntryState='checking';state.boot=false;render();
+        const result=await checkLiveAgeEntry(user);
+        if(state.user!==user||auth.currentUser!==user)return;
+        state.ageEntryState=result;
+        if(result!=='verified_adult_live'){
+          state.pendingSignup=null;render();return;
+        }
+      }
       if(user){try{
         const profile=await ensureMember(user);
         if(me()!==user.uid)return;
@@ -904,7 +938,7 @@ function brand() {return `<div class="brand"><img class="mark-day" src="./brand/
 function avatar(p,big=false) {return `<span class="avatar ${big?'big':''}" aria-hidden="true">${esc(p?.avatar || '🌟')}</span>`;}
 function empty(ico,title,description,button='',action='compose') {return `<div class="card empty"><span class="empty-icon">${ico}</span><h3>${title}</h3><p>${description}</p>${button?`<button class="btn btn-soft btn-small" data-action="${esc(action)}">${esc(button)} ${icon('arrow')}</button>`:''}</div>`;}
 function renderAuth() {
-  const register=state.authMode==='register';
+  const register=state.authMode==='register'&&!ageEntryPilot;
   const recovering=state.authMode==='reset';
   return `<div class="auth-shell illustrated-entry"><section class="entry-intro">
     ${brand()}
@@ -913,6 +947,7 @@ function renderAuth() {
   </section><section class="auth-right"><div class="auth-box">
     <div class="eyebrow">BEM-VINDO AO HOBBYHUB</div>
     <h2>${recovering?'Recuperar acesso':register?'Crie seu espaço.':'Que bom ter você aqui!'}</h2>
+    ${ageEntryPilot?'<p class="tip">Piloto privado de entrada 18+. Entre com a conta já autorizada para testar a confirmação de maioridade. <a href="./">Voltar à versão normal</a>.</p>':''}
     <p>${recovering?'Digite seu e-mail. Enviaremos um link para redefinir sua senha.':register?'Comece pelas coisas que te fazem feliz.':'Entre para reencontrar sua comunidade.'}</p>
     <form id="${recovering?'reset-form':'auth-form'}" data-draft="true" class="form-stack">
     ${register?`<div class="field"><label for="register-name">Seu nome</label><input class="input" id="register-name" name="name" maxlength="60" required autocomplete="name" placeholder="Como podemos chamar você?"></div>
@@ -922,13 +957,35 @@ function renderAuth() {
     <button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${recovering?'Enviar link de recuperação':register?'Criar minha conta':'Entrar na comunidade'} ${icon('arrow')}</button>
     </form>
     ${!register&&!recovering?'<div class="auth-switch"><button data-action="forgot-password">Esqueci minha senha</button></div>':''}
-    <div class="auth-switch">${recovering?'Lembrou da senha?':register?'Já tem uma conta?':'Ainda não faz parte?'} <button data-action="toggle-auth">${register||recovering?'Fazer login':'Cadastre-se grátis'}</button></div>
+    ${!ageEntryPilot||recovering?`<div class="auth-switch">${recovering?'Lembrou da senha?':register?'Já tem uma conta?':'Ainda não faz parte?'} <button data-action="toggle-auth">${register||recovering?'Fazer login':'Cadastre-se grátis'}</button></div>`:''}
     <div class="auth-note">${icon('lock')} <span>Seu e-mail é usado para entrar e recuperar a conta. Sua cidade fica privada e é usada para encontrar a sala local.</span></div>
     <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
     <div class="auth-switch"><button data-action="theme">${icon(state.dark?'sun':'moon')} ${state.dark?'Tema claro':'Tema escuro'}</button></div>
   </div></section>
   <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="Amigos conversam ao pôr do sol." width="1448" height="1086" decoding="async">
   </div>`;
+}
+function renderAgeEntry(){
+ const status=state.ageEntryState;
+ const messages={
+   checking:'Estamos consultando a confirmação de maioridade no servidor.',
+   email:'Confirme seu e-mail na versão normal e volte ao piloto com a conta autorizada.',
+   restricted:'Esta conta ou navegador não está autorizado a participar do piloto privado.',
+   not_started:'A confirmação de maioridade ainda não foi realizada.',
+   pending:'Sua aferição está pendente. Retome a etapa para concluir.',
+   not_confirmed:'A maioridade ainda não foi confirmada. Você pode tentar novamente ou pedir revisão.',
+   unavailable:'Não foi possível consultar a confirmação. Tente novamente em instantes.'
+ };
+ const canVerify=['not_started','pending','not_confirmed'].includes(status);
+ return `<div class="auth-shell age-entry-shell"><section class="auth-right"><div class="auth-box">
+ ${brand()}<div class="eyebrow">PILOTO PRIVADO · 18+</div><h1>Confirme sua maioridade</h1>
+ <p class="tip" role="status">${messages[status]||messages.checking}</p>
+ <p>Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.</p>
+ ${canVerify?`<a class="btn btn-primary" href="./kai-live.html?return=entry">${status==='pending'?'Retomar aferição':'Confirmar maioridade com a k-ID'}</a>`:''}
+ ${status==='checking'?'': '<button class="btn btn-soft" type="button" data-action="reload">Atualizar confirmação</button><button class="btn btn-outline" type="button" data-action="logout">Sair da conta</button>'}
+ <p><a href="./">Voltar à versão normal</a> · <a href="mailto:hobbyhubsuporte@gmail.com">Suporte e revisão</a></p>
+ <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
+ </div></section></div>`;
 }
 function watchReportNotices() {
  const groups=state.groups.filter(canManageGroup);
@@ -5791,7 +5848,7 @@ function render() {
  privateMediaUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
- !state.user?renderAuth():renderLayout();
+ !state.user?renderAuth():(ageEntryPilot&&state.ageEntryState!=='verified_adult_live'?renderAgeEntry():renderLayout());
  restoreDrafts();
  const nextModal=container.querySelector('.modal');
  const sameDialog=nextModal&&modalView===nextModal.dataset.view;
@@ -6385,7 +6442,7 @@ async function onAction(btn) {
   case 'toggle-video-transcript':await toggleVideoTranscript(btn);return;
   case 'seek-video-transcript':seekVideoTranscript(btn);return;
   case 'reload':window.location.reload();return;
-  case 'toggle-auth':state.authMode=state.authMode==='login'?'register':'login';state.drafts.clear();render();return;
+  case 'toggle-auth':state.authMode=!ageEntryPilot&&state.authMode==='login'?'register':'login';state.drafts.clear();render();return;
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
@@ -8100,7 +8157,7 @@ document.addEventListener('submit',async(event)=>{
   });return;
   case 'auth-form':await attempt(async()=>{
     const email=val('email'),password=String(data.password||'');
-    if(state.authMode==='login')await firebase.signInWithEmailAndPassword(auth,email,password);
+    if(state.authMode==='login'||ageEntryPilot)await firebase.signInWithEmailAndPassword(auth,email,password);
     else{
       const name=val('name'),location=val('location');if(name.length<2||!location||!validProfileCity(location))throw new Error('Informe seu nome e uma cidade válida.');
       state.pendingSignup={name,location};

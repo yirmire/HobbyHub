@@ -9,6 +9,7 @@ import {initializeAppCheck,ReCaptchaEnterpriseProvider,getToken} from 'https://w
 const site='https://www.hobbyhub.app.br';
 const endpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeLive';
 const publishableKey='kgp_live_ownjagcxppaaaffyifcg2mbcgx6kene5fhdg5jpxe7mee2gqfcxyoe5i6anx7fi';
+const entryReturn=new URLSearchParams(location.search).get('return')==='entry';
 const labels={
   not_started:'Nenhuma confirmação real registrada nesta conta.',
   pending:'Aguardando a confirmação da k-ID.',
@@ -61,6 +62,7 @@ function Pilot({user,initial}){
   }
   return <>
     <p role="status" className="pilot-status">{labels[result.state]}</p>
+    {entryReturn&&result.state==='verified_adult_live'&&<p><a className="pilot-button" href="./?entrada-18=1">Continuar para o HobbyHub</a></p>}
     {error&&<p role="alert">{error}</p>}
     {!running&&result.state!=='verified_adult_live'&&<button className="pilot-button" disabled={busy} onClick={start}>{result.state==='pending'?'Retomar aferição real':'Iniciar aferição real com a k-ID'}</button>}
     {running&&<KidCoreProvider publishableKey={publishableKey} baseUrl="https://kai-api.k-id.com/fapi/v1" localization={ptBR} appearance={{variables:{colorPrimary:'#6535d8'}}}>

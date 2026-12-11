@@ -18,6 +18,51 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
+test('the opt-in Live entry pilot queries server-confirmed age before entering the social interface',async()=>{
+  const context=appContext({},'https://www.hobbyhub.app.br/?entrada-18=1');
+  const run=code=>vm.runInContext(code,context);
+  const calls=[];
+  context.AbortSignal=AbortSignal;
+  context.fetch=async(url,options)=>{calls.push({url,options});return {status:200,ok:true,json:async()=>({state:context.serverState})};};
+  run(`state.user={uid:'pilot',emailVerified:true,getIdToken:async()=>'fixture-id'};
+    auth={currentUser:state.user};requestAppCheckToken=async()=>'fixture-check';`);
+  context.serverState='verified_adult_live';
+  assert.equal(await run('checkLiveAgeEntry(state.user)'),'verified_adult_live');
+  assert.match(calls[0].url,/hobbyHubAgeLive$/);
+  assert.deepEqual(JSON.parse(calls[0].options.body),{action:'status'});
+  assert.equal(calls[0].options.headers['X-Firebase-AppCheck'],'fixture-check');
+  for(const status of ['not_started','pending','not_confirmed']){
+    context.serverState=status;
+    assert.equal(await run('checkLiveAgeEntry(state.user)'),status);
+    run('state.ageEntryState='+JSON.stringify(status));
+    assert.match(run('renderAgeEntry()'),/kai-live.html\?return=entry/);
+    assert.match(run('renderAgeEntry()'),/Voltar à versão normal/);
+  }
+  context.serverState='verified_adult_test';
+  assert.equal(await run('checkLiveAgeEntry(state.user)'),'unavailable');
+  context.fetch=async()=>({status:403,ok:false});
+  assert.equal(await run('checkLiveAgeEntry(state.user)'),'restricted');
+  run("state.ageEntryState='restricted'");
+  assert.doesNotMatch(run('renderAgeEntry()'),/kai-live.html/);
+  run('state.authMode="register"');
+  assert.doesNotMatch(run('renderAuth()'),/register-name|Cadastre-se grátis/);
+  assert.match(run('renderAuth()'),/Piloto privado de entrada 18\+/);
+  run('requestAppCheckToken=undefined');
+  assert.equal(await run('checkLiveAgeEntry(state.user)'),'unavailable');
+  run('state.user.emailVerified=false');
+  assert.equal(await run('checkLiveAgeEntry(state.user)'),'email');
+});
+
+test('normal HobbyHub login is unaffected by the private 18+ entry pilot',async()=>{
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  context.fetch=()=>{throw new Error('normal entry must not call live age service');};
+  assert.equal(await run('checkLiveAgeEntry(null)'),'bypassed');
+  assert.doesNotMatch(run('renderAuth()'),/Piloto privado de entrada/);
+  run('state.authMode="register"');
+  assert.match(run('renderAuth()'),/register-name/);
+});
+
 test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];
