@@ -28,15 +28,16 @@ function memoryDatabase() {
 
 test('the Kai API exchanges an opaque token only with the test server', async () => {
   const calls = [];
-  const api = createKaiTestApi('fixture-secret', async (url, init) => {
+  assert.throws(() => createKaiTestApi('kgs_live_fixture'), /test key unavailable/);
+  const api = createKaiTestApi('kgs_test_fixture', async (url, init) => {
     calls.push({ url, init });
     return { ok: true, status: 200, json: async () => ({ status: 'PASS', sessionId }) };
   });
   await api.claim('one-time-fixture');
   await api.session(sessionId);
-  assert.equal(calls[0].url.href, 'https://game-api.test.k-id.com/api/v1/client/claim');
+  assert.equal(calls[0].url.href, 'https://kai-api.test.k-id.com/api/v1/client/claim');
   assert.deepEqual(JSON.parse(calls[0].init.body), { claimToken: 'one-time-fixture' });
-  assert.equal(calls[0].init.headers.Authorization, 'Bearer fixture-secret');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer kgs_test_fixture');
   assert.equal(calls[0].init.redirect, 'error');
   assert.equal(calls[1].url.searchParams.get('sessionId'), sessionId);
 });

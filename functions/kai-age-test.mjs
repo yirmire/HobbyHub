@@ -1,18 +1,21 @@
 // Test-mode integration only. A result from this module must never grant
 // access to production resources or be treated as a verified legal guardian.
-const testOrigin = 'https://game-api.test.k-id.com/api/v1/';
+const testOrigin = 'https://kai-api.test.k-id.com/api/v1/';
 const providerId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const accountId = /^[a-zA-Z0-9_-]{1,128}$/;
 const validProviderId = value => typeof value === 'string' && providerId.test(value);
 
 export function createKaiTestApi(secret, fetchImpl = fetch) {
-  if (typeof secret !== 'string' || !secret.trim()) throw new Error('Kai test key unavailable');
+  if (typeof secret !== 'string' || !/^kgs_test_\S+$/.test(secret.trim())) {
+    throw new Error('Kai test key unavailable');
+  }
+  const testSecret = secret.trim();
   async function request(path, query, body) {
     const url = new URL(path, testOrigin);
     if (query) url.search = new URLSearchParams(query).toString();
     const response = await fetchImpl(url, {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + testSecret, 'Content-Type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(10000)

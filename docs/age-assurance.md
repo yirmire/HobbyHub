@@ -5,19 +5,21 @@ Decisão de lançamento: HobbyHub para pessoas a partir de 18 anos, com abertura
 ## Integração Kai (teste)
 
 - Configurar o produto no portal Kai com audiência **Adults only** e confirmar as regras brasileiras aplicadas ao produto.
-- Usar o SDK oficial para iniciar a experiência de aferição. A versão e a chave publicável devem ser confirmadas na página Learn ou Build do produto.
+- A página separada `kai-pilot.html` usa o SDK oficial `@k-id/core-react` 1.0.0, com localização pt-BR e chave publicável de teste confirmada na página Build. O endereço oficial foi autorizado no portal Kai. A página valida a conta e App Check através da função antes de montar o widget da Kai.
+- O código da interface e dependências fixadas estão em `kai-pilot/`; para reproduzir o bundle estático, executar `npm ci` e `npm run build` nessa pasta. A página não é um bloqueio de acesso à rede e não aparece na navegação geral.
+- Os IDs recebidos pelo SDK ficam apenas na sessão local do navegador, separados por conta, para retomar a etapa. Eles nunca são enviados à função como prova de idade. O servidor conserva suas próprias referências recebidas diretamente da Kai.
 - O cliente autenticado envia exclusivamente o token do callback `onClaim` a uma função HTTPS protegida por Firebase Authentication e App Check.
-- O servidor troca o token de uso único por uma referência da Kai em `/client/claim` e consulta `/session/get`. Se a referência for um desafio pendente, consulta `/challenge/get-status` até obter o resultado.
+- O servidor troca o token de uso único (válido por 10 minutos) por uma referência da Kai em `/client/claim` e consulta `/session/get`. Se a referência for um desafio pendente, consulta `/challenge/get-status` após o sinal `onSession` da interface. A base da API confirmada pelo portal do produto é `https://kai-api.test.k-id.com/api/v1/`.
 - O servidor exige um resultado ativo, adulto, brasileiro e uma idade aferida de pelo menos 18 anos. O registro retém o estado, a referência técnica associada à conta e a data da consulta. Não conserva data de nascimento, idade exata, imagem, documento ou token de uso único.
 - O resultado de teste fica em coleções privadas `ageAssuranceTests` e `ageAssuranceTestReferences` no banco isolado `hobbyhub-age-test`. O Firestore nega o acesso direto dos clientes a esse banco. A conta de serviço recebe acesso de dados apenas a esse banco. Nenhum resultado de teste concede acesso ao aplicativo de produção.
-- A função `hobbyHubAgeTest` tem lista de contas autorizadas vazia por padrão. Antes de implantá-la, confirmar a URL da API e o SDK na documentação do produto, provisionar sua conta de serviço e registrar a chave de teste no Secret Manager, sem colocá-la no repositório.
+- A função `hobbyHubAgeTest` tem lista de contas autorizadas vazia por padrão. Sua chave de teste é fornecida pelo Secret Manager sob o nome `HOBBYHUB_KAI_TEST_SECRET` e aceita apenas o prefixo `kgs_test_`. A publicação inicial autoriza uma única conta verificada; as solicitações sem autenticação e sem App Check são bloqueadas.
 
 ## Preparação para produção 18+
 
 1. Validar com a Kai o método de comprovação, a estrutura do resultado, o tratamento de erros e o comportamento após expirar ou revogar uma sessão.
 2. Exercitar a experiência com casos simulados de adulto, menor, resultado pendente, falha, repetição de token e troca de conta. Testar a contestação e a acessibilidade.
 3. Preparar registro de produção separado do ambiente de teste. Garantir que a autorização seja verificada também nas regras e funções do servidor para feed, mensagens, mídia, eventos e Now. Uma indicação na interface não é uma barreira de segurança.
-4. Planejar a transição das contas existentes, o canal de revisão e as alterações de Termos e Política de Privacidade antes de ativar a restrição, incluindo o fornecedor, as finalidades, a retenção e as transferências de dados. Documentar os testes e a avaliação de riscos.
+4. Planejar a transição das contas existentes, o canal de revisão e as alterações de Termos e Política de Privacidade antes de ativar a restrição, incluindo o fornecedor, as finalidades, a retenção e as transferências de dados. Integrar a exclusão de sessão na Kai (`/session/delete`) ao encerramento de contas. Documentar os testes e a avaliação de riscos.
 5. Ativar a restrição de produção somente com o resultado de produção validado, mecanismo de revisão acessível e fluxo de recuperação definido.
 
 ## Vínculo com responsáveis (fase futura)
