@@ -21,12 +21,13 @@ Decisão de lançamento: HobbyHub para pessoas a partir de 18 anos, com abertura
 - Em 11/12/2026, o operador confirmou que a simulação de menor de idade foi recusada e a tentativa interrompida não foi aprovada. O banco isolado foi consultado para confirmar que nenhuma dessas tentativas tinha estado adulto ativo. Os resultados adultos anteriores permaneceram no histórico.
 - Ainda devem ser validados a recuperação, o comportamento em indisponibilidade e uma verificação Live por uma conta autorizada. Não utilizar documentos reais, biometria real ou resultados de teste como prova em produção.
 
-### Base de produção preparada (não ativada)
+### Base de produção e piloto Live privado
 
-- `functions/kai-age-live.mjs` distingue estritamente chaves Live e Test, não aceita o endereço de teste, separa as referências e exige banco nomeado `hobbyhub-age-live`. A conexão ao ambiente Live só pode ser publicada depois de conferir o endereço do servidor no portal Build da Kai. O código ainda não está exposto como função HTTPS.
+- `functions/kai-age-live.mjs` distingue estritamente chaves Live e Test, não aceita o endereço de teste, separa as referências e exige banco nomeado `hobbyhub-age-live`. O operador confirmou o endpoint Live `https://kai-api.k-id.com/api/v1/` e a origem web autorizada. A função HTTPS `hobbyHubAgeLive` é protegida por Firebase Authentication, e-mail verificado, App Check e lista restrita de UIDs.
 - A confirmação exige sessão ativa vinculada à conta, jurisdição BR, classificação adulta e idade efetivamente aferida de pelo menos 18 anos. A autorização interna contém somente faixa 18+, emissor Live, horário da consulta e prazo. Avaliação periódica proposta: 24 horas; um resultado de teste, uma autorização expirada ou um retorno de erro não pode renovar a autorização.
 - O módulo prevê chamada de revogação de sessão para um futuro processo autorizado de encerramento de conta; não disponibiliza operação de exclusão para o cliente.
-- A chave Live ainda não está disponível para o operador. Não houve contratação, alteração de cobrança, criação de um banco de produção ou contato com a API Live.
+- A chave Live está configurada exclusivamente no Secret Manager, como `HOBBYHUB_KAI_LIVE_SECRET`; a identidade do serviço tem acesso limitado a essa chave e ao banco Live isolado. As regras do banco negam todo acesso direto de clientes e a proteção contra exclusão está ativada. A página `kai-live.html` usa a chave publicável Live e o endereço `https://kai-api.k-id.com/fapi/v1`, depois de confirmar no servidor a autorização da conta. Reproduzir o bundle com `npm ci` e `npm run build:live` em `kai-pilot/`.
+- O piloto real utiliza somente a conta autorizada pelo operador, com aviso explícito antes de abrir o fornecedor. Ele não concede nem revoga acesso a recursos da rede. Os testes simulados continuam no ambiente Test; não realizar simulações de menores usando dados reais no ambiente Live. O primeiro resultado real ainda precisa ser validado.
 
 ### Ordem de implantação e pontos de proteção
 

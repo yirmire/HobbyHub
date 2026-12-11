@@ -14,6 +14,7 @@ import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs'
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
+import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -32,6 +33,9 @@ const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: fal
 const nowPushOpen = defineBoolean('HOBBYHUB_NOW_PUSH_OPEN', { default: false });
 const kaiTestSecret = defineSecret('HOBBYHUB_KAI_TEST_SECRET');
 const kaiTestMembers = defineString('HOBBYHUB_KAI_TEST_UIDS', { default: '' });
+const kaiLiveSecret = defineSecret('HOBBYHUB_KAI_LIVE_SECRET');
+const kaiLiveMembers = defineString('HOBBYHUB_KAI_LIVE_UIDS', { default: '' });
+const kaiLiveOrigin = defineString('HOBBYHUB_KAI_LIVE_ORIGIN', { default: '' });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -213,6 +217,42 @@ export const hobbyHubAgeTest = onRequest({
 }, async (req, res) => {
   await checkKaiStartup();
   return ageTestHandler(req, res);
+});
+
+let kaiLiveHealth;
+async function checkKaiLiveStartup(){
+  if(!kaiLiveHealth)kaiLiveHealth=(async()=>{
+    try{
+      createKaiLiveApi(kaiLiveSecret.value(),kaiLiveOrigin.value());
+      console.info(JSON.stringify({event:'kai_live_health',phase:'configuration',status:'ok'}));
+    }catch{
+      console.error(JSON.stringify({event:'kai_live_health',phase:'configuration',status:'key-or-origin-invalid'}));
+    }
+    try{
+      await getFirestore(app,'hobbyhub-age-live').collection('ageAssuranceHealth').doc('read-only-probe').get();
+      console.info(JSON.stringify({event:'kai_live_health',phase:'database',status:'ok'}));
+    }catch(error){
+      console.error(JSON.stringify({event:'kai_live_health',phase:'database',status:ageTestErrorCode(error)}));
+    }
+  })();
+  return kaiLiveHealth;
+}
+const ageLiveHandler=monitorMediaAppCheck('age-live',kaiAgeLiveHandler({
+  verify:ports.verify,
+  permitted:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid),
+  serviceFor:()=>createLiveAgeService(
+    createKaiLiveApi(kaiLiveSecret.value(),kaiLiveOrigin.value()),
+    createLiveAgeStore(getFirestore(app,'hobbyhub-age-live'),project)
+  ),
+  reportError:detail=>console.error(JSON.stringify({event:'kai_live_error',...detail}))
+}),()=>true);
+export const hobbyHubAgeLive=onRequest({
+  region,serviceAccount:'hobbyhub-age-live@'+project+'.iam.gserviceaccount.com',
+  cors:['https://www.hobbyhub.app.br'],timeoutSeconds:45,maxInstances:1,
+  secrets:[kaiLiveSecret]
+},async(req,res)=>{
+  await checkKaiLiveStartup();
+  return ageLiveHandler(req,res);
 });
 
 export const hobbyHubNow = onRequest({

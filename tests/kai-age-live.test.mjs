@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createKaiLiveApi,evaluateLiveAdult,validLiveAdultGrant,createLiveAgeStore,createLiveAgeService} from '../functions/kai-age-live.mjs';
+import {createKaiLiveApi,evaluateLiveAdult,validLiveAdultGrant,createLiveAgeStore,createLiveAgeService,kaiAgeLiveHandler} from '../functions/kai-age-live.mjs';
 const origin='https://kai-api.k-id.com/api/v1/';
 const id='b1a6482d-5242-4b4a-aa88-3fa52595a672';
 const binding={environment:'live',uid:'adult-fixture',referenceKind:'session',referenceId:id};
@@ -82,7 +82,7 @@ test('live claims bind a single account and confirmed sessions are rechecked wit
   const api={mode:'live',claim:async()=>({type:'challenge',status:'PENDING',challengeId:cid}),challenge:async()=>challenge,session:async()=>session};
   const service=createLiveAgeService(api,store,()=>date);
   assert.deepEqual(await service.status('first'),{state:'not_started'});
-  assert.deepEqual(await service.claim('first','fixture'),{state:'pending'});
+  assert.deepEqual(await service.claim('first','fixture'),{state:'pending',resumeChallengeId:cid});
   assert.deepEqual(await service.claim('second','fixture'),{state:'retry'});
   challenge={status:'PASS',sessionId:id};
   assert.equal((await service.status('first')).state,'verified_adult_live');
@@ -91,4 +91,29 @@ test('live claims bind a single account and confirmed sessions are rechecked wit
   session=null;
   assert.deepEqual(await service.status('first'),{state:'not_confirmed'});
   assert.equal((await store.read('first')).grant,undefined);
+});
+
+test('the Live HTTPS handler only accepts the pilot and never exposes the grant or provider session',async()=>{
+  const calls=[];
+  const handler=kaiAgeLiveHandler({
+    verify:async token=>({uid:token,email_verified:token!=='unverified'}),
+    permitted:uid=>uid==='pilot'||uid==='unverified',
+    serviceFor:()=>({
+      status:async uid=>{calls.push(uid);return {state:'verified_adult_live',grant:{issuer:'kai-live'},sessionId:id};},
+      claim:async(uid,token)=>{calls.push([uid,token]);return {state:'pending',resumeChallengeId:id};}
+    })
+  });
+  async function request(body,bearer,method='POST'){
+    const res={set(){return this;},status(code){this.code=code;return this;},json(value){this.body=value;return this;}};
+    await handler({method,body,get:()=>bearer&&'Bearer '+bearer},res);return res;
+  }
+  assert.equal((await request({action:'status'})).code,401);
+  assert.equal((await request({action:'status'},'visitor')).code,403);
+  assert.equal((await request({action:'status'},'unverified')).code,403);
+  assert.equal((await request({action:'claim',claimToken:'x',uid:'other'},'pilot')).code,400);
+  assert.equal((await request({action:'claim',sessionId:id},'pilot')).code,400);
+  assert.equal((await request({action:'start-new'},'pilot')).code,400);
+  assert.deepEqual((await request({action:'status'},'pilot')).body,{state:'verified_adult_live'});
+  assert.deepEqual((await request({action:'claim',claimToken:'x'},'pilot')).body,{state:'pending',challengeId:id});
+  assert.deepEqual(calls,['pilot',['pilot','x']]);
 });

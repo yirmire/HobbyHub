@@ -1,5 +1,5 @@
-// Production preparation only: deliberately not exported as a deployed
-// Cloud Function. Never accept age results from a browser or test database.
+// Live age verification, isolated from the social network and test database.
+// The private pilot never confers access to any social feature.
 const LIVE_ORIGIN = 'https://kai-api.k-id.com/api/v1/';
 const providerId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validId = id => typeof id === 'string' && providerId.test(id);
@@ -129,7 +129,7 @@ export function createLiveAgeService(api,store,now=()=>Date.now()){
     if(record.uid!==uid||record.environment!=='live'||!validId(record.referenceId))return {state:'not_confirmed'};
     if(record.referenceKind==='challenge'){
       const challenge=await api.challenge(record.referenceId);
-      if(['PENDING','IN_PROGRESS'].includes(challenge?.status))return {state:'pending'};
+      if(['PENDING','IN_PROGRESS'].includes(challenge?.status))return {state:'pending',resumeChallengeId:record.referenceId};
       if(challenge?.status!=='PASS'||!validId(challenge.sessionId)){
         return update(uid,record,{referenceKind:'challenge',referenceId:record.referenceId,state:'not_confirmed'});
       }
@@ -152,6 +152,45 @@ export function createLiveAgeService(api,store,now=()=>Date.now()){
       if(!session&&!challenge)return {state:'not_confirmed'};
       const bound=await store.transition(uid,current,{referenceKind:session?'session':'challenge',referenceId:(session?claim.sessionId:claim.challengeId).toLowerCase(),state:'pending'});
       return bound?refresh(uid,bound):{state:'retry'};
+    }
+  };
+}
+
+export function kaiAgeLiveHandler({verify,permitted,serviceFor,reportError=()=>{}}){
+  return async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    const fail=(status,message)=>res.status(status).json({message});
+    if(req.method!=='POST')return fail(405,'Método indisponível.');
+    const token=req.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    if(!token)return fail(401,'Entre na sua conta.');
+    let phase='auth';
+    try{
+      const user=await verify(token);
+      if(!user?.email_verified||typeof user.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(user.uid)||!permitted(user.uid)){
+        return fail(403,'Ambiente Live indisponível para esta conta.');
+      }
+      const body=req.body;
+      if(!body||typeof body!=='object'||Array.isArray(body))return fail(400,'Pedido inválido.');
+      let result;
+      if(body.action==='status'&&Object.keys(body).length===1){
+        phase='status';
+        result=await serviceFor().status(user.uid);
+      }else if(body.action==='claim'&&Object.keys(body).length===2&&typeof body.claimToken==='string'&&body.claimToken.trim()&&body.claimToken.length<=4096){
+        phase='claim';
+        result=await serviceFor().claim(user.uid,body.claimToken);
+      }else{return fail(400,'Pedido inválido.');}
+      // Never return a grant, age, date of birth, session ID or user ID.
+      if(!['not_started','pending','not_confirmed','verified_adult_live','retry'].includes(result?.state))return fail(503,'Resultado indisponível.');
+      return res.status(200).json({
+        state:result.state,
+        ...(result.state==='pending'&&validId(result.resumeChallengeId)?{challengeId:result.resumeChallengeId}:{})
+      });
+    }catch(error){
+      const code=error?.message==='Kai live configuration unavailable'?'key-format':
+        error?.message==='Kai live service unavailable'?'provider-unavailable':
+        [3,4,5,7,8,9,10,13,14,16].includes(error?.code)?'grpc-'+error.code:'unexpected';
+      reportError({phase,code});
+      return fail(503,'Não foi possível confirmar a aferição. Tente novamente.');
     }
   };
 }

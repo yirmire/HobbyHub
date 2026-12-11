@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Private Live age-assurance records and provider references.
+    // Browser SDKs may never access this database, including their own records.
+    // The dedicated backend account uses database-scoped IAM instead.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
