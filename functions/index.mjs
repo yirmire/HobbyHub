@@ -5,7 +5,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
-import { defineBoolean, defineString } from 'firebase-functions/params';
+import { defineBoolean, defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
@@ -13,6 +13,7 @@ import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
+import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler } from './kai-age-test.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -29,6 +30,8 @@ const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default:
 const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
 const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: false });
 const nowPushOpen = defineBoolean('HOBBYHUB_NOW_PUSH_OPEN', { default: false });
+const kaiTestSecret = defineSecret('HOBBYHUB_KAI_TEST_SECRET');
+const kaiTestMembers = defineString('HOBBYHUB_KAI_TEST_UIDS', { default: '' });
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -174,6 +177,19 @@ function objects(config) {
 }
 
 const region = 'southamerica-east1';
+export const hobbyHubAgeTest = onRequest({
+  region, serviceAccount: 'hobbyhub-age-assurance@' + project + '.iam.gserviceaccount.com',
+  cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 45, maxInstances: 1,
+  secrets: [kaiTestSecret]
+}, monitorMediaAppCheck('age-test', kaiAgeTestHandler({
+  verify: token => getAuth(app).verifyIdToken(token, true).catch(() => null),
+  permitted: uid => kaiTestMembers.value().split(',').map(value => value.trim()).includes(uid),
+  serviceFor: () => createAgeTestService(
+    createKaiTestApi(kaiTestSecret.value()),
+    createAgeTestStore(getFirestore(app), project)
+  )
+}), () => true));
+
 export const hobbyHubNow = onRequest({
   region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',
   cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 30, maxInstances: 2
