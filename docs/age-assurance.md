@@ -14,6 +14,12 @@ Decisão de lançamento: HobbyHub para pessoas a partir de 18 anos, com abertura
 - O resultado de teste fica em coleções privadas `ageAssuranceTests` e `ageAssuranceTestReferences` no banco isolado `hobbyhub-age-test`. O Firestore nega o acesso direto dos clientes a esse banco. A conta de serviço recebe acesso de dados apenas a esse banco. Nenhum resultado de teste concede acesso ao aplicativo de produção.
 - A função `hobbyHubAgeTest` tem lista de contas autorizadas vazia por padrão. Sua chave de teste é fornecida pelo Secret Manager sob o nome `HOBBYHUB_KAI_TEST_SECRET` e aceita apenas o prefixo `kgs_test_`. A publicação inicial autoriza uma única conta verificada; as solicitações sem autenticação e sem App Check são bloqueadas.
 
+### Rodada de validação
+
+- Em 11/12/2026, a conta piloto completou a experiência simulada de adulto e o servidor confirmou uma sessão válida. O estado `verified_adult_test` foi conferido no banco isolado; não é evidência de idade real.
+- A opção **Iniciar nova tentativa de teste** arquiva o último resultado no servidor, gera um novo identificador de tentativa e mantém os vínculos anteriores protegidos contra reutilização. Não modifica a conta de produção. Ao testar uma idade inferior a 18 anos, não deve existir nova sessão adulta, e a confirmação do servidor deve permanecer sem resultado adulto.
+- Cenários seguintes: menor proibido, falha simulada, desafio pendente ou interrompido, nova aprovação adulta. Não utilizar documentos reais, biometria real ou resultados de teste como prova em produção.
+
 ## Preparação para produção 18+
 
 1. Validar com a Kai o método de comprovação, a estrutura do resultado, o tratamento de erros e o comportamento após expirar ou revogar uma sessão.

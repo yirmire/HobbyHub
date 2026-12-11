@@ -38,26 +38,43 @@ async function request(user, body) {
   if (!response.ok) throw new Error('Não foi possível confirmar com o servidor. Tente novamente.');
   const result = await response.json();
   if (!Object.hasOwn(labels, result.state)) throw new Error('Resposta de teste indisponível.');
-  return result.state;
+  return result;
 }
 function Pilot({user, initial}) {
-  const [state,setState] = useState(initial);
+  const [state,setState] = useState(initial.state);
+  const [remoteAttempt,setRemoteAttempt] = useState(initial.attemptId);
   const [error,setError] = useState('');
   const [started,setStarted] = useState(false);
   const [attempt,setAttempt] = useState(0);
+  const [resetting,setResetting] = useState(false);
+  const resettingRef=useRef(false);
   const storageKey = 'hobbyhub-kai-test:' + user.uid;
   const [resume] = useState(()=>{
-    if(initial==='not_started') return {};
-    try {return JSON.parse(sessionStorage.getItem(storageKey)) || {};} catch {return {};}
+    if(initial.state==='not_started') return {};
+    try {const saved=JSON.parse(sessionStorage.getItem(storageKey)) || {};return saved.attemptId===initial.attemptId?saved:{};} catch {return {};}
   });
   function remember(kind,id) {
-    if(auth.currentUser!==user || typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id)) return;
-    try {sessionStorage.setItem(storageKey,JSON.stringify({[kind]:id}));} catch {}
+    if(resettingRef.current || auth.currentUser!==user || typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id)) return;
+    try {sessionStorage.setItem(storageKey,JSON.stringify({[kind]:id,attemptId:remoteAttempt}));} catch {}
   }
   function restart() {
-    try {sessionStorage.removeItem(storageKey);} catch {}
-    setAttempt(a=>a+1);
-    setError('');
+    if(resettingRef.current || !window.confirm('Iniciar uma nova tentativa simulada? O resultado anterior ficará no histórico de testes do servidor.')) return;
+    resettingRef.current=true;
+    setResetting(true);
+    setStarted(false);
+    queue.current=queue.current.catch(()=>{}).then(async()=>{
+      if(!active.current || auth.currentUser!==user) return;
+      try {
+        const result=await request(user,{action:'start-new'});
+        if(!active.current) return;
+        try {sessionStorage.removeItem(storageKey);} catch {}
+        setAttempt(a=>a+1);
+        setRemoteAttempt(result.attemptId);
+        setState(result.state);
+        setError('');
+      } catch(e) {if(active.current)setError(e.message);}
+      finally {resettingRef.current=false;if(active.current)setResetting(false);}
+    });
   }
   const active = useRef(true);
   const queue = useRef(Promise.resolve());
@@ -65,11 +82,19 @@ function Pilot({user, initial}) {
   // The provider's IDs and client-side pass do not grant access. Only send
   // the opaque claim token and use onSession solely as a server refresh signal.
   function send(body) {
+    if(resettingRef.current) return;
+    if(body.action==='claim' && remoteAttempt)body={...body,attemptId:remoteAttempt};
     queue.current=queue.current.catch(()=>{}).then(async()=>{
       if(!active.current || auth.currentUser!==user) return;
       try {
         const result=await request(user,body);
-        if(active.current){setState(result);setError('');}
+        if(active.current){
+          if(result.attemptId!==remoteAttempt){
+            setStarted(false);setAttempt(a=>a+1);setRemoteAttempt(result.attemptId);
+            try {sessionStorage.removeItem(storageKey);} catch {}
+          }
+          setState(result.state);setError('');
+        }
       } catch(e) {if(active.current)setError(e.message);}
     });
     return queue.current;
@@ -77,7 +102,7 @@ function Pilot({user, initial}) {
   return <>
     <p role="status" className="pilot-status">{labels[state]}</p>
     {error && <p role="alert">{error}</p>}
-    {!started && state !== 'verified_adult_test' && <button className="pilot-button" onClick={()=>setStarted(true)}>Iniciar teste com a Kai</button>}
+    {!started && state !== 'verified_adult_test' && <button className="pilot-button" disabled={resetting} onClick={()=>setStarted(true)}>Iniciar teste com a Kai</button>}
     {started && <KidCoreProvider publishableKey={publishableKey} baseUrl="https://kai-api.test.k-id.com/fapi/v1" declare={declaration} localization={ptBR} appearance={{variables:{colorPrimary:"#6535d8"}}}>
       <KidSessionProvider key={attempt} jurisdiction="auto" sessionId={attempt===0?resume.sessionId:undefined} challengeId={attempt===0?resume.challengeId:undefined} onChallenge={id=>remember('challengeId',id)} onClaim={claimToken=>send({action:'claim',claimToken})} onSession={id=>{remember('sessionId',id);return send({action:'status'});}}>
         <KidAgeGate>
@@ -89,8 +114,8 @@ function Pilot({user, initial}) {
         </KidAgeGate>
       </KidSessionProvider>
     </KidCoreProvider>}
-    {started && state!=='verified_adult_test' && <p><button className="pilot-button" onClick={restart}>Recomeçar a etapa da Kai</button></p>}
-    <p><button className="pilot-button" onClick={()=>send({action:'status'})}>Atualizar confirmação</button></p>
+    {(started || state!=='not_started') && <p><button className="pilot-button" disabled={resetting} onClick={restart}>Iniciar nova tentativa de teste</button></p>}
+    <p><button className="pilot-button" disabled={resetting} onClick={()=>send({action:'status'})}>Atualizar confirmação</button></p>
   </>;
 }
 const root=createRoot(document.getElementById('kai-root'));

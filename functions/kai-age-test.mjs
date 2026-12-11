@@ -1,5 +1,6 @@
 // Test-mode integration only. A result from this module must never grant
 // access to production resources or be treated as a verified legal guardian.
+import { randomUUID } from 'node:crypto';
 const testOrigin = 'https://kai-api.test.k-id.com/api/v1/';
 const providerId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const accountId = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -53,6 +54,23 @@ export function createAgeTestStore(db, projectId) {
     async read(uid) {
       return (await records.doc(uid).get()).data() || null;
     },
+    async startNew(uid) {
+      return db.runTransaction(async tx => {
+        const recordRef = records.doc(uid);
+        const current = (await tx.get(recordRef)).data();
+        if (current?.referenceId) {
+          tx.create(recordRef.collection('previousAttempts').doc(String(current.version)), current);
+        }
+        const record = {
+          attemptId: randomUUID(),
+          state: 'not_started',
+          checkedAt: Date.now(),
+          version: (current?.version || 0) + 1
+        };
+        tx.set(recordRef, record);
+        return record;
+      });
+    },
     async transition(uid, previous, next) {
       return db.runTransaction(async tx => {
         const recordRef = records.doc(uid);
@@ -60,15 +78,16 @@ export function createAgeTestStore(db, projectId) {
         if ((current?.version || 0) !== (previous?.version || 0)) return null;
         const bindingRef = references.doc(next.referenceKind + '-' + next.referenceId);
         const bound = (await tx.get(bindingRef)).data();
-        if (bound && bound.uid !== uid) return null;
+        if (bound && (bound.uid !== uid || bound.attemptId !== current?.attemptId)) return null;
         const record = {
+          ...(current?.attemptId ? { attemptId: current.attemptId } : {}),
           referenceKind: next.referenceKind,
           referenceId: next.referenceId,
           state: next.state,
           checkedAt: Date.now(),
           version: (current?.version || 0) + 1
         };
-        if (!bound) tx.create(bindingRef, { uid });
+        if (!bound) tx.create(bindingRef, { uid, ...(current?.attemptId ? {attemptId: current.attemptId} : {}) });
         tx.set(recordRef, record);
         return record;
       });
@@ -81,7 +100,7 @@ export function createAgeTestService(api, store) {
     return store.transition(uid, previous, { referenceKind, referenceId, state });
   }
   async function refresh(uid, record) {
-    if (!record) return { state: 'not_started' };
+    if (!record?.referenceId) return { state: 'not_started' };
     if (record.referenceKind === 'challenge') {
       const result = await api.challenge(record.referenceId);
       if (!result || result.status === 'FAIL') {
@@ -107,21 +126,28 @@ export function createAgeTestService(api, store) {
     const updated = await update(uid, record, 'session', record.referenceId, state);
     return { state: updated?.state || 'retry' };
   }
+  const withAttempt = (record, result) => ({...result, ...(record?.attemptId ? {attemptId: record.attemptId} : {})});
   return {
-    async claim(uid, claimToken) {
+    async startNew(uid) {
+      const record = await store.startNew(uid);
+      return withAttempt(record, {state:'not_started'});
+    },
+    async claim(uid, claimToken, attemptId) {
       const record = await store.read(uid);
+      if (record?.attemptId !== attemptId) return withAttempt(record, {state:'retry'});
       const claim = await api.claim(claimToken);
-      if (!claim) return { state: 'not_confirmed' };
+      if (!claim) return withAttempt(record, { state: 'not_confirmed' });
       const session = claim.type === 'session' && claim.status === 'PASS' && validProviderId(claim.sessionId);
       const challenge = claim.type === 'challenge' && ['PENDING', 'IN_PROGRESS'].includes(claim.status) &&
         validProviderId(claim.challengeId);
-      if (!session && !challenge) return { state: 'not_confirmed' };
+      if (!session && !challenge) return withAttempt(record, { state: 'not_confirmed' });
       const bound = await update(uid, record, session ? 'session' : 'challenge',
         (session ? claim.sessionId : claim.challengeId).toLowerCase(), 'pending');
-      return bound ? refresh(uid, bound) : { state: 'retry' };
+      return withAttempt(record, bound ? await refresh(uid, bound) : { state: 'retry' });
     },
     async status(uid) {
-      return refresh(uid, await store.read(uid));
+      const record = await store.read(uid);
+      return withAttempt(record, await refresh(uid, record));
     }
   };
 }
@@ -145,10 +171,16 @@ export function kaiAgeTestHandler({ verify, permitted, serviceFor, reportError =
         phase = 'status-service';
         return res.status(200).json(await serviceFor().status(user.uid));
       }
-      if (body.action === 'claim' && Object.keys(body).length === 2 &&
+      if (body.action === 'start-new' && Object.keys(body).length === 1) {
+        phase = 'start-new-service';
+        return res.status(200).json(await serviceFor().startNew(user.uid));
+      }
+      if (body.action === 'claim' && (Object.keys(body).length === 2 ||
+          (Object.keys(body).length === 3 && validProviderId(body.attemptId))) &&
+          (!Object.hasOwn(body,'attemptId') || validProviderId(body.attemptId)) &&
           typeof body.claimToken === 'string' && body.claimToken.trim() && body.claimToken.length <= 4096) {
         phase = 'claim-service';
-        return res.status(200).json(await serviceFor().claim(user.uid, body.claimToken));
+        return res.status(200).json(await serviceFor().claim(user.uid, body.claimToken, ...(body.attemptId ? [body.attemptId] : [])));
       }
       return fail(400, 'Pedido inválido.');
     } catch (error) {

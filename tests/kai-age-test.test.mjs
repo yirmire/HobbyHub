@@ -87,6 +87,8 @@ test('the pilot only accepts an authenticated listed account and an actual claim
   assert.equal((await request(body)).code, 401);
   assert.equal((await request(body, 'visitor')).code, 403);
   assert.equal((await request(body, 'unverified')).code, 403);
+  assert.equal((await request({action:'start-new'}, 'visitor')).code,403);
+  assert.equal((await request({action:'start-new',uid:'other'}, 'pilot')).code,400);
   assert.equal((await request({ ...body, uid: 'someone-else' }, 'pilot')).code, 400);
   assert.equal((await request({ action: 'claim', age: 50 }, 'pilot')).code, 400);
   assert.equal((await request(body, 'pilot', 'GET')).code, 405);
@@ -118,4 +120,49 @@ test('diagnostics distinguish server stages without exposing private data', asyn
   assert.equal(res.code,503);
   assert.deepEqual(reports,[{phase:'status-service',code:'grpc-7'}]);
   assert.doesNotMatch(JSON.stringify(res),/private fixture/);
+});
+
+test('a new simulated attempt archives the previous adult result but cannot inherit it', async () => {
+  const db=memoryDatabase();
+  const store=createAgeTestStore(db,'project');
+  let calls=0;
+  let currentSession={sessionId,status:'ACTIVE',ageStatus:'LEGAL_ADULT',jurisdiction:'BR',ageVerification:{verifiedAge:30}};
+  const api={
+    claim:async()=>{calls++;return {type:'session',status:'PASS',sessionId};},
+    session:async()=>currentSession
+  };
+  const service=createAgeTestService(api,store);
+  assert.equal((await service.claim('pilot','adult-token')).state,'verified_adult_test');
+  const old=await store.read('pilot');
+  const next=await service.startNew('pilot');
+  assert.equal(next.state,'not_started');
+  assert.match(next.attemptId,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(await service.status('pilot'),next);
+  assert.deepEqual(db.records.get('artifacts/project/ageAssuranceTests/pilot/previousAttempts/'+old.version),old);
+  // A prohibited simulation supplies no claim token. Refreshing cannot recover
+  // the prior adult state, and stale or reused claims cannot authorize it.
+  assert.equal((await service.claim('pilot','stale-token')).state,'retry');
+  assert.equal(calls,1);
+  assert.equal((await service.claim('pilot','reused-reference',next.attemptId)).state,'retry');
+  assert.equal((await service.status('pilot')).state,'not_started');
+  assert.equal((await service.status('other')).state,'not_started');
+});
+
+test('a failed or interrupted challenge does not confer adult verification', async () => {
+  const store=createAgeTestStore(memoryDatabase(),'project');
+  let challenge={status:'PENDING'};
+  const service=createAgeTestService({
+    claim:async()=>({type:'challenge',status:'PENDING',challengeId}),
+    challenge:async()=>challenge,
+    session:async()=>{throw new Error('No session should be read');}
+  },store);
+  const attempt=await service.startNew('pilot');
+  assert.equal((await service.claim('pilot','fixture',attempt.attemptId)).state,'pending');
+  challenge={status:'FAIL'};
+  assert.equal((await service.status('pilot')).state,'not_confirmed');
+  const fresh=await service.startNew('pilot');
+  assert.equal(fresh.state,'not_started');
+  assert.notEqual(fresh.attemptId,attempt.attemptId);
+  assert.equal((await service.claim('pilot','expired-fixture',attempt.attemptId)).state,'retry');
+  assert.equal((await service.status('pilot')).state,'not_started');
 });
