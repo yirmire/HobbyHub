@@ -182,11 +182,11 @@ export const hobbyHubAgeTest = onRequest({
   cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 45, maxInstances: 1,
   secrets: [kaiTestSecret]
 }, monitorMediaAppCheck('age-test', kaiAgeTestHandler({
-  verify: token => getAuth(app).verifyIdToken(token, true).catch(() => null),
+  verify: ports.verify,
   permitted: uid => kaiTestMembers.value().split(',').map(value => value.trim()).includes(uid),
   serviceFor: () => createAgeTestService(
     createKaiTestApi(kaiTestSecret.value()),
-    createAgeTestStore(getFirestore(app), project)
+    createAgeTestStore(getFirestore(app, 'hobbyhub-age-test'), project)
   )
 }), () => true));
 

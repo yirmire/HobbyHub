@@ -9,7 +9,7 @@ Decisão de lançamento: HobbyHub para pessoas a partir de 18 anos, com abertura
 - O cliente autenticado envia exclusivamente o token do callback `onClaim` a uma função HTTPS protegida por Firebase Authentication e App Check.
 - O servidor troca o token de uso único por uma referência da Kai em `/client/claim` e consulta `/session/get`. Se a referência for um desafio pendente, consulta `/challenge/get-status` até obter o resultado.
 - O servidor exige um resultado ativo, adulto, brasileiro e uma idade aferida de pelo menos 18 anos. O registro retém o estado, a referência técnica associada à conta e a data da consulta. Não conserva data de nascimento, idade exata, imagem, documento ou token de uso único.
-- O resultado de teste fica em coleções privadas `ageAssuranceTests` e `ageAssuranceTestReferences`. O Firestore nega o acesso direto dos clientes a essas coleções. Nenhum resultado de teste concede acesso ao aplicativo de produção.
+- O resultado de teste fica em coleções privadas `ageAssuranceTests` e `ageAssuranceTestReferences` no banco isolado `hobbyhub-age-test`. O Firestore nega o acesso direto dos clientes a esse banco. A conta de serviço recebe acesso de dados apenas a esse banco. Nenhum resultado de teste concede acesso ao aplicativo de produção.
 - A função `hobbyHubAgeTest` tem lista de contas autorizadas vazia por padrão. Antes de implantá-la, confirmar a URL da API e o SDK na documentação do produto, provisionar sua conta de serviço e registrar a chave de teste no Secret Manager, sem colocá-la no repositório.
 
 ## Preparação para produção 18+

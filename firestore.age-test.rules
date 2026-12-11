@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The test service writes private age records through scoped IAM.
+    // Browser SDKs cannot read or write these records, even as their owner.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
