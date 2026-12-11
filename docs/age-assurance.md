@@ -18,7 +18,34 @@ Decisão de lançamento: HobbyHub para pessoas a partir de 18 anos, com abertura
 
 - Em 11/12/2026, a conta piloto completou a experiência simulada de adulto e o servidor confirmou uma sessão válida. O estado `verified_adult_test` foi conferido no banco isolado; não é evidência de idade real.
 - A opção **Iniciar nova tentativa de teste** arquiva o último resultado no servidor, gera um novo identificador de tentativa e mantém os vínculos anteriores protegidos contra reutilização. Não modifica a conta de produção. Ao testar uma idade inferior a 18 anos, não deve existir nova sessão adulta, e a confirmação do servidor deve permanecer sem resultado adulto.
-- Cenários seguintes: menor proibido, falha simulada, desafio pendente ou interrompido, nova aprovação adulta. Não utilizar documentos reais, biometria real ou resultados de teste como prova em produção.
+- Em 11/12/2026, o operador confirmou que a simulação de menor de idade foi recusada e a tentativa interrompida não foi aprovada. O banco isolado foi consultado para confirmar que nenhuma dessas tentativas tinha estado adulto ativo. Os resultados adultos anteriores permaneceram no histórico.
+- Ainda devem ser validados a recuperação, o comportamento em indisponibilidade e uma verificação Live por uma conta autorizada. Não utilizar documentos reais, biometria real ou resultados de teste como prova em produção.
+
+### Base de produção preparada (não ativada)
+
+- `functions/kai-age-live.mjs` distingue estritamente chaves Live e Test, não aceita o endereço de teste, separa as referências e exige banco nomeado `hobbyhub-age-live`. A conexão ao ambiente Live só pode ser publicada depois de conferir o endereço do servidor no portal Build da Kai. O código ainda não está exposto como função HTTPS.
+- A confirmação exige sessão ativa vinculada à conta, jurisdição BR, classificação adulta e idade efetivamente aferida de pelo menos 18 anos. A autorização interna contém somente faixa 18+, emissor Live, horário da consulta e prazo. Avaliação periódica proposta: 24 horas; um resultado de teste, uma autorização expirada ou um retorno de erro não pode renovar a autorização.
+- O módulo prevê chamada de revogação de sessão para um futuro processo autorizado de encerramento de conta; não disponibiliza operação de exclusão para o cliente.
+- A chave Live ainda não está disponível para o operador. Não houve contratação, alteração de cobrança, criação de um banco de produção ou contato com a API Live.
+
+### Ordem de implantação e pontos de proteção
+
+| Componente | Próxima ação antes de aplicar 18+ |
+| --- | --- |
+| Firebase Authentication | Manter autenticação e confirmação de e-mail; mostrar etapa de aferição a seguir. Identificar o UID pelo token verificado, nunca pelo corpo do pedido. |
+| Feed, perfis, mensagens, comunidades, eventos | Revisar as regras a partir de `loggedIn()` e `isMe()`. A autorização precisa ser criada pelo servidor e consultada nas operações de dados, nunca escrita pelo cliente. |
+| Áudio, galeria e Now | Aplicar o mesmo estado de produção nas funções HTTPS `privateAudio`, `privateGallery` e `hobbyHubNow`, que possuem acesso servidor a recursos. |
+| Notificações push | Impedir o envio de conteúdo/notificações protegidas a contas sem autorização válida quando a restrição entrar em vigor. |
+| Conta e direitos | Não bloquear autenticação, recuperação de senha, suporte, contestação ou pedido de encerramento de conta. Manter fluxo de revisão e exclusão de sessão independente da autorização social. |
+| Contas existentes | Avisar antes da ativação e oferecer janela de transição; não apagar contas nem conteúdo por ausência de aferição. Validar acesso das contas autorizadas e bloqueio das demais em ambiente de teste antes de qualquer mudança real. |
+
+Publicar o primeiro fluxo Live em piloto privado, sem alterar as regras sociais. Validar a identidade de conta, a vinculação de sessão, a revogação e a ausência de dados desnecessários antes de integrar a autorização à rede. Em seguida, revisar e testar as regras e funções com o piloto desligado e ligado. Monitorar falhas e custos; manter uma reversão clara. Nunca usar a chave de teste ou o estado de teste para liberar contas.
+
+**Texto proposto para a etapa futura de cadastro/login (ainda não publicado):**
+
+> Confirme sua faixa etária. O HobbyHub será disponibilizado inicialmente a pessoas com 18 anos ou mais. Para concluir essa etapa, você poderá realizar a aferição por meio da k-ID. Seu resultado será confirmado pelo servidor antes do acesso às funcionalidades. Se não conseguir concluir ou discordar de um resultado, procure o suporte; você também poderá solicitar o encerramento de sua conta.
+
+Antes de publicar esse texto, atualizar os Termos e a Política de Privacidade com a configuração real da Kai, o aviso de transição, a finalidade e base jurídica aplicável, as categorias de dados e os fornecedores, a retenção, direitos de revisão e exclusão e transferências internacionais. Validar os contratos e a avaliação de riscos; não prometer que o fornecedor não retém dados sem confirmação de sua política e condições aplicáveis.
 
 ## Preparação para produção 18+
 
