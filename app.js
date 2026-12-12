@@ -17,6 +17,9 @@ const PROJECT = LOCAL_CHAT_PILOT?'demo-hobbyhub':'hubbyhub-98c71';
 const ageEntryPilot=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('entrada-18')==='1';
 const ageLiveEntryEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeLive';
+// Production bridge is private and disabled. No URL parameter may enable it.
+const ageTransitionClientEnabled=false; // AGE_TRANSITION_CLIENT_SWITCH
+const ageEnrollmentEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeEnrollment';
 const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
@@ -127,7 +130,7 @@ const nowIntroductionSeen = new Set();
 let nowNotices = [];
 let nowNoticeRequest;
 let nowNoticeTimer;
-let ageEntryTimer, ageEntryRefresh;
+let ageEntryTimer, ageEntryRefresh, ageTransitionNoticeTimer;
 let openingNowLink;
 let galleryPilotUid='';
 
@@ -186,7 +189,7 @@ const when = (value) => { const n=typeof value==='number'?value:0; if(!n)return 
 const dateLabel = (day) => {if(!day)return 'A combinar';const d=new Date(`${day}T12:00:00`);return Number.isNaN(d.getTime())? 'A combinar':d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short'});};
 const now = () => Date.now();
 const state = {
-  boot:true, initError:'', user:null, ageEntryState:null, ageEntryRequired:false, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
+  boot:true, initError:'', user:null, ageEntryState:null, ageEntryRequired:false, ageTransitionStatus:null, ageProfileSetup:null, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
   threads:[], directMessages:[], comments:[], savedIds:[], savedEventDates:new Map(), followingIds:[], followedPosts:new Map(), followedPostWatches:new Map(), blockedIds:[], receivedTestimonials:[], visibleTestimonials:[], sentTestimonial:null, testimonialStatus:'',
   tab:'home', feed:'all', topic:'Todos', groupView:'mine', groupNewsLimit:20, groupNewsGroup:'', groupNewsUnseenOnly:false, groupNewsSearch:'', groupHobby:'', groupMyInterests:false, savedDiscoveryOnly:false, groupDiscoveryOrder:'default', groupCity:'', eventFilter:'upcoming', receivedEventInvites:null, sentEventInvites:null, dismissedEventInviteIds:new Set(), showDismissedEventInvites:false, search:'', exploreCity:'', exploreHobby:'',
   exploreCommunityHobby:'',
@@ -227,6 +230,61 @@ const state = {
 };
 let firebase = null; let auth = null; let db = null; let toastTimer = null;
 let requestAppCheckToken;
+function parseAgeEnrollmentResponse(value){
+ const unavailable={state:'unavailable'};
+ if(!value||typeof value!=='object'||Array.isArray(value))return unavailable;
+ const keys=Object.keys(value).sort().join(',');
+ if(['off','not-open','review','unavailable'].includes(value.state))return keys==='state'?{state:value.state}:unavailable;
+ if(keys!=='cohort,enrolled,required,requiredAt,state'||!['notice','grace','required','confirm-email'].includes(value.state)||
+   !['new','existing'].includes(value.cohort)||typeof value.required!=='boolean'||typeof value.enrolled!=='boolean'||
+   !Number.isSafeInteger(value.requiredAt)||value.requiredAt<0||value.requiredAt>8640000000000000||
+   (['notice','grace'].includes(value.state)&&(value.required||value.cohort!=='existing'))||
+   (value.state==='required'&&!value.required))return unavailable;
+ return {state:value.state,cohort:value.cohort,required:value.required,requiredAt:value.requiredAt,enrolled:value.enrolled};
+}
+async function requestAgeEnrollment(user,action='ensure',enabled=ageTransitionClientEnabled){
+ if(!enabled)return {state:'off'};
+ if(window.location.hostname!=='www.hobbyhub.app.br'||!user||auth.currentUser!==user||
+   !requestAppCheckToken||!['ensure','status','voluntary'].includes(action))return {state:'unavailable'};
+ try{
+   const [idToken,appToken]=await Promise.all([user.getIdToken(),requestAppCheckToken()]);
+   if(auth.currentUser!==user||!idToken||!appToken)return {state:'unavailable'};
+   const response=await fetch(ageEnrollmentEndpoint,{method:'POST',cache:'no-store',credentials:'omit',
+     headers:{'Content-Type':'application/json',Authorization:'Bearer '+idToken,'X-Firebase-AppCheck':appToken},
+     body:JSON.stringify({action}),signal:AbortSignal.timeout(30000)});
+   if(auth.currentUser!==user||!response.ok)return {state:'unavailable'};
+   const value=await response.json();
+   return auth.currentUser===user?parseAgeEnrollmentResponse(value):{state:'unavailable'};
+ }catch{return {state:'unavailable'};}
+}
+async function ageRequirementState(user){
+ if(!user||auth.currentUser!==user||!firebase?.getDocFromServer||LOCAL_CHAT_PILOT)return 'unavailable';
+ try{
+   await firebase.getDocFromServer(firebase.doc(db,'artifacts',PROJECT,'ageAccessEnrollment',user.uid));
+   return auth.currentUser===user?'required':'unavailable';
+ }catch(error){
+   return auth.currentUser===user&&error?.code==='permission-denied'?'not-required':'unavailable';
+ }
+}
+// The enrollment endpoint is not a permission grant. It only supplies the
+// next step. Firebase rules and the separate confirmed Live proof still gate
+// social access and profile creation.
+async function resolveAgeEntryBeforeProfile(user,enabled=ageTransitionClientEnabled){
+ if(!enabled)return {required:await requireAgeEntry(user),transition:null,blocked:null};
+ const [rule,transition]=await Promise.all([ageRequirementState(user),requestAgeEnrollment(user,'ensure',true)]);
+ if(auth.currentUser!==user)return null;
+ const required=rule==='required'||transition.required===true||rule==='unavailable';
+ let blocked=null;
+ // If the production plan and Firebase rule disagree, do not enter through
+ // the "already valid grant" fallback (that probe also allows non-pilots).
+ if(rule==='unavailable'||(transition.required===true&&rule!=='required'))blocked='enrollment_unavailable';
+ else if(required&&transition.state==='review')blocked='enrollment_review';
+ else if(transition.required===true){
+   if(!user.emailVerified||transition.state==='confirm-email')blocked='email';
+   else if(!transition.enrolled)blocked='enrollment_pending';
+ }
+ return {required,transition,blocked};
+}
 async function checkLiveAgeEntry(user,required=false){
  if(!ageEntryPilot&&!required)return 'bypassed';
  if(!user?.emailVerified)return 'email';
@@ -257,8 +315,12 @@ async function ageRuleProbe(user,collection){
 async function requireAgeEntry(user){
  return ageRuleProbe(user,'ageAccessEnrollment');
 }
-async function confirmRequiredAgeEntry(user){
+async function confirmRequiredAgeEntry(user,transitionRequired=false){
  const result=await checkLiveAgeEntry(user,true);
+ if(auth.currentUser!==user)return 'unavailable';
+ // The access-check sentinel also permits unrestricted accounts. If the
+ // schedule requires age confirmation, recheck enrollment before using it.
+ if(transitionRequired&&await ageRequirementState(user)!=='required')return 'enrollment_unavailable';
  if(auth.currentUser!==user)return 'unavailable';
  if(result==='verified_adult_live'){
    // The internal mirror is an event-driven operation; wait briefly for the
@@ -281,7 +343,7 @@ function startAgeEntryRefresh(user){
    if(auth.currentUser!==user||state.user!==user||ageEntryRefresh)return;
    const refresh={user};
    ageEntryRefresh=refresh;
-   confirmRequiredAgeEntry(user).then(result=>{
+   confirmRequiredAgeEntry(user,ageTransitionClientEnabled&&state.ageTransitionStatus?.required===true).then(result=>{
      if(auth.currentUser!==user||state.user!==user||ageEntryRefresh!==refresh)return;
      if(result!=='verified_adult_live'){
        state.ageEntryState=result;unsubscribeAll();state.profile=null;state.posts=[];state.groups=[];state.members=[];state.events=[];state.messages=[];state.directMessages=[];state.threads=[];render();
@@ -361,6 +423,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
 function unsubscribeAll() {
  clearInterval(nowNoticeTimer);
  clearInterval(ageEntryTimer);ageEntryRefresh=undefined;
+ clearTimeout(ageTransitionNoticeTimer);
  nowNoticeRequest=undefined;
  nowNotices=[];
  operationsAccess=null;
@@ -563,13 +626,16 @@ function privateProfileCityRef(uid){
 function validProfileCity(value){
   return value.length<=90&&!value.includes('/');
 }
-async function ensureMember(user) {
+async function ensureMember(user,{deferMissing=false,profileDetails=null}={}) {
   const target=memberRef(user.uid);
   const snap=await firebase.getDoc(target);
   if(snap.exists())return {...snap.data(),uid:user.uid};
   let older=null;
   try {const prior=await firebase.getDoc(legacyProfileRef(user.uid));if(prior.exists())older=prior.data();}catch(error){console.warn('Não foi possível migrar o perfil antigo:',error?.code);}
-  const pending=state.pendingSignup;
+  const pending=profileDetails||(deferMissing?null:state.pendingSignup);
+  if(deferMissing&&!older&&!profileDetails)return null;
+  // In the future entry flow, do not write a profile after an account switch.
+  if(deferMissing&&(auth.currentUser!==user||state.user!==user))return null;
   const location=String(pending?.location || older?.location || '').trim().slice(0,90);
   const profile={
     uid:user.uid, name:String(pending?.name || older?.name || user.displayName || user.email?.split('@')[0] || 'Novo membro').slice(0,60),
@@ -908,7 +974,7 @@ async function init() {
     }
     firebase.onAuthStateChanged(auth,async(user)=>{
       const justSignedUp=Boolean(user&&state.pendingSignup);
-      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;state.ageEntryRequired=false;
+      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;state.ageEntryRequired=false;state.ageTransitionStatus=null;state.ageProfileSetup=null;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
       state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
@@ -950,13 +1016,17 @@ async function init() {
       state.weeklyAnswerFilter='all';state.weeklyAnswers=null;
       state.pinnedDirectThreads=[];state.directThreadFilter='all';state.directThreadSearch='';state.manualUnreadThreads.clear();state.mutedDirectThreads.clear();state.directMuteMenu=null;clearTimeout(state.directMuteTimer);state.archivedDirectThreads.clear();state.latestInboundAt.clear();state.privateReadAt.clear();state.pendingReads=new Set();
       if(user){
-        const required=await requireAgeEntry(user);
-        if(state.user!==user||auth.currentUser!==user)return;
-        state.ageEntryRequired=required;
+        const entry=await resolveAgeEntryBeforeProfile(user);
+        if(state.user!==user||auth.currentUser!==user||!entry)return;
+        state.ageEntryRequired=entry.required;
+        state.ageTransitionStatus=entry.transition;
+        if(entry.blocked){
+          state.ageEntryState=entry.blocked;state.pendingSignup=null;state.boot=false;render();return;
+        }
       }
       if(user&&(ageEntryPilot||state.ageEntryRequired)){
         state.ageEntryState='checking';state.boot=false;render();
-        const result=state.ageEntryRequired?await confirmRequiredAgeEntry(user):await checkLiveAgeEntry(user);
+        const result=state.ageEntryRequired?await confirmRequiredAgeEntry(user,ageTransitionClientEnabled&&state.ageTransitionStatus?.required===true):await checkLiveAgeEntry(user);
         if(state.user!==user||auth.currentUser!==user)return;
         state.ageEntryState=result;
         if(result!=='verified_adult_live'){
@@ -964,21 +1034,27 @@ async function init() {
         }
       }
       if(user){try{
-        const profile=await ensureMember(user);
-        if(me()!==user.uid)return;
-        state.profile=profile;state.pendingSignup=null;startSession();
-        startAgeEntryRefresh(user);
-        void refreshNowNotices();
-        if(user.emailVerified)nowNoticeTimer=setInterval(()=>{
-          if(document.visibilityState==='visible')void refreshNowNotices();
-        },120000);
-        if(operationsPage)void loadOperationsAccess();
-        renewMobilePush(user.uid);
-        if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
+        const profile=await ensureMember(user,{deferMissing:ageTransitionClientEnabled});
+        if(state.user!==user||auth.currentUser!==user)return;
+        if(!profile&&ageTransitionClientEnabled)state.ageProfileSetup={uid:user.uid};
+        else openMemberSession(user,profile);
       }catch(error){console.error(error);state.alerts=[`Não foi possível abrir seu perfil: ${friendlyError(error)}`];}}
       state.boot=false;render();
     },(error)=>{state.boot=false;state.initError=friendlyError(error);render();});
   } catch(error) {console.error(error);state.boot=false;state.initError='Não foi possível conectar ao Firebase. Verifique sua internet e tente recarregar.';render();}
+}
+function openMemberSession(user,profile){
+ if(!profile||state.user!==user||auth.currentUser!==user)return;
+ state.profile=profile;state.pendingSignup=null;state.ageProfileSetup=null;startSession();
+ startAgeEntryRefresh(user);
+ scheduleAgeTransitionNotice(user);
+ void refreshNowNotices();
+ if(user.emailVerified)nowNoticeTimer=setInterval(()=>{
+   if(document.visibilityState==='visible')void refreshNowNotices();
+ },120000);
+ if(operationsPage)void loadOperationsAccess();
+ renewMobilePush(user.uid);
+ if(new URLSearchParams(window.location.search).get('notificacoes')==='1')state.modal='notifications';
 }
 const nav = [
   ['home','Início','home'],['explore','Explorar','compass'],['groups','Comunidades','users'],
@@ -1000,11 +1076,11 @@ function renderAuth() {
     ${ageEntryPilot?'<p class="tip">Piloto privado de entrada 18+. Entre com a conta já autorizada para testar a confirmação de maioridade. <a href="./">Voltar à versão normal</a>.</p>':''}
     <p>${recovering?'Digite seu e-mail. Enviaremos um link para redefinir sua senha.':register?'Comece pelas coisas que te fazem feliz.':'Entre para reencontrar sua comunidade.'}</p>
     <form id="${recovering?'reset-form':'auth-form'}" data-draft="true" class="form-stack">
-    ${register?`<div class="field"><label for="register-name">Seu nome</label><input class="input" id="register-name" name="name" maxlength="60" required autocomplete="name" placeholder="Como podemos chamar você?"></div>
+    ${register&&!ageTransitionClientEnabled?`<div class="field"><label for="register-name">Seu nome</label><input class="input" id="register-name" name="name" maxlength="60" required autocomplete="name" placeholder="Como podemos chamar você?"></div>
     <div class="field"><label for="register-location">Sua cidade</label><input class="input" id="register-location" name="location" required maxlength="90" autocomplete="address-level2" placeholder="Ex.: Nova Friburgo"><small class="mini muted">Sua cidade fica privada e permite encontrar sua sala local.</small></div>`:''}
     <div class="field"><label for="auth-email">E-mail</label><input class="input" id="auth-email" type="email" name="email" required autocomplete="email" placeholder="seu@email.com"></div>
     ${recovering?'':`<div class="field"><label for="auth-password">Senha</label><input class="input" id="auth-password" name="password" type="password" minlength="6" required autocomplete="${register?'new-password':'current-password'}" placeholder="Mínimo de 6 caracteres"></div>`}
-    ${register?'<p class="mini muted">A verificação de idade está sendo implantada gradualmente. <a href="./seguranca-etaria.html">Entenda as etapas e como obter ajuda.</a></p>':''}
+    ${register?(ageTransitionClientEnabled?'<p class="tip">Comece pelo e-mail. Você concluirá seu perfil depois das etapas de entrada aplicáveis à sua conta. <a href="./seguranca-etaria.html">Entenda a verificação de idade.</a></p>':'<p class="mini muted">A verificação de idade está sendo implantada gradualmente. <a href="./seguranca-etaria.html">Entenda as etapas e como obter ajuda.</a></p>'):''}
     <button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${recovering?'Enviar link de recuperação':register?'Criar minha conta':'Entrar na comunidade'} ${icon('arrow')}</button>
     </form>
     ${!register&&!recovering?'<div class="auth-switch"><button data-action="forgot-password">Esqueci minha senha</button></div>':''}
@@ -1018,21 +1094,25 @@ function renderAuth() {
 }
 function renderAgeEntry(){
  const status=state.ageEntryState;
+ const transition=ageTransitionClientEnabled&&state.ageEntryRequired;
  const messages={
    checking:'Estamos consultando a confirmação de maioridade no servidor.',
    email:'Confirme primeiro seu e-mail. Você pode receber um novo link e voltar à aferição por esta tela.',
-   restricted:'Esta conta ou navegador não está autorizado a participar do piloto privado.',
+   restricted:transition?'Ainda não foi possível iniciar a verificação desta conta. Atualize a entrada ou solicite ajuda.':'Esta conta ou navegador não está autorizado a participar do piloto privado.',
    not_started:'A confirmação de maioridade ainda não foi realizada.',
    pending:'Sua aferição está pendente. Retome a etapa para concluir.',
    not_confirmed:'A maioridade ainda não foi confirmada. Você pode tentar novamente ou pedir revisão.',
    sync_pending:'A confirmação da k-ID foi recebida. Aguardamos a autorização segura do Firebase.',
+   enrollment_pending:'Ainda não foi possível concluir sua inscrição na aferição. Atualize a confirmação para tentar novamente.',
+   enrollment_unavailable:'Não foi possível confirmar as etapas de entrada. Tente novamente ou entre em contato com o suporte.',
+   enrollment_review:'Sua inscrição precisa de revisão. Entre em contato com o suporte antes de tentar novamente.',
    unavailable:'Não foi possível consultar a confirmação. Tente novamente em instantes.'
  };
  const canVerify=['not_started','pending','not_confirmed'].includes(status);
  return `<div class="auth-shell age-entry-shell"><section class="auth-right"><div class="auth-box">
- ${brand()}<div class="eyebrow">PILOTO PRIVADO · 18+</div><h1>Confirme sua maioridade</h1>
+ ${brand()}<div class="eyebrow">${transition?'VERIFICAÇÃO DE IDADE · ENTRADA':'PILOTO PRIVADO · 18+'}</div><h1>Confirme sua maioridade</h1>
  <p class="tip" role="status">${messages[status]||messages.checking}</p>
- <p>${state.ageEntryRequired?'Esta conta participa do piloto de proteção 18+. A autorização é necessária para acessar a rede.':'Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.'}</p>
+ <p>${transition?'Siga as etapas indicadas para sua conta. A inscrição não substitui a confirmação de maioridade pelo servidor.':state.ageEntryRequired?'Esta conta participa do piloto de proteção 18+. A autorização é necessária para acessar a rede.':'Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.'}</p>
  ${status==='email'?'<div class="form-stack"><button class="btn btn-primary" type="button" data-action="verify-account-email">Enviar link de confirmação de e-mail</button><button class="btn btn-outline" type="button" data-action="refresh-account-email">Já confirmei meu e-mail</button></div>':''}
  ${canVerify?`<a class="btn btn-primary" href="./kai-live.html?return=entry">${status==='pending'?'Retomar aferição':'Confirmar maioridade com a k-ID'}</a>`:''}
  ${status==='checking'?'': '<button class="btn btn-soft" type="button" data-action="reload">Atualizar confirmação</button><button class="btn btn-outline" type="button" data-action="logout">Sair da conta</button>'}
@@ -1040,6 +1120,43 @@ function renderAgeEntry(){
  ${state.user?.emailVerified===true?'<button class="text-action" type="button" data-action="my-account-closure">Solicitar exclusão de conta</button>':'<p><a href="mailto:hobbyhubsuporte@gmail.com?subject=Solicita%C3%A7%C3%A3o%20de%20encerramento%20de%20conta">Solicitar encerramento pelo suporte</a></p>'}
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
  </div></section></div>${state.modal==='account-closure'?renderModal():''}`;
+}
+function renderAgeProfileSetup(){
+ return `<div class="auth-shell age-entry-shell"><section class="auth-right"><div class="auth-box">
+ ${brand()}<div class="eyebrow">ÚLTIMA ETAPA</div><h1>Crie seu espaço.</h1>
+ <p>Agora você pode escolher como aparecer no HobbyHub. Sua cidade fica privada e permite encontrar a sala local.</p>
+ <form id="age-profile-form" class="form-stack" data-draft="true">
+ <div class="field"><label for="age-profile-name">Seu nome</label><input class="input" id="age-profile-name" name="name" maxlength="60" required autocomplete="name"></div>
+ <div class="field"><label for="age-profile-city">Sua cidade</label><input class="input" id="age-profile-city" name="location" maxlength="90" required autocomplete="address-level2"></div>
+ <button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>Concluir perfil</button></form>
+ <button class="btn btn-outline" type="button" data-action="logout">Sair da conta</button>
+ <p><a href="./seguranca-etaria.html#direitos">Suporte e revisão</a></p>
+ ${state.user?.emailVerified===true?'<button class="text-action" type="button" data-action="my-account-closure">Solicitar exclusão de conta</button>':''}
+ <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav></div></section></div>${state.modal==='account-closure'?renderModal():''}`;
+}
+function renderAgeTransitionNotice(enabled=ageTransitionClientEnabled){
+ const status=state.ageTransitionStatus;
+ if(!enabled||state.ageEntryRequired||!status||!['notice','grace'].includes(status.state)||status.cohort!=='existing'||status.required!==false)return '';
+ const deadline=new Date(status.requiredAt);
+ if(!Number.isFinite(deadline.getTime()))return '';
+ const date=deadline.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
+ const ended=Date.now()>=status.requiredAt;
+ return `<section class="card age-transition-notice" aria-label="Aviso de verificação de idade">
+ <div class="eyebrow">VERIFICAÇÃO DE IDADE</div><h2>${ended?'Atualize sua confirmação':'Prepare-se com tranquilidade'}</h2>
+ <p>${ended?'O prazo informado anteriormente já passou. Atualize a entrada para consultar sua situação no servidor.':'Você tem uma janela de adaptação. A verificação está disponível voluntariamente para sua conta até '} ${ended?'':`<strong>${esc(date)} (Brasília).</strong> Depois desse prazo, será necessário confirmar a maioridade para acessar a rede.`}</p>
+ <div class="toggle-row"><button type="button" class="btn btn-soft btn-small" data-action="${ended?'reload':'age-voluntary-enrollment'}">${ended?'Atualizar entrada':status.enrolled?'Continuar aferição':'Iniciar verificação voluntária'}</button>
+ <a href="./seguranca-etaria.html">Saiba mais</a></div></section>`;
+}
+function scheduleAgeTransitionNotice(user){
+ clearTimeout(ageTransitionNoticeTimer);
+ const status=state.ageTransitionStatus;
+ if(!ageTransitionClientEnabled||state.ageEntryRequired||!status||!['notice','grace'].includes(status.state)||status.required!==false)return;
+ const remaining=status.requiredAt-Date.now();
+ if(remaining<=0)return;
+ ageTransitionNoticeTimer=setTimeout(()=>{
+   if(auth.currentUser!==user||state.user!==user||state.ageTransitionStatus!==status)return;
+   render();scheduleAgeTransitionNotice(user);
+ },Math.min(remaining+250,2147483647));
 }
 function watchReportNotices() {
  const groups=state.groups.filter(canManageGroup);
@@ -1607,7 +1724,7 @@ function renderLayout() {
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
- ${titleBar()}${state.tab==='explore'?'':`<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>`}${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
+ ${titleBar()}${state.tab==='explore'?'':`<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>`}${state.tab==='home'?renderAgeTransitionNotice():''}${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
 }
 async function loadOperationsAccess(){
  const uid=me();
@@ -5902,7 +6019,7 @@ function render() {
  privateMediaUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
- !state.user?renderAuth():((ageEntryPilot||state.ageEntryRequired)&&state.ageEntryState!=='verified_adult_live'?renderAgeEntry():renderLayout());
+ !state.user?renderAuth():((ageEntryPilot||state.ageEntryRequired)&&state.ageEntryState!=='verified_adult_live'?renderAgeEntry():state.ageProfileSetup?renderAgeProfileSetup():renderLayout());
  restoreDrafts();
  const nextModal=container.querySelector('.modal');
  const sameDialog=nextModal&&modalView===nextModal.dataset.view;
@@ -6427,6 +6544,17 @@ async function onAction(btn) {
  const action=btn.dataset.action;
  const id=btn.dataset.id;
  switch(action){
+  case 'age-voluntary-enrollment':await attempt(async()=>{
+    const user=auth.currentUser,notice=state.ageTransitionStatus;
+    if(!ageTransitionClientEnabled||state.ageEntryRequired||!user||state.user!==user||!['notice','grace'].includes(notice?.state)||notice.required!==false)return;
+    const result=await requestAgeEnrollment(user,'voluntary');
+    if(auth.currentUser!==user||state.user!==user)return;
+    if(result.state==='confirm-email'){showToast('Confirme seu e-mail no perfil antes de iniciar a aferição.',true);return;}
+    if(result.enrolled===true&&['notice','grace','required'].includes(result.state)){
+      window.location.assign(result.required?'./kai-live.html?return=entry':'./kai-live.html');return;
+    }
+    showToast('Não foi possível iniciar a aferição. Tente novamente ou consulte o suporte.',true);
+  });return;
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'my-account-closure':await loadClosureView();return;
@@ -8218,8 +8346,11 @@ document.addEventListener('submit',async(event)=>{
     const email=val('email'),password=String(data.password||'');
     if(state.authMode==='login'||ageEntryPilot)await firebase.signInWithEmailAndPassword(auth,email,password);
     else{
-      const name=val('name'),location=val('location');if(name.length<2||!location||!validProfileCity(location))throw new Error('Informe seu nome e uma cidade válida.');
-      state.pendingSignup={name,location};
+      if(ageTransitionClientEnabled)state.pendingSignup=null;
+      else{
+        const name=val('name'),location=val('location');if(name.length<2||!location||!validProfileCity(location))throw new Error('Informe seu nome e uma cidade válida.');
+        state.pendingSignup={name,location};
+      }
       let account;
       try {account=await firebase.createUserWithEmailAndPassword(auth,email,password);}
       catch(error){state.pendingSignup=null;throw error;}
@@ -8228,9 +8359,19 @@ document.addEventListener('submit',async(event)=>{
         showToast('Conta criada. Enviamos um link para confirmar seu e-mail.');
       }catch(error){
         console.warn('HobbyHub: falha no envio da confirmação de e-mail.',error);
-        showToast('Conta criada. Use Enviar confirmação no seu perfil.',true);
+        showToast(ageTransitionClientEnabled?'Conta criada. Use a opção de confirmação na entrada ou no perfil.':'Conta criada. Use Enviar confirmação no seu perfil.',true);
       }
     }
+  });return;
+  case 'age-profile-form':await attempt(async()=>{
+    const user=auth.currentUser;
+    if(!ageTransitionClientEnabled||!user||state.user!==user||state.ageProfileSetup?.uid!==user.uid||
+      ((ageEntryPilot||state.ageEntryRequired)&&state.ageEntryState!=='verified_adult_live'))return;
+    const name=val('name'),location=val('location');
+    if(name.length<2||name.length>60||!location||!validProfileCity(location))throw new Error('Informe seu nome e uma cidade válida.');
+    const profile=await ensureMember(user,{deferMissing:true,profileDetails:{name,location}});
+    if(auth.currentUser!==user||state.user!==user||!profile)return;
+    state.welcomePending=true;openMemberSession(user,profile);
   });return;
   case 'edit-comment-form':await attempt(async()=>{
     const editor=state.commentEditor,postId=state.selectedPost,uid=me(),text=val('text');
