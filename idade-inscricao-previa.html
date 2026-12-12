@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./seguranca-etaria.css">
+  <title>Prévia da inscrição · HobbyHub</title>
+</head>
+<body>
+  <main>
+    <header><a href="./" aria-label="HobbyHub — início"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/logo-light.svg"><img src="./brand/logo.svg" alt="HobbyHub" width="150"></picture></a><span class="badge">Prévia · dados fictícios</span></header>
+    <h1>Inscrição na verificação de idade</h1>
+    <p class="intro">Experimente como a entrada de novas contas e a adaptação dos membros existentes poderão funcionar.</p>
+    <section class="card current"><span class="badge">Ativação geral desligada</span><p>Esta demonstração não cria contas, não consulta sua idade, não aciona a k-ID e não altera o acesso ao HobbyHub. As etapas e contas são fictícias; não há calendário de lançamento definido.</p></section>
+    <section class="card" aria-labelledby="scenario-title">
+      <span class="eyebrow">Experimente</span>
+      <h2 id="scenario-title">Escolha um cenário</h2>
+      <div class="scenario-controls">
+        <label for="cohort">Tipo de conta<select id="cohort"><option value="existing">Conta criada antes da mudança</option><option value="new">Nova conta durante a transição</option></select></label>
+        <label for="phase">Momento da implantação<select id="phase"><option value="off">Geral desligado (atual)</option><option value="notice">Aviso prévio</option><option value="grace">Período de adaptação</option><option value="deadline">Após o prazo de adaptação</option></select></label>
+        <label for="email">E-mail da conta fictícia<select id="email"><option value="yes">Confirmado</option><option value="no">Não confirmado</option></select></label>
+      </div>
+      <div class="scenario-result" role="status" aria-live="polite" aria-atomic="true">
+        <span class="badge" id="result-label">Sem exigência nova</span>
+        <h3 id="result-title">A implantação geral ainda está desligada</h3>
+        <p id="result-detail">O acesso dos demais membros não muda. As contas já inscritas no piloto continuam sujeitas às regras atuais.</p>
+      </div>
+    </section>
+    <section class="card"><h2>O que a inscrição não faz</h2><p>A inscrição automática futura apenas iniciará o processo. A confirmação de e-mail e a prova de maioridade validada pelo servidor serão etapas separadas. Um convite ou uma opção escolhida nesta tela nunca libera acesso.</p><p>Se a pessoa precisar de ajuda ou revisão, o suporte continuará disponível independentemente da conclusão da aferição.</p><a href="./seguranca-etaria.html#direitos">Conhecer os canais de ajuda</a></section>
+    <footer><a href="./seguranca-etaria.html">Voltar à Central de Verificação de Idade</a><a href="./">Voltar ao HobbyHub</a></footer>
+  </main>
+  <script type="module" src="./idade-inscricao-previa.js"></script>
+</body>
+</html>
