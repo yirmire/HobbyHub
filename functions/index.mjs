@@ -15,6 +15,7 @@ import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
 import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
+import {createSocialAccessVerifier} from './age-access-policy.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -36,6 +37,7 @@ const kaiTestMembers = defineString('HOBBYHUB_KAI_TEST_UIDS', { default: '' });
 const kaiLiveSecret = defineSecret('HOBBYHUB_KAI_LIVE_SECRET');
 const kaiLiveMembers = defineString('HOBBYHUB_KAI_LIVE_UIDS', { default: '' });
 const kaiLiveOrigin = defineString('HOBBYHUB_KAI_LIVE_ORIGIN', { default: '' });
+const ageAccessChecksEnabled=defineBoolean('HOBBYHUB_AGE_ACCESS_CHECKS_ENABLED',{default:false});
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -137,6 +139,11 @@ const ports = {
     return response.status;
   }
 };
+const verifySocialAccess=createSocialAccessVerifier({
+  verify:token=>ports.verify(token),
+  enabled:()=>ageAccessChecksEnabled.value(),
+  probe:(uid,token)=>asMember('ageAccessCheck/'+uid,token)
+});
 
 function pilotSettings(bucket, participants) {
   const uids = [...new Set(participants.value().split(',').map(uid => uid.trim()).filter(Boolean))];
@@ -260,7 +267,7 @@ export const hobbyHubNow = onRequest({
   cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 30, maxInstances: 2
 }, monitorMediaAppCheck('now', hobbyHubNowHandler({
   async verify(token) {
-    const user = await ports.verify(token);
+    const user = await verifySocialAccess(token);
     return user && (nowAllCommunities.value() || nowCommunityOpen.value() ||
       nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
   },
@@ -277,7 +284,7 @@ const pushOptions = {
   maxInstances: 2, concurrency: 4, timeoutSeconds: 120
 };
 const pushRoot = 'artifacts/' + project + '/';
-const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project);
+const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{ageAccessEnabled:()=>ageAccessChecksEnabled.value()});
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
 
 export const pushNowMutual = onDocumentWritten({
@@ -337,7 +344,7 @@ export const privateAudio = onRequest({
   region, serviceAccount, cors: ['https://www.hobbyhub.app.br'],
   memory: '256MiB', timeoutSeconds: 30, maxInstances: 2, concurrency: 4
 }, monitorMediaAppCheck('audio', privateAudioHandler({
-  ...ports, saveAudio: audioObjects.save, deleteAudio: audioObjects.remove,
+  ...ports, verify:verifySocialAccess, saveAudio: audioObjects.save, deleteAudio: audioObjects.remove,
   reserveAudioUpload: uid => reserveUploadSlot(audioObjects, uid, 10),
   readAudio: path => audioObjects.read(path, audioLimit)
 })));
@@ -347,7 +354,7 @@ export const privateGallery = onRequest({
   cors: ['https://www.hobbyhub.app.br'], memory: '256MiB',
   timeoutSeconds: 45, maxInstances: 2, concurrency: 2
 }, monitorMediaAppCheck('gallery', galleryPilotHandler({
-  verify: ports.verify,
+  verify: verifySocialAccess,
   async settings(token) {
     const pilot = pilotSettings(galleryBucketName, galleryPilotParticipants);
     const flag = await readFields('galleryConfig/rollout', token, true);

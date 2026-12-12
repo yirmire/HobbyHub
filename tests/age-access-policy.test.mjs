@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ageAccessRequiredByConfig,validMirroredGrant,createSocialAccessVerifier,loadPushAgeAccess} from '../functions/age-access-policy.mjs';
+const grant=()=>{const checkedAt=Date.now()-1000;return {issuer:'kai-live',ageBand:'18+',checkedAt,validUntil:checkedAt+86400000};};
+test('admin age policy matches off, pilot and general rules',()=>{
+  assert.equal(ageAccessRequiredByConfig(null,'a'),false);
+  assert.equal(ageAccessRequiredByConfig({mode:'off'},'a'),false);
+  assert.equal(ageAccessRequiredByConfig({mode:'pilot',pilotUids:['a']},'a'),true);
+  assert.equal(ageAccessRequiredByConfig({mode:'pilot',pilotUids:['a']},'b'),false);
+  assert.equal(ageAccessRequiredByConfig({mode:'pilot',pilotUids:'a'},'b'),true);
+  assert.equal(ageAccessRequiredByConfig({mode:'pilot',pilotUids:null},'b'),true);
+  assert.equal(ageAccessRequiredByConfig({mode:'all'},'b'),true);
+  assert.equal(ageAccessRequiredByConfig({mode:'bad'},'b'),true);
+  assert.equal(validMirroredGrant(grant()),true);
+  assert.equal(validMirroredGrant({...grant(),issuer:'kai-test'}),false);
+  assert.equal(validMirroredGrant({...grant(),extra:true}),false);
+});
+test('HTTP access probe is off by default and fails closed on denial or network errors',async()=>{
+  let enabled=false,status=200,calls=0;
+  const user={uid:'a'};
+  const verify=createSocialAccessVerifier({verify:async token=>token==='verified'?user:null,enabled:()=>enabled,
+    probe:async(uid,token)=>{calls++;assert.equal(uid,'a');assert.equal(token,'verified');if(status===0)throw Error('offline');return {status};}});
+  assert.equal(await verify('bad'),null);
+  assert.equal(await verify('verified'),user);
+  assert.equal(calls,0);
+  enabled=true;
+  for(const code of [200,404]){status=code;assert.equal(await verify('verified'),user);}
+  for(const code of [401,403,500,0]){status=code;assert.equal(await verify('verified'),null);}
+});
+test('push policy skips private reads when disabled and denies invalid or closed grants when active',async()=>{
+  let reads=0;
+  const docs={'ageAccessConfig/rollout':{mode:'all'},'ageAccessGrants/adult':grant(),'ageAccessGrants/closed':grant(),'closedAccounts/closed':{}};
+  const snapshot=path=>({exists:Object.hasOwn(docs,path),data:()=>docs[path]});
+  const db={collection:()=>({doc:()=>({doc:path=>({path,get:async()=>{reads++;return snapshot(path);}})})}),
+    getAll:async(...refs)=>{reads+=refs.length;return refs.map(ref=>snapshot(ref.path));}};
+  const off=await loadPushAgeAccess(db,'project',false);
+  assert.equal(await off('any'),true);assert.equal(reads,0);
+  const on=await loadPushAgeAccess(db,'project',true);
+  assert.equal(await on('adult'),true);
+  assert.equal(await on('unknown'),false);
+  assert.equal(await on('closed'),false);
+  assert.equal(await on('bad/path'),false);
+});

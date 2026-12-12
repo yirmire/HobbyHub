@@ -1,12 +1,61 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function loggedIn() {
+    // Age access control (server-owned):
+    // ageAccessConfig/rollout: mode = off | pilot | all; pilotUids = list.
+    // ageAccessGrants/{uid}: issuer, ageBand, checkedAt, validUntil.
+    // The release circuit breaker remains OFF until grant synchronization,
+    // protected functions and transition/recovery journeys are validated.
+    function ageAccessSwitch() {
+      return false; // AGE_ACCESS_SWITCH
+    }
+    function ageAccessRequired(uid) {
+      let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageAccessConfig/rollout;
+      return exists(path) && ageAccessRequiredByConfig(get(path).data, uid);
+    }
+    function ageAccessRequiredByConfig(config, uid) {
+      let mode = config.get('mode', 'invalid');
+      let pilots = config.get('pilotUids', []);
+      return mode == 'all'
+        || (mode == 'pilot' && (!(pilots is list) || uid in pilots))
+        || !(mode in ['off', 'pilot', 'all']);
+    }
+    function validLiveAgeGrant(grant) {
+      let at = request.time.toMillis();
+      return grant is map
+        && grant.keys().hasOnly(['issuer', 'ageBand', 'checkedAt', 'validUntil'])
+        && grant.issuer == 'kai-live' && grant.ageBand == '18+'
+        && grant.checkedAt is int && grant.validUntil is int
+        && grant.checkedAt <= at && grant.validUntil > at
+        && grant.validUntil - grant.checkedAt == 86400000;
+    }
+    function adultAccessGranted(uid) {
+      let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageAccessGrants/$(uid);
+      return request.auth.token.email_verified == true
+        && exists(path) && validLiveAgeGrant(get(path).data);
+    }
+    function accountActive() {
       return request.auth != null
         && !exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/closedAccounts/$(request.auth.uid));
     }
+    function loggedIn() {
+      return accountActive() && (!ageAccessSwitch()
+        || !ageAccessRequired(request.auth.uid) || adultAccessGranted(request.auth.uid));
+    }
+    match /artifacts/hubbyhub-98c71/ageAccessConfig/{documentId} {
+      allow read, write: if false;
+    }
+    match /artifacts/hubbyhub-98c71/ageAccessGrants/{uid} {
+      allow read, write: if false;
+    }
+    // A future HTTPS service may use an authenticated, read-only check
+    // with the member's ID token; no document or user-visible grant is needed.
+    match /artifacts/hubbyhub-98c71/ageAccessCheck/{uid} {
+      allow get: if loggedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
     function closureReviewer() {
-      return loggedIn() && request.auth.token.email_verified == true
+      return accountActive() && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/artifacts/hubbyhub-98c71/accountClosureReviewers/$(request.auth.uid));
     }
     function closureRequestPath(uid) {
@@ -28,9 +77,9 @@ service cloud.firestore {
         return data.keys().hasOnly(['status', 'createdAt', 'updatedAt'])
           && data.updatedAt == request.time;
       }
-      allow get: if isMe(uid) || closureReviewer();
+      allow get: if (accountActive() && request.auth.uid == uid) || closureReviewer();
       allow list: if closureReviewer() && request.query.limit <= 25;
-      allow create: if isMe(uid) && request.auth.token.email_verified == true
+      allow create: if accountActive() && request.auth.uid == uid && request.auth.token.email_verified == true
         && validRequest(request.resource.data) && request.resource.data.status == 'received'
         && request.resource.data.createdAt == request.time;
       allow update: if closureReviewer() && uid != request.auth.uid && validRequest(request.resource.data)
