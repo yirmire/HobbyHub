@@ -91,9 +91,13 @@ export function createFamilyTestService({store,readAgeProof,verifyLegalRelations
 // Conservative hypothetical capabilities. Each actual protected operation
 // would also require server-side authorization and a verified age signal,
 // a current legal link, provider permissions and per-contact restrictions.
-export function simulatedMinorCapabilities({link,ageProof,providerPermissions=[],approvedContact=false,now=Date.now()}){
+export function simulatedMinorCapabilities({link,ageProof,guardianProof,relationshipProof,providerPermissions=[],approvedContact=false,now=Date.now()}){
   const active=Boolean(link?.environment===environment&&link.state==='active'&&link.validUntil>now&&
-    fresh(ageProof,now)&&ageProof.uid===link.childUid&&minorBands.has(ageProof.band)&&ageProof.band===link.ageBand&&validControls(link.controls));
+    fresh(ageProof,now)&&ageProof.uid===link.childUid&&minorBands.has(ageProof.band)&&ageProof.band===link.ageBand&&validControls(link.controls)&&
+    uidOK(link.guardianUid)&&link.guardianUid!==link.childUid&&
+    fresh(guardianProof,now)&&guardianProof.uid===link.guardianUid&&guardianProof.band==='18+'&&
+    fresh(relationshipProof,now)&&relationshipProof.kind==='legal-guardian'&&
+    relationshipProof.childUid===link.childUid&&relationshipProof.guardianUid===link.guardianUid);
   const allowed=name=>Array.isArray(providerPermissions)&&providerPermissions.some(p=>p?.name===name&&p.enabled===true);
   return {
     environment,access:active?'restricted-preview':'support-only',

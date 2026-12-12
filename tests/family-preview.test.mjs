@@ -21,7 +21,9 @@ test('family preview is offline and controls follow the fictional link state',()
   assert.equal(el('controls').disabled,false);
   assert.equal(el('community').checked,false);
   assert.equal(el('contacts').checked,false);
-  click('review');
+  click('expire');
+  assert.equal(el('link-state').textContent,'Em revisão simulada');
+  assert.match(el('link-hint').textContent,/expirou/);
   assert.equal(el('controls').disabled,true);
   click('revoke');
   assert.equal(el('link-state').textContent,'Vínculo fictício revogado');
