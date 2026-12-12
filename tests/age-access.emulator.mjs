@@ -11,6 +11,8 @@ const base='http://'+store+'/v1/projects/'+demo+'/databases/(default)/documents'
 const root='/artifacts/hubbyhub-98c71';
 const authUrl='http://'+auth+'/identitytoolkit.googleapis.com/v1';
 const config=root+'/ageAccessConfig/rollout';
+const transitionConfig=root+'/ageTransitionConfig/rollout';
+const gracePath=uid=>root+'/ageTransitionGrace/'+uid;
 const grantPath=uid=>root+'/ageAccessGrants/'+uid;
 const str=stringValue=>({stringValue});
 const int=value=>({integerValue:String(value)});
@@ -52,8 +54,10 @@ const assertReads=async(token,code)=>{for(const path of surfaces)await request(t
 const grant=(issuer='kai-live',time=Date.now()-3000)=>({issuer:str(issuer),ageBand:str('18+'),checkedAt:int(time),validUntil:int(time+86400000)});
 const source=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
 assert.match(source,/return (true|false); \/\/ AGE_ACCESS_SWITCH/);
+assert.match(source,/return false; \/\/ AGE_TRANSITION_SWITCH/);
 const off=source.replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return false; // AGE_ACCESS_SWITCH');
 const enabled=source.replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return true; // AGE_ACCESS_SWITCH');
+const transitionOn=enabled.replace(/return false; \/\/ AGE_TRANSITION_SWITCH/,'return true; // AGE_TRANSITION_SWITCH');
 async function loadRules(rules){
   const res=await fetch('http://'+store+'/emulator/v1/projects/'+demo+':securityRules',{
     method:'PUT',body:JSON.stringify({rules:{files:[{content:rules}]}})
@@ -110,6 +114,49 @@ try{
   await assertReads(unknown.idToken,403);
   await assertReads(adult.idToken,200);
   await request(regular.idToken,'GET',feed,200);
+  // A separate, disabled-by-default transition cannot affect current access.
+  const day=86400000,at=Date.now();
+  const plan=(cutoff,deadline)=>({environment:str('transition-enrollment-live'),mode:str('scheduled'),planId:str('fixture'),
+    noticeAt:int(at-3*day),newAccountAt:int(cutoff),existingDeadline:int(deadline)});
+  const grace=(uid,cutoff,deadline)=>({issuer:str('firebase-auth'),uid:str(uid),planId:str('fixture'),accountCreatedAt:int(cutoff-1),validUntil:int(deadline)});
+  await seed(config,{mode:str('pilot'),pilotUids:list([id])});
+  const cutoff=at-day,deadline=at+day;
+  await seed(transitionConfig,plan(cutoff,deadline));
+  await assertReads(unknown.idToken,200); // switch still false
+  await request(unknown.idToken,'PATCH',transitionConfig,403,{mode:str('off')});
+  await request(unknown.idToken,'PATCH',gracePath(other),403,grace(other,cutoff,deadline));
+  await request(unknown.idToken,'GET',transitionConfig,403);
+  await loadRules(transitionOn);
+  await assertReads(adult.idToken,200);
+  await assertReads(unknown.idToken,403); // no marker cannot bypass cutoff
+  await request(regular.idToken,'GET',feed,403);
+  await request(unknown.idToken,'GET',root+'/ageAccessEnrollment/'+other,404);
+  await seed(gracePath(other),grace(other,cutoff,deadline));
+  await assertReads(unknown.idToken,200);
+  await request(unknown.idToken,'GET',gracePath(other),403);
+  await request(unknown.idToken,'PATCH',gracePath(other),403,{...grace(other,cutoff,deadline),validUntil:int(deadline+day)});
+  await request(unknown.idToken,'GET',root+'/ageAccessEnrollment/'+other,403);
+  await seed(gracePath(other),{...grace(other,cutoff,deadline),planId:str('wrong')});
+  await assertReads(unknown.idToken,403);
+  await seed(gracePath(other),{...grace(other,cutoff,deadline),accountCreatedAt:int(cutoff)});
+  await assertReads(unknown.idToken,403);
+  await seed(gracePath(other),grace(other,cutoff,deadline));
+  await seed(config,{mode:str('pilot'),pilotUids:list([id,other])});
+  await assertReads(unknown.idToken,403); // grace never bypasses an existing pilot
+  await seed(config,{mode:str('pilot'),pilotUids:list([id])});
+  await seed(transitionConfig,plan(cutoff,at-1000));
+  await assertReads(unknown.idToken,403); // adaptation deadline passed
+  await seed(grantPath(other),grant());
+  await assertReads(unknown.idToken,200);
+  await seed(grantPath(other),{state:str('revoked')});
+  await seed(transitionConfig,plan(at+day,at+2*day));
+  await assertReads(unknown.idToken,200); // notice before cutoff
+  await seed(transitionConfig,{environment:str('transition-enrollment-live'),mode:str('off')});
+  await assertReads(unknown.idToken,200);
+  await seed(transitionConfig,{environment:str('transition-enrollment-test'),mode:str('off')});
+  await assertReads(unknown.idToken,403); // malformed / test plan fails closed
+  await loadRules(enabled);
+  await assertReads(unknown.idToken,200); // compiled switch is rollback
   // General mode requires the correct live, unexpired grant and verified email.
   await seed(config,{mode:str('all'),pilotUids:list([])});
   await assertReads(adult.idToken,200);

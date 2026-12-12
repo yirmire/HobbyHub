@@ -58,3 +58,30 @@ test('the controlled HTTP rollout bypasses probes for nonparticipants',async()=>
   assert.equal(await verify('pilot'),null);
   assert.equal(calls,1);
 });
+
+test('transition push checks cover non-pilots and reject unknown, closed and expired-grace accounts',async()=>{
+  const at=Date.UTC(2027,0,9),day=86400000;
+  const plan={environment:'transition-enrollment-live',mode:'scheduled',planId:'fixture',noticeAt:at-2*day,newAccountAt:at-day,existingDeadline:at+day};
+  const grace=uid=>({issuer:'firebase-auth',uid,planId:'fixture',accountCreatedAt:at-3*day,validUntil:at+day});
+  const proof={issuer:'kai-live',ageBand:'18+',checkedAt:at,validUntil:at+day};
+  const docs={'ageAccessConfig/rollout':{mode:'pilot',pilotUids:['pilot']},'ageTransitionConfig/rollout':plan,
+    'ageTransitionGrace/legacy':grace('legacy'),'ageTransitionGrace/pilot':grace('pilot'),'ageTransitionGrace/closed':grace('closed'),
+    'closedAccounts/closed':{},'ageAccessGrants/adult':proof,'ageAccessGrants/closed':proof};
+  const reads=[];
+  const snapshot=path=>({exists:Object.hasOwn(docs,path),data:()=>docs[path]});
+  const db={collection:()=>({doc:()=>({doc:path=>({path,get:async()=>{reads.push(path);return snapshot(path);}})})}),
+    getAll:async(...refs)=>refs.map(ref=>snapshot(ref.path))};
+  const disabled=await loadPushAgeAccess(db,'project',true,new Set(['pilot']));
+  assert.equal(await disabled('legacy'),true);assert.deepEqual(reads,[]);
+  const active=await loadPushAgeAccess(db,'project',true,new Set(['pilot']),{transitionEnabled:true,now:()=>at});
+  assert.equal(await active('legacy'),true);
+  assert.equal(await active('new'),false);
+  assert.equal(await active('adult'),true);
+  assert.equal(await active('closed'),false);
+  assert.equal(await active('pilot'),false); // grace cannot defeat existing pilot
+  const late=await loadPushAgeAccess(db,'project',true,new Set(['pilot']),{transitionEnabled:true,now:()=>at+day});
+  assert.equal(await late('legacy'),false);
+  delete docs['ageTransitionConfig/rollout'];
+  const invalid=await loadPushAgeAccess(db,'project',false,null,{transitionEnabled:true,now:()=>at});
+  assert.equal(await invalid('legacy'),false);
+});

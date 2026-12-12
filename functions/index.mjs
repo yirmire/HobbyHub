@@ -19,6 +19,7 @@ import {createSocialAccessVerifier} from './age-access-policy.mjs';
 import {createAgeGrantSynchronizer} from './age-access-sync.mjs';
 import {createLiveInvitationGate} from './age-invitations.mjs';
 import {accountFromSelfLookup,createLiveEnrollmentStore,createLiveEnrollmentService,liveEnrollmentHandler} from './age-enrollment-live.mjs';
+import {createEnrollmentVerificationGate,combineVerificationEligibility,createEnrollmentRequestGate} from './age-enrollment-bridge.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -42,6 +43,8 @@ const kaiLiveMembers = defineString('HOBBYHUB_KAI_LIVE_UIDS', { default: '' });
 const kaiLiveOrigin = defineString('HOBBYHUB_KAI_LIVE_ORIGIN', { default: '' });
 const ageAccessChecksEnabled=defineBoolean('HOBBYHUB_AGE_ACCESS_CHECKS_ENABLED',{default:false});
 const ageEnrollmentEnabled=defineBoolean('HOBBYHUB_AGE_ENROLLMENT_ENABLED',{default:false});
+const ageEnrollmentKaiEnabled=defineBoolean('HOBBYHUB_AGE_ENROLLMENT_KAI_ENABLED',{default:false});
+const ageTransitionChecksEnabled=defineBoolean('HOBBYHUB_AGE_TRANSITION_CHECKS_ENABLED',{default:false});
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -145,7 +148,8 @@ const ports = {
 };
 const verifySocialAccess=createSocialAccessVerifier({
   verify:token=>ports.verify(token),
-  enabled:user=>ageAccessChecksEnabled.value()&&kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(user.uid),
+  enabled:user=>ageTransitionChecksEnabled.value()===true||
+    (ageAccessChecksEnabled.value()&&kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(user.uid)),
   probe:(uid,token)=>asMember('ageAccessCheck/'+uid,token)
 });
 
@@ -248,12 +252,20 @@ async function checkKaiLiveStartup(){
   })();
   return kaiLiveHealth;
 }
-const permittedLiveAge=createLiveInvitationGate(getFirestore(app,'hobbyhub-age-live'),{
+const pilotLiveAge=createLiveInvitationGate(getFirestore(app,'hobbyhub-age-live'),{
   enrolled:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid)
+});
+const pendingEnrollmentAge=createEnrollmentVerificationGate(getFirestore(app,'hobbyhub-age-enrollment'),{
+  enabled:()=>ageEnrollmentKaiEnabled.value()
+});
+const permittedLiveAge=combineVerificationEligibility(pilotLiveAge,pendingEnrollmentAge);
+const permittedLiveRequest=createEnrollmentRequestGate(pilotLiveAge,pendingEnrollmentAge,async(uid,token)=>{
+  const check=await asMember('accountClosureRequests/'+uid,token);
+  return check.status===200||check.status===404;
 });
 const ageLiveHandler=monitorMediaAppCheck('age-live',kaiAgeLiveHandler({
   verify:ports.verify,
-  permitted:permittedLiveAge,
+  permitted:permittedLiveRequest,
   serviceFor:()=>createLiveAgeService(
     createKaiLiveApi(kaiLiveSecret.value(),kaiLiveOrigin.value()),
     createLiveAgeStore(getFirestore(app,'hobbyhub-age-live'),project)
@@ -353,6 +365,7 @@ const pushOptions = {
 const pushRoot = 'artifacts/' + project + '/';
 const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{
   ageAccessEnabled:()=>ageAccessChecksEnabled.value(),
+  ageTransitionEnabled:()=>ageTransitionChecksEnabled.value(),
   ageAccessPilotMembers:()=>new Set(kaiLiveMembers.value().split(',').map(value=>value.trim()).filter(Boolean))
 });
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);

@@ -4,14 +4,21 @@ service cloud.firestore {
     // Age access control (server-owned):
     // ageAccessConfig/rollout: mode = off | pilot | all; pilotUids = list.
     // ageAccessGrants/{uid}: issuer, ageBand, checkedAt, validUntil.
+    // ageTransitionConfig/rollout: server-only enrollment schedule mirror.
+    // ageTransitionGrace/{uid}: server-only pre-cutoff account marker,
+    // issuer, uid, planId, accountCreatedAt, validUntil (ms).
     // The switch permits the private rollout document to select a pilot.
     // Never set mode=all before the full production rollout is validated.
     function ageAccessSwitch() {
       return true; // AGE_ACCESS_SWITCH
     }
+    function ageTransitionSwitch() {
+      return false; // AGE_TRANSITION_SWITCH
+    }
     function ageAccessRequired(uid) {
       let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageAccessConfig/rollout;
-      return exists(path) && ageAccessRequiredByConfig(get(path).data, uid);
+      return (exists(path) && ageAccessRequiredByConfig(get(path).data, uid))
+        || (ageTransitionSwitch() && transitionAgeRequired(uid));
     }
     function ageAccessRequiredByConfig(config, uid) {
       let mode = config.get('mode', 'invalid');
@@ -19,6 +26,43 @@ service cloud.firestore {
       return mode == 'all'
         || (mode == 'pilot' && (!(pilots is list) || uid in pilots))
         || !(mode in ['off', 'pilot', 'all']);
+    }
+    function validTransitionOff(config) {
+      return config.keys().hasOnly(['environment', 'mode'])
+        && config.keys().hasAll(['environment', 'mode'])
+        && config.environment == 'transition-enrollment-live' && config.mode == 'off';
+    }
+    function validTransitionTime(value) {
+      return value is int && value >= 0 && value <= 9007199254740991;
+    }
+    function validTransitionSchedule(config) {
+      return config.keys().hasOnly(['environment', 'mode', 'planId', 'noticeAt', 'newAccountAt', 'existingDeadline'])
+        && config.keys().hasAll(['environment', 'mode', 'planId', 'noticeAt', 'newAccountAt', 'existingDeadline'])
+        && config.environment == 'transition-enrollment-live' && config.mode == 'scheduled'
+        && config.planId is string && config.planId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && validTransitionTime(config.noticeAt) && validTransitionTime(config.newAccountAt)
+        && validTransitionTime(config.existingDeadline)
+        && config.noticeAt < config.newAccountAt && config.newAccountAt < config.existingDeadline;
+    }
+    function validTransitionGrace(config, uid, grace) {
+      return grace.keys().hasOnly(['issuer', 'uid', 'planId', 'accountCreatedAt', 'validUntil'])
+        && grace.keys().hasAll(['issuer', 'uid', 'planId', 'accountCreatedAt', 'validUntil'])
+        && grace.issuer == 'firebase-auth' && grace.uid == uid && grace.planId == config.planId
+        && validTransitionTime(grace.accountCreatedAt) && grace.accountCreatedAt < config.newAccountAt
+        && grace.validUntil == config.existingDeadline && request.time.toMillis() < grace.validUntil;
+    }
+    function transitionHasGrace(config, uid) {
+      let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageTransitionGrace/$(uid);
+      return exists(path) && validTransitionGrace(config, uid, get(path).data);
+    }
+    function transitionRequiredByConfig(config, uid) {
+      let at = request.time.toMillis();
+      return !validTransitionOff(config) && (!validTransitionSchedule(config)
+        || (at >= config.newAccountAt && (at >= config.existingDeadline || !transitionHasGrace(config, uid))));
+    }
+    function transitionAgeRequired(uid) {
+      let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageTransitionConfig/rollout;
+      return !exists(path) || transitionRequiredByConfig(get(path).data, uid);
     }
     function validLiveAgeGrant(grant) {
       let at = request.time.toMillis();
@@ -49,6 +93,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /artifacts/hubbyhub-98c71/ageAccessSync/{uid} {
+      allow read, write: if false;
+    }
+    match /artifacts/hubbyhub-98c71/ageTransitionConfig/{documentId} {
+      allow read, write: if false;
+    }
+    match /artifacts/hubbyhub-98c71/ageTransitionGrace/{uid} {
       allow read, write: if false;
     }
     // An absent document can be read only by an active account currently
