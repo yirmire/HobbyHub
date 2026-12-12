@@ -33,7 +33,7 @@ async function request(token,method,path,expected,fields){
   assert.equal(response.status,expected,method+' '+path.split('/').slice(0,-1).join('/')+': '+(await response.text()));
 }
 async function seed(path,fields){return request('owner','PATCH',path,200,fields);}
-const adult=await account(),unknown=await account(),unverified=await account(false);
+const adult=await account(),unknown=await account(),unverified=await account(false),regular=await account();
 const id=adult.localId,other=unknown.localId;
 const feed=root+'/public/data/posts/sample';
 const group=root+'/public/data/groups/sample';
@@ -95,6 +95,21 @@ try{
   await request(adult.idToken,'DELETE',grantPath(id),403);
   await request(adult.idToken,'GET',root+'/ageAccessCheck/'+id,404);
   await request(unknown.idToken,'GET',root+'/ageAccessCheck/'+id,403);
+  // Expanding the private pilot requires a proof for each enrolled account,
+  // without restricting the rest of the network.
+  await seed(config,{mode:str('pilot'),pilotUids:list([id,other])});
+  await assertReads(adult.idToken,200);
+  await assertReads(unknown.idToken,403);
+  await request(regular.idToken,'GET',feed,200);
+  await request(regular.idToken,'GET',root+'/ageAccessEnrollment/'+regular.localId,403);
+  await request(unknown.idToken,'GET',root+'/ageAccessEnrollment/'+other,404);
+  await seed(grantPath(other),grant());
+  await assertReads(unknown.idToken,200);
+  await request(unknown.idToken,'GET',root+'/ageAccessCheck/'+other,404);
+  await seed(grantPath(other),{state:str('revoked')});
+  await assertReads(unknown.idToken,403);
+  await assertReads(adult.idToken,200);
+  await request(regular.idToken,'GET',feed,200);
   // General mode requires the correct live, unexpired grant and verified email.
   await seed(config,{mode:str('all'),pilotUids:list([])});
   await assertReads(adult.idToken,200);
