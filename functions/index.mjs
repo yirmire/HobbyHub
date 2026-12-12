@@ -16,6 +16,7 @@ import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
 import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
 import {createSocialAccessVerifier} from './age-access-policy.mjs';
+import {createAgeGrantSynchronizer} from './age-access-sync.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -141,7 +142,7 @@ const ports = {
 };
 const verifySocialAccess=createSocialAccessVerifier({
   verify:token=>ports.verify(token),
-  enabled:()=>ageAccessChecksEnabled.value(),
+  enabled:user=>ageAccessChecksEnabled.value()&&kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(user.uid),
   probe:(uid,token)=>asMember('ageAccessCheck/'+uid,token)
 });
 
@@ -261,6 +262,30 @@ export const hobbyHubAgeLive=onRequest({
   await checkKaiLiveStartup();
   return ageLiveHandler(req,res);
 });
+const syncLiveAgeGrant=createAgeGrantSynchronizer(getFirestore(app,'hobbyhub-age-live'),getFirestore(app),{
+  permitted:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid)
+});
+export const syncAgeAccessGrant=onDocumentWritten({
+  region,database:'hobbyhub-age-live',
+  document:'artifacts/'+project+'/ageAssuranceLive/{uid}',
+  serviceAccount:'hobbyhub-age-sync@'+project+'.iam.gserviceaccount.com',
+  maxInstances:1,concurrency:1,timeoutSeconds:60,retry:false
+},async event=>{
+  // Bounded in-process retries rather than a multi-day paid retry loop.
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const status=await syncLiveAgeGrant(event.params.uid);
+      console.info(JSON.stringify({event:'kai_live_grant_sync',status}));
+      return;
+    }catch(error){
+      if(attempt===2){
+        console.error(JSON.stringify({event:'kai_live_grant_sync',status:'failed',code:ageTestErrorCode(error)}));
+        throw new Error('Age grant synchronization failed');
+      }
+      await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));
+    }
+  }
+});
 
 export const hobbyHubNow = onRequest({
   region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',
@@ -284,7 +309,10 @@ const pushOptions = {
   maxInstances: 2, concurrency: 4, timeoutSeconds: 120
 };
 const pushRoot = 'artifacts/' + project + '/';
-const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{ageAccessEnabled:()=>ageAccessChecksEnabled.value()});
+const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{
+  ageAccessEnabled:()=>ageAccessChecksEnabled.value(),
+  ageAccessPilotMembers:()=>new Set(kaiLiveMembers.value().split(',').map(value=>value.trim()).filter(Boolean))
+});
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
 
 export const pushNowMutual = onDocumentWritten({

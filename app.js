@@ -127,6 +127,7 @@ const nowIntroductionSeen = new Set();
 let nowNotices = [];
 let nowNoticeRequest;
 let nowNoticeTimer;
+let ageEntryTimer, ageEntryRefresh;
 let openingNowLink;
 let galleryPilotUid='';
 
@@ -185,7 +186,7 @@ const when = (value) => { const n=typeof value==='number'?value:0; if(!n)return 
 const dateLabel = (day) => {if(!day)return 'A combinar';const d=new Date(`${day}T12:00:00`);return Number.isNaN(d.getTime())? 'A combinar':d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short'});};
 const now = () => Date.now();
 const state = {
-  boot:true, initError:'', user:null, ageEntryState:null, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
+  boot:true, initError:'', user:null, ageEntryState:null, ageEntryRequired:false, profile:null, members:[], posts:[], groups:[], events:[], messages:[],
   threads:[], directMessages:[], comments:[], savedIds:[], savedEventDates:new Map(), followingIds:[], followedPosts:new Map(), followedPostWatches:new Map(), blockedIds:[], receivedTestimonials:[], visibleTestimonials:[], sentTestimonial:null, testimonialStatus:'',
   tab:'home', feed:'all', topic:'Todos', groupView:'mine', groupNewsLimit:20, groupNewsGroup:'', groupNewsUnseenOnly:false, groupNewsSearch:'', groupHobby:'', groupMyInterests:false, savedDiscoveryOnly:false, groupDiscoveryOrder:'default', groupCity:'', eventFilter:'upcoming', receivedEventInvites:null, sentEventInvites:null, dismissedEventInviteIds:new Set(), showDismissedEventInvites:false, search:'', exploreCity:'', exploreHobby:'',
   exploreCommunityHobby:'',
@@ -226,8 +227,8 @@ const state = {
 };
 let firebase = null; let auth = null; let db = null; let toastTimer = null;
 let requestAppCheckToken;
-async function checkLiveAgeEntry(user){
- if(!ageEntryPilot)return 'bypassed';
+async function checkLiveAgeEntry(user,required=false){
+ if(!ageEntryPilot&&!required)return 'bypassed';
  if(!user?.emailVerified)return 'email';
  if(!requestAppCheckToken)return 'unavailable';
  try{
@@ -245,6 +246,48 @@ async function checkLiveAgeEntry(user){
    if(auth.currentUser!==user)return 'unavailable';
    return ['verified_adult_live','not_started','pending','not_confirmed'].includes(result?.state)?result.state:'unavailable';
  }catch{return 'unavailable';}
+}
+async function ageRuleProbe(user,collection){
+ if(!user||auth.currentUser!==user||!firebase?.getDocFromServer||LOCAL_CHAT_PILOT)return false;
+ try{
+   await firebase.getDocFromServer(firebase.doc(db,'artifacts',PROJECT,collection,user.uid));
+   return auth.currentUser===user;
+ }catch{return false;}
+}
+async function requireAgeEntry(user){
+ return ageRuleProbe(user,'ageAccessEnrollment');
+}
+async function confirmRequiredAgeEntry(user){
+ const result=await checkLiveAgeEntry(user,true);
+ if(auth.currentUser!==user)return 'unavailable';
+ if(result==='verified_adult_live'){
+   // The internal mirror is an event-driven operation; wait briefly for the
+   // Firestore rule itself to authorize before loading social data.
+   for(let i=0;i<10;i++){
+     if(await ageRuleProbe(user,'ageAccessCheck'))return result;
+     if(auth.currentUser!==user)return 'unavailable';
+     if(i<9)await new Promise(resolve=>setTimeout(resolve,1200));
+   }
+   return 'sync_pending';
+ }
+ // Temporary provider outage may leave an already valid, unexpired grant.
+ if(result==='unavailable'&&await ageRuleProbe(user,'ageAccessCheck'))return 'verified_adult_live';
+ return result;
+}
+function startAgeEntryRefresh(user){
+ clearInterval(ageEntryTimer);
+ if(!state.ageEntryRequired)return;
+ ageEntryTimer=setInterval(()=>{
+   if(auth.currentUser!==user||state.user!==user||ageEntryRefresh)return;
+   const refresh={user};
+   ageEntryRefresh=refresh;
+   confirmRequiredAgeEntry(user).then(result=>{
+     if(auth.currentUser!==user||state.user!==user||ageEntryRefresh!==refresh)return;
+     if(result!=='verified_adult_live'){
+       state.ageEntryState=result;unsubscribeAll();state.profile=null;state.posts=[];state.groups=[];state.members=[];state.events=[];state.messages=[];state.directMessages=[];state.threads=[];render();
+     }
+   }).finally(()=>{if(ageEntryRefresh===refresh)ageEntryRefresh=undefined;});
+ },6*60*60*1000);
 }
 async function mediaRequestHeaders(user, headers){
  const result={...headers,authorization:'Bearer '+await user.getIdToken()};
@@ -317,6 +360,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
 }
 function unsubscribeAll() {
  clearInterval(nowNoticeTimer);
+ clearInterval(ageEntryTimer);ageEntryRefresh=undefined;
  nowNoticeRequest=undefined;
  nowNotices=[];
  operationsAccess=null;
@@ -864,7 +908,7 @@ async function init() {
     }
     firebase.onAuthStateChanged(auth,async(user)=>{
       const justSignedUp=Boolean(user&&state.pendingSignup);
-      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;
+      unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;state.ageEntryRequired=false;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
       state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
@@ -905,9 +949,14 @@ async function init() {
       state.weeklyQuestionHistory=null;
       state.weeklyAnswerFilter='all';state.weeklyAnswers=null;
       state.pinnedDirectThreads=[];state.directThreadFilter='all';state.directThreadSearch='';state.manualUnreadThreads.clear();state.mutedDirectThreads.clear();state.directMuteMenu=null;clearTimeout(state.directMuteTimer);state.archivedDirectThreads.clear();state.latestInboundAt.clear();state.privateReadAt.clear();state.pendingReads=new Set();
-      if(user&&ageEntryPilot){
+      if(user){
+        const required=await requireAgeEntry(user);
+        if(state.user!==user||auth.currentUser!==user)return;
+        state.ageEntryRequired=required;
+      }
+      if(user&&(ageEntryPilot||state.ageEntryRequired)){
         state.ageEntryState='checking';state.boot=false;render();
-        const result=await checkLiveAgeEntry(user);
+        const result=state.ageEntryRequired?await confirmRequiredAgeEntry(user):await checkLiveAgeEntry(user);
         if(state.user!==user||auth.currentUser!==user)return;
         state.ageEntryState=result;
         if(result!=='verified_adult_live'){
@@ -918,6 +967,7 @@ async function init() {
         const profile=await ensureMember(user);
         if(me()!==user.uid)return;
         state.profile=profile;state.pendingSignup=null;startSession();
+        startAgeEntryRefresh(user);
         void refreshNowNotices();
         if(user.emailVerified)nowNoticeTimer=setInterval(()=>{
           if(document.visibilityState==='visible')void refreshNowNotices();
@@ -974,16 +1024,17 @@ function renderAgeEntry(){
    not_started:'A confirmação de maioridade ainda não foi realizada.',
    pending:'Sua aferição está pendente. Retome a etapa para concluir.',
    not_confirmed:'A maioridade ainda não foi confirmada. Você pode tentar novamente ou pedir revisão.',
+   sync_pending:'A confirmação da k-ID foi recebida. Aguardamos a autorização segura do Firebase.',
    unavailable:'Não foi possível consultar a confirmação. Tente novamente em instantes.'
  };
  const canVerify=['not_started','pending','not_confirmed'].includes(status);
  return `<div class="auth-shell age-entry-shell"><section class="auth-right"><div class="auth-box">
  ${brand()}<div class="eyebrow">PILOTO PRIVADO · 18+</div><h1>Confirme sua maioridade</h1>
  <p class="tip" role="status">${messages[status]||messages.checking}</p>
- <p>Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.</p>
+ <p>${state.ageEntryRequired?'Esta conta participa do piloto de proteção 18+. A autorização é necessária para acessar a rede.':'Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.'}</p>
  ${canVerify?`<a class="btn btn-primary" href="./kai-live.html?return=entry">${status==='pending'?'Retomar aferição':'Confirmar maioridade com a k-ID'}</a>`:''}
  ${status==='checking'?'': '<button class="btn btn-soft" type="button" data-action="reload">Atualizar confirmação</button><button class="btn btn-outline" type="button" data-action="logout">Sair da conta</button>'}
- <p><a href="./">Voltar à versão normal</a> · <a href="mailto:hobbyhubsuporte@gmail.com">Suporte e revisão</a></p>
+ <p><a href="./">${state.ageEntryRequired?'Voltar ao início':'Voltar à versão normal'}</a> · <a href="mailto:hobbyhubsuporte@gmail.com">Suporte e revisão</a> · <a href="mailto:hobbyhubsuporte@gmail.com?subject=Solicita%C3%A7%C3%A3o%20de%20encerramento%20de%20conta">Solicitar encerramento</a></p>
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
  </div></section></div>`;
 }
@@ -5848,7 +5899,7 @@ function render() {
  privateMediaUrls.clear();
  container.innerHTML=state.boot?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h1>HobbyHub</h1><p>Conectando suas paixões...</p></div>`:
  state.initError?`<div class="splash"><span class="splash-mark" aria-hidden="true"><img class="mark-day" src="./brand/symbol.svg" alt="" width="60" height="60"><img class="mark-night" src="./brand/symbol-light.svg" alt="" width="60" height="60"></span><h2>Não conseguimos conectar</h2><p>${esc(state.initError)}</p><button class="btn btn-primary" data-action="reload">Tentar novamente</button></div>`:
- !state.user?renderAuth():(ageEntryPilot&&state.ageEntryState!=='verified_adult_live'?renderAgeEntry():renderLayout());
+ !state.user?renderAuth():((ageEntryPilot||state.ageEntryRequired)&&state.ageEntryState!=='verified_adult_live'?renderAgeEntry():renderLayout());
  restoreDrafts();
  const nextModal=container.querySelector('.modal');
  const sameDialog=nextModal&&modalView===nextModal.dataset.view;

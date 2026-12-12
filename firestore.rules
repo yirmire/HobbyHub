@@ -48,6 +48,16 @@ service cloud.firestore {
     match /artifacts/hubbyhub-98c71/ageAccessGrants/{uid} {
       allow read, write: if false;
     }
+    match /artifacts/hubbyhub-98c71/ageAccessSync/{uid} {
+      allow read, write: if false;
+    }
+    // An absent document can be read only by an active account currently
+    // enrolled in age control. No pilot list or verification details exposed.
+    match /artifacts/hubbyhub-98c71/ageAccessEnrollment/{uid} {
+      allow get: if accountActive() && request.auth.uid == uid
+        && ageAccessSwitch() && ageAccessRequired(uid);
+      allow list, create, update, delete: if false;
+    }
     // A future HTTPS service may use an authenticated, read-only check
     // with the member's ID token; no document or user-visible grant is needed.
     match /artifacts/hubbyhub-98c71/ageAccessCheck/{uid} {

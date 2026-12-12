@@ -51,8 +51,9 @@ const surfaces=[feed,group,event,profile,thread];
 const assertReads=async(token,code)=>{for(const path of surfaces)await request(token,'GET',path,code);};
 const grant=(issuer='kai-live',time=Date.now()-3000)=>({issuer:str(issuer),ageBand:str('18+'),checkedAt:int(time),validUntil:int(time+86400000)});
 const source=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
-assert.ok(source.includes('return false; // AGE_ACCESS_SWITCH'));
-const enabled=source.replace('return false; // AGE_ACCESS_SWITCH','return true; // AGE_ACCESS_SWITCH');
+assert.match(source,/return (true|false); \/\/ AGE_ACCESS_SWITCH/);
+const off=source.replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return false; // AGE_ACCESS_SWITCH');
+const enabled=source.replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return true; // AGE_ACCESS_SWITCH');
 async function loadRules(rules){
   const res=await fetch('http://'+store+'/emulator/v1/projects/'+demo+':securityRules',{
     method:'PUT',body:JSON.stringify({rules:{files:[{content:rules}]}})
@@ -60,6 +61,7 @@ async function loadRules(rules){
   assert.ok(res.ok,await res.text());
 }
 try{
+  await loadRules(off);
   // Published breaker is off even if a config is mistakenly set to all.
   await seed(config,{mode:str('all'),pilotUids:list([])});
   await assertReads(adult.idToken,200);
@@ -71,6 +73,9 @@ try{
   await assertReads(adult.idToken,403);
   await assertReads(unknown.idToken,200);
   await request(adult.idToken,'GET',root+'/ageAccessCheck/'+id,403);
+  await request(adult.idToken,'GET',root+'/ageAccessEnrollment/'+id,404);
+  await request(unknown.idToken,'GET',root+'/ageAccessEnrollment/'+other,403);
+  await request(unknown.idToken,'GET',root+'/ageAccessEnrollment/'+id,403);
   await request(unknown.idToken,'GET',root+'/ageAccessCheck/'+other,404);
   // Browser cannot set a grant or alter the rollout, even for itself.
   await request(adult.idToken,'PATCH',grantPath(id),403,grant());

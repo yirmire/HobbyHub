@@ -63,6 +63,34 @@ test('normal HobbyHub login is unaffected by the private 18+ entry pilot',async(
   assert.match(run('renderAuth()'),/register-name/);
 });
 
+test('enrolled normal login refreshes Live proof and waits for the Firestore mirror',async()=>{
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  context.AbortSignal=AbortSignal;
+  context.fetch=async()=>({status:200,ok:true,json:async()=>({state:context.serverState})});
+  context.setTimeout=fn=>{fn();};
+  run(`state.user={uid:'pilot',emailVerified:true,getIdToken:async()=>'id'};
+    auth={currentUser:state.user};requestAppCheckToken=async()=>'check';
+    firebase={doc:(_db,...segments)=>segments.join('/'),getDocFromServer:async path=>{
+      if(path.includes('ageAccessEnrollment')&&!enrolled)throw Error('denied');
+      if(path.includes('ageAccessCheck')&&!mirrored)throw Error('denied');
+      return {};
+    }};`);
+  context.enrolled=true;context.mirrored=false;context.serverState='verified_adult_live';
+  assert.equal(await run('requireAgeEntry(state.user)'),true);
+  assert.equal(await run('confirmRequiredAgeEntry(state.user)'),'sync_pending');
+  context.mirrored=true;
+  assert.equal(await run('confirmRequiredAgeEntry(state.user)'),'verified_adult_live');
+  context.serverState='not_confirmed';
+  assert.equal(await run('confirmRequiredAgeEntry(state.user)'),'not_confirmed');
+  context.serverState='unknown';
+  assert.equal(await run('confirmRequiredAgeEntry(state.user)'),'verified_adult_live');
+  context.mirrored=false;
+  assert.equal(await run('confirmRequiredAgeEntry(state.user)'),'unavailable');
+  context.enrolled=false;
+  assert.equal(await run('requireAgeEntry(state.user)'),false);
+});
+
 test('Now lists joined communities from the home shortcut and opens chat after mutual acceptance', async () => {
   const context=appContext({},'https://www.hobbyhub.app.br/');
   context.opened=[];

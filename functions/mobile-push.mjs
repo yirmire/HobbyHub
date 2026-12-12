@@ -41,13 +41,14 @@ export function pushMessage(kind, tag, tokens, {matchId, ttl = 3600} = {}) {
   };
 }
 
-export function createMobilePushSender(db, messaging, project, {ageAccessEnabled=()=>false}={}) {
+export function createMobilePushSender(db, messaging, project, {ageAccessEnabled=()=>false,ageAccessPilotMembers=()=>null}={}) {
   const root = db.collection('artifacts').doc(project);
   const devices = root.collection('mobilePushDevices');
   const member = uid => root.doc('public/data/members/' + uid);
   return async function send({ kind, actor, groupId, threadId, cityId, tag, recipient, matchId, expiresAt }) {
     if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor)) return;
-    const ageAccess=await loadPushAgeAccess(db,project,ageAccessEnabled());
+    const enabled=ageAccessEnabled();
+    const ageAccess=await loadPushAgeAccess(db,project,enabled,enabled?ageAccessPilotMembers():null);
     if(!await ageAccess(actor))return;
     let recipients;
     if (kind === 'direct') {

@@ -40,4 +40,21 @@ test('push policy skips private reads when disabled and denies invalid or closed
   assert.equal(await on('unknown'),false);
   assert.equal(await on('closed'),false);
   assert.equal(await on('bad/path'),false);
+  const before=reads;
+  const pilot=await loadPushAgeAccess(db,'project',true,new Set(['adult']));
+  assert.equal(await pilot('regular'),true);
+  assert.equal(reads,before);
+  assert.equal(await pilot('adult'),true);
+});
+test('the controlled HTTP rollout bypasses probes for nonparticipants',async()=>{
+  let calls=0;
+  const verify=createSocialAccessVerifier({
+    verify:async token=>({uid:token}),
+    enabled:user=>user.uid==='pilot',
+    probe:async()=>{calls++;return {status:403};}
+  });
+  assert.deepEqual(await verify('other'),{uid:'other'});
+  assert.equal(calls,0);
+  assert.equal(await verify('pilot'),null);
+  assert.equal(calls,1);
 });
