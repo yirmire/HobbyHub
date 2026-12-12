@@ -166,7 +166,7 @@ export function kaiAgeLiveHandler({verify,permitted,serviceFor,reportError=()=>{
     let phase='auth';
     try{
       const user=await verify(token);
-      if(!user?.email_verified||typeof user.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(user.uid)||!permitted(user.uid)){
+      if(!user?.email_verified||typeof user.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(user.uid)||!await permitted(user.uid)){
         return fail(403,'Ambiente Live indisponível para esta conta.');
       }
       const body=req.body;

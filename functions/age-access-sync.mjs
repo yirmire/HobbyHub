@@ -14,7 +14,7 @@ export function createAgeGrantSynchronizer(liveDb,socialDb,{permitted,now=()=>Da
   const live=liveDb.collection('artifacts').doc(project);
   const social=socialDb.collection('artifacts').doc(project);
   return async uid=>{
-    if(!validUid(uid)||!permitted(uid))return 'ignored';
+    if(!validUid(uid)||!await permitted(uid))return 'ignored';
     const snapshot=await live.collection('ageAssuranceLive').doc(uid).get();
     const observed=snapshot.readTime;
     if(!Number.isSafeInteger(observed?.seconds)||!Number.isSafeInteger(observed?.nanoseconds))throw new Error('Missing source read time');

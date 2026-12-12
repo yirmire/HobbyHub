@@ -54,6 +54,11 @@ Publicar o primeiro fluxo Live em piloto privado, sem alterar as regras sociais.
 - Validação no emulador: interruptor desligado mesmo com configuração geral; piloto apenas para UID listado; modo geral; ausência, expiração, origem de teste, data futura e campos forjados de autorização; tentativa de escrever a configuração ou o próprio grant; conta sem e-mail verificado; feed, perfis, grupos, eventos e conversas; pedido de encerramento e reversão. Regressões das regras existentes de mensagens, denúncias e encerramento também foram exercitadas.
 - Ativação do piloto: espelho real confirmado com os quatro campos exatamente iguais ao registro Live e prazo preservado; sincronizador interno processou o evento com sucesso; dez funções sociais confirmadas ativas com o mesmo único UID; interface de recuperação publicada; testes de regressão de mensagens e moderação passaram no emulador também com a regra de idade ativa para um remetente fictício verificado. Configuração de piloto conferida após publicação no Firebase. A próxima validação é o uso real pelo participante. Manter `all` desligado. A reversão é pela configuração `mode: 'off'` e, se necessário, retorno do interruptor a false e desativação das funções auxiliares.
 
+### Expansão voluntária de adultos
+
+- A primeira conta confirmou o funcionamento normal. Novos voluntários com e-mail verificado e concordância explícita são admitidos por convites privados `ageAssuranceInvitations/{uid}` no banco Live, com validade máxima de sete dias. A função Live e o sincronizador verificam a autorização de convite no servidor, sem aceitar indicação de idade ou UID pelo cliente. A existência do convite não representa maioridade.
+- O novo participante pode utilizar a página Live, mas não integra automaticamente a lista de restrição social. A configuração `ageAccessConfig/rollout` continua com exatamente uma conta. A ampliação da regra exigirá resultado real confirmado, autorização sincronizada e confirmação do participante para a etapa de restrição, além da atualização alinhada das funções sociais.
+
 **Texto proposto para a etapa futura de cadastro/login (ainda não publicado):**
 
 > Confirme sua faixa etária. O HobbyHub será disponibilizado inicialmente a pessoas com 18 anos ou mais. Para concluir essa etapa, você poderá realizar a aferição por meio da k-ID. Seu resultado será confirmado pelo servidor antes do acesso às funcionalidades. Se não conseguir concluir ou discordar de um resultado, procure o suporte; você também poderá solicitar o encerramento de sua conta.
@@ -70,7 +75,14 @@ Antes de publicar esse texto, atualizar os Termos e a Política de Privacidade c
 
 ## Vínculo com responsáveis (fase futura)
 
-A Kai informou que seu produto atual oferece consentimento parental verificável, mas não inclui vinculação contínua de contas nem supervisão parental. Portanto, o consentimento isolado não deve ser interpretado como vínculo legal ou autorização permanente.
+A Kai informou anteriormente que o produto disponível para o HobbyHub oferecia consentimento parental verificável, mas não vinculação contínua nem supervisão parental. A documentação pública atual da k-ID apresenta o [Family SDK](https://docs.k-id.com/family-sdk/overview), que inclui vinculação e gestão parental, com React para a web, e descreve sua integração com CDK. O operador não localizou a seção no projeto Kai Live; confirmar com a k-ID se o recurso está disponível no contrato/produto específico, em um ambiente separado. Não alterar o App type Adults only do projeto Live já validado. Consentimento isolado, uma conta adulta ou um convite não constituem prova de responsabilidade legal.
+
+### Primeira estrutura simulada
+
+- `functions/family-protection-test.mjs` é uma máquina de estados de demonstração, não exportada por nenhuma função HTTPS. Exige prova etária de ambas as contas e confirmação de vínculo legal por uma fonte confiável separada, com ambiente de teste, identificação correspondente e validade. Sem esse provedor o vínculo não avança.
+- O convite fictício é de uso único, expira em 30 minutos e guarda só o hash; o menor não pode aprovar o próprio vínculo nem alterar controles. Um responsável não relacionado não recebe permissão. Revogação e revisão interrompem a autorização simulada.
+- As propostas de perfil privado, leitura de comunidades adequadas e chat restrito a contatos aprovados são conservadoras. A política de teste bloqueia chat público, conversas aleatórias, exposição de localização, mídias, Now e encontros presenciais. Mesmo o responsável não pode sobrepor as restrições; a permissão do provedor e a verificação de contatos seriam exigidas no servidor. O limite diário é uma preferência de demonstração, não um contador de uso implementado.
+- A página `familia-previa.html` é exclusivamente ilustrativa, com identidades fictícias, sem login, Firebase, dados, rede ou gravação. Nenhum menor real é convidado ou vinculado nesta fase. A faixa mínima e classificação do produto ainda devem ser definidas. O lançamento para adolescentes depende de avaliação de riscos, controles adequados às idades, integração de evidências legais, supervisão, revogação, moderação, direitos e revisão dos documentos publicados.
 
 - A conta de um responsável deve passar por verificação adulta e um procedimento adequado para confirmar a condição de responsável legal.
 - O futuro vínculo deve ser criado no servidor, registrar as duas contas em identificadores privados, ter confirmação explícita do responsável e suportar estados pendente, ativo, revogado e em revisão.

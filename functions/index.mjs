@@ -17,6 +17,7 @@ import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestH
 import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
 import {createSocialAccessVerifier} from './age-access-policy.mjs';
 import {createAgeGrantSynchronizer} from './age-access-sync.mjs';
+import {createLiveInvitationGate} from './age-invitations.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -245,9 +246,12 @@ async function checkKaiLiveStartup(){
   })();
   return kaiLiveHealth;
 }
+const permittedLiveAge=createLiveInvitationGate(getFirestore(app,'hobbyhub-age-live'),{
+  enrolled:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid)
+});
 const ageLiveHandler=monitorMediaAppCheck('age-live',kaiAgeLiveHandler({
   verify:ports.verify,
-  permitted:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid),
+  permitted:permittedLiveAge,
   serviceFor:()=>createLiveAgeService(
     createKaiLiveApi(kaiLiveSecret.value(),kaiLiveOrigin.value()),
     createLiveAgeStore(getFirestore(app,'hobbyhub-age-live'),project)
@@ -263,7 +267,7 @@ export const hobbyHubAgeLive=onRequest({
   return ageLiveHandler(req,res);
 });
 const syncLiveAgeGrant=createAgeGrantSynchronizer(getFirestore(app,'hobbyhub-age-live'),getFirestore(app),{
-  permitted:uid=>kaiLiveMembers.value().split(',').map(value=>value.trim()).includes(uid)
+  permitted:permittedLiveAge
 });
 export const syncAgeAccessGrant=onDocumentWritten({
   region,database:'hobbyhub-age-live',
