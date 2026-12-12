@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "hobbyhub-age-enrollment",
+    "rules": "firestore.age-live.rules"
+  }
+}

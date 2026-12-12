@@ -18,6 +18,7 @@ import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveH
 import {createSocialAccessVerifier} from './age-access-policy.mjs';
 import {createAgeGrantSynchronizer} from './age-access-sync.mjs';
 import {createLiveInvitationGate} from './age-invitations.mjs';
+import {accountFromSelfLookup,createLiveEnrollmentStore,createLiveEnrollmentService,liveEnrollmentHandler} from './age-enrollment-live.mjs';
 
 const project = 'hubbyhub-98c71';
 const app = initializeApp({ projectId: project });
@@ -40,6 +41,7 @@ const kaiLiveSecret = defineSecret('HOBBYHUB_KAI_LIVE_SECRET');
 const kaiLiveMembers = defineString('HOBBYHUB_KAI_LIVE_UIDS', { default: '' });
 const kaiLiveOrigin = defineString('HOBBYHUB_KAI_LIVE_ORIGIN', { default: '' });
 const ageAccessChecksEnabled=defineBoolean('HOBBYHUB_AGE_ACCESS_CHECKS_ENABLED',{default:false});
+const ageEnrollmentEnabled=defineBoolean('HOBBYHUB_AGE_ENROLLMENT_ENABLED',{default:false});
 const firestoreRoot = 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/artifacts/' + project;
 const str = stringValue => ({ stringValue });
 const mediaAppCheck = new AsyncLocalStorage();
@@ -266,6 +268,42 @@ export const hobbyHubAgeLive=onRequest({
   await checkKaiLiveStartup();
   return ageLiveHandler(req,res);
 });
+
+// Private production staging. No Kai secret or access to the main social
+// database via Admin SDK. The active-account probe runs as the member.
+const enrollmentHandler=liveEnrollmentHandler({
+  enabled:()=>ageEnrollmentEnabled.value(),
+  async verify(token,appToken){
+    await getAppCheck(app).verifyToken(appToken);
+    const decoded=await getAuth(app).verifyIdToken(token).catch(()=>null);
+    if(!decoded||!firebaseWebKey.value())return null;
+    const lookup=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(firebaseWebKey.value()),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({idToken:token}),signal:AbortSignal.timeout(10000),redirect:'error'
+    });
+    if(!lookup.ok)return null;
+    const records=(await lookup.json()).users;
+    if(!Array.isArray(records)||records.length!==1)return null;
+    const account=accountFromSelfLookup(decoded,records[0]);
+    if(!account)return null;
+    // Own closure request lookup is allowed by current rules to an active
+    // authenticated account, regardless of age grant. Do not read its body.
+    const response=await fetch(firestoreRoot+'/accountClosureRequests/'+account.uid,{
+      headers:{Authorization:'Bearer '+token,'X-Firebase-AppCheck':appToken},
+      signal:AbortSignal.timeout(10000),redirect:'error'
+    });
+    return response.status===200||response.status===404?{...account,active:true}:null;
+  },
+  serviceFor:()=>createLiveEnrollmentService({
+    enabled:()=>ageEnrollmentEnabled.value(),
+    store:createLiveEnrollmentStore(getFirestore(app,'hobbyhub-age-enrollment'),project)
+  })
+});
+export const hobbyHubAgeEnrollment=onRequest({
+  region,serviceAccount:'hobbyhub-age-enrollment@'+project+'.iam.gserviceaccount.com',
+  invoker:'private',cors:['https://www.hobbyhub.app.br'],timeoutSeconds:30,maxInstances:1,minInstances:0
+},enrollmentHandler);
+
 const syncLiveAgeGrant=createAgeGrantSynchronizer(getFirestore(app,'hobbyhub-age-live'),getFirestore(app),{
   permitted:permittedLiveAge
 });
