@@ -1,26 +1,49 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import {readFileSync} from 'node:fs';
 
 const { FIREBASE_AUTH_EMULATOR_HOST: authHost, FIRESTORE_EMULATOR_HOST: storeHost, GCLOUD_PROJECT: project } = process.env;
 assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
 assert.match(storeHost ?? '', /^127\.0\.0\.1:\d+$/);
 assert.match(project ?? '', /^demo-/);
+const agePilot=process.env.HOBBYHUB_TEST_AGE_PILOT==='1';
 
-async function signUp() {
+async function signUp(verified=false) {
+  const credentials={email:`${randomUUID()}@example.test`,password:'Somente-emulador-123',returnSecureToken:true};
   const response = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      email: `${randomUUID()}@example.test`,
-      password: 'Somente-emulador-123',
-      returnSecureToken: true
-    })
+    body: JSON.stringify(credentials)
   });
   assert.equal(response.status, 200);
-  return response.json();
+  const created=await response.json();
+  if(!verified)return created;
+  const verify=await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`,{
+    method:'POST',headers:{'Content-Type':'application/json',authorization:'Bearer owner'},body:JSON.stringify({localId:created.localId,emailVerified:true})
+  });
+  assert.equal(verify.status,200);
+  const signedIn=await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(credentials)
+  });
+  assert.equal(signedIn.status,200);
+  return signedIn.json();
 }
 
-const [sender, recipient, other] = await Promise.all([signUp(), signUp(), signUp()]);
+const [sender, recipient, other] = await Promise.all([signUp(agePilot), signUp(), signUp()]);
+if(agePilot){
+  const source=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8').replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return true; // AGE_ACCESS_SWITCH');
+  const rules=await fetch(`http://${storeHost}/emulator/v1/projects/${project}:securityRules`,{method:'PUT',body:JSON.stringify({rules:{files:[{content:source}]}})});
+  assert.ok(rules.ok,await rules.text());
+  const root=`http://${storeHost}/v1/projects/${project}/databases/(default)/documents/artifacts/hubbyhub-98c71`;
+  const write=async(path,fields)=>{
+    const result=await fetch(root+'/'+path,{method:'PATCH',headers:{'Content-Type':'application/json',authorization:'Bearer owner'},body:JSON.stringify({fields})});
+    assert.equal(result.status,200,await result.text());
+  };
+  const time=Date.now()-1000;
+  await write('ageAccessConfig/rollout',{mode:{stringValue:'pilot'},pilotUids:{arrayValue:{values:[{stringValue:sender.localId}]}}});
+  await write('ageAccessGrants/'+sender.localId,{issuer:{stringValue:'kai-live'},ageBand:{stringValue:'18+'},checkedAt:{integerValue:String(time)},validUntil:{integerValue:String(time+86400000)}});
+  console.log('Regressão de mensagens com a regra de idade ativa para o remetente fictício.');
+}
 const participants = [sender.localId, recipient.localId].sort();
 const threadId = participants.join('_');
 const base = `http://${storeHost}/v1/projects/${project}/databases/(default)/documents/artifacts/${project}`;

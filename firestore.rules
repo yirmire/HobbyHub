@@ -4,10 +4,10 @@ service cloud.firestore {
     // Age access control (server-owned):
     // ageAccessConfig/rollout: mode = off | pilot | all; pilotUids = list.
     // ageAccessGrants/{uid}: issuer, ageBand, checkedAt, validUntil.
-    // The release circuit breaker remains OFF until grant synchronization,
-    // protected functions and transition/recovery journeys are validated.
+    // The switch permits the private rollout document to select a pilot.
+    // Never set mode=all before the full production rollout is validated.
     function ageAccessSwitch() {
-      return false; // AGE_ACCESS_SWITCH
+      return true; // AGE_ACCESS_SWITCH
     }
     function ageAccessRequired(uid) {
       let path = /databases/$(database)/documents/artifacts/hubbyhub-98c71/ageAccessConfig/rollout;
