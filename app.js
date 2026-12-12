@@ -1004,12 +1004,13 @@ function renderAuth() {
     <div class="field"><label for="register-location">Sua cidade</label><input class="input" id="register-location" name="location" required maxlength="90" autocomplete="address-level2" placeholder="Ex.: Nova Friburgo"><small class="mini muted">Sua cidade fica privada e permite encontrar sua sala local.</small></div>`:''}
     <div class="field"><label for="auth-email">E-mail</label><input class="input" id="auth-email" type="email" name="email" required autocomplete="email" placeholder="seu@email.com"></div>
     ${recovering?'':`<div class="field"><label for="auth-password">Senha</label><input class="input" id="auth-password" name="password" type="password" minlength="6" required autocomplete="${register?'new-password':'current-password'}" placeholder="Mínimo de 6 caracteres"></div>`}
+    ${register?'<p class="mini muted">A verificação de idade está sendo implantada gradualmente. <a href="./seguranca-etaria.html">Entenda as etapas e como obter ajuda.</a></p>':''}
     <button class="btn btn-primary" type="submit" ${state.busy?'disabled':''}>${recovering?'Enviar link de recuperação':register?'Criar minha conta':'Entrar na comunidade'} ${icon('arrow')}</button>
     </form>
     ${!register&&!recovering?'<div class="auth-switch"><button data-action="forgot-password">Esqueci minha senha</button></div>':''}
     ${!ageEntryPilot||recovering?`<div class="auth-switch">${recovering?'Lembrou da senha?':register?'Já tem uma conta?':'Ainda não faz parte?'} <button data-action="toggle-auth">${register||recovering?'Fazer login':'Cadastre-se grátis'}</button></div>`:''}
     <div class="auth-note">${icon('lock')} <span>Seu e-mail é usado para entrar e recuperar a conta. Sua cidade fica privada e é usada para encontrar a sala local.</span></div>
-    <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
+    <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="./seguranca-etaria.html">Verificação de idade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
     <div class="auth-switch"><button data-action="theme">${icon(state.dark?'sun':'moon')} ${state.dark?'Tema claro':'Tema escuro'}</button></div>
   </div></section>
   <img class="entry-illustration" src="./brand/HH-CONNECTIONS-01.webp" alt="Amigos conversam ao pôr do sol." width="1448" height="1086" decoding="async">
@@ -1019,7 +1020,7 @@ function renderAgeEntry(){
  const status=state.ageEntryState;
  const messages={
    checking:'Estamos consultando a confirmação de maioridade no servidor.',
-   email:'Confirme seu e-mail na versão normal e volte ao piloto com a conta autorizada.',
+   email:'Confirme primeiro seu e-mail. Você pode receber um novo link e voltar à aferição por esta tela.',
    restricted:'Esta conta ou navegador não está autorizado a participar do piloto privado.',
    not_started:'A confirmação de maioridade ainda não foi realizada.',
    pending:'Sua aferição está pendente. Retome a etapa para concluir.',
@@ -1032,11 +1033,13 @@ function renderAgeEntry(){
  ${brand()}<div class="eyebrow">PILOTO PRIVADO · 18+</div><h1>Confirme sua maioridade</h1>
  <p class="tip" role="status">${messages[status]||messages.checking}</p>
  <p>${state.ageEntryRequired?'Esta conta participa do piloto de proteção 18+. A autorização é necessária para acessar a rede.':'Esta prévia testa a entrada na rede antes de aplicarmos a regra aos membros. A versão normal permanece disponível.'}</p>
+ ${status==='email'?'<div class="form-stack"><button class="btn btn-primary" type="button" data-action="verify-account-email">Enviar link de confirmação de e-mail</button><button class="btn btn-outline" type="button" data-action="refresh-account-email">Já confirmei meu e-mail</button></div>':''}
  ${canVerify?`<a class="btn btn-primary" href="./kai-live.html?return=entry">${status==='pending'?'Retomar aferição':'Confirmar maioridade com a k-ID'}</a>`:''}
  ${status==='checking'?'': '<button class="btn btn-soft" type="button" data-action="reload">Atualizar confirmação</button><button class="btn btn-outline" type="button" data-action="logout">Sair da conta</button>'}
- <p><a href="./">${state.ageEntryRequired?'Voltar ao início':'Voltar à versão normal'}</a> · <a href="mailto:hobbyhubsuporte@gmail.com">Suporte e revisão</a> · <a href="mailto:hobbyhubsuporte@gmail.com?subject=Solicita%C3%A7%C3%A3o%20de%20encerramento%20de%20conta">Solicitar encerramento</a></p>
+ <p><a href="./">${state.ageEntryRequired?'Voltar ao início':'Voltar à versão normal'}</a> · <a href="./seguranca-etaria.html#direitos">Suporte e revisão</a></p>
+ ${state.user?.emailVerified===true?'<button class="text-action" type="button" data-action="my-account-closure">Solicitar exclusão de conta</button>':'<p><a href="mailto:hobbyhubsuporte@gmail.com?subject=Solicita%C3%A7%C3%A3o%20de%20encerramento%20de%20conta">Solicitar encerramento pelo suporte</a></p>'}
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
- </div></section></div>`;
+ </div></section></div>${state.modal==='account-closure'?renderModal():''}`;
 }
 function watchReportNotices() {
  const groups=state.groups.filter(canManageGroup);
@@ -3562,7 +3565,7 @@ function renderProfile() {
  <button class="text-action" data-action="compose">Publicar algo ${icon('plus')}</button></div></div>
  ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`}</section>
  <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
- <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
+ <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="./seguranca-etaria.html">Verificação de idade</a></nav>
  <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
  <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
 }
@@ -5275,7 +5278,7 @@ function renderModal() {
    ${request?.loading?'<p role="status">Consultando pedido…</p>':request?.error?'<p role="status">Não foi possível consultar seu pedido.</p>':
      request?.status?`<p role="status"><strong>${esc(closureLabels[request.status])}</strong></p>`:
      state.user?.emailVerified?`<button class="btn btn-outline" type="button" data-action="submit-account-closure" ${state.busy?'disabled':''}>Enviar pedido de exclusão</button>`:
-     '<p>Confirme seu e-mail no perfil para enviar um pedido por aqui.</p>'}
+     '<p>Confirme seu e-mail para enviar um pedido por aqui. Você também pode recorrer ao suporte de privacidade.</p>'}
    <a href="mailto:hobbyhubsuporte@gmail.com">Contatar o suporte de privacidade</a></div>`);
  }
  if(state.modal==='my-audio-reports'){
@@ -7211,7 +7214,12 @@ async function onAction(btn) {
     if(!user)return;
     await user.reload();
     await user.getIdToken(true);
-    if(me()!==user.uid)return;
+    if(auth.currentUser!==user||me()!==user.uid)return;
+    if((ageEntryPilot||state.ageEntryRequired)&&state.ageEntryState!=='verified_adult_live'){
+      if(user.emailVerified)window.location.reload();
+      else showToast('Seu e-mail ainda aguarda confirmação.');
+      return;
+    }
     updateFeedbackAdminAccess();
     showToast(user.emailVerified?'E-mail confirmado.':'Seu e-mail ainda aguarda confirmação.');
   },'changingEmailVerification');return;

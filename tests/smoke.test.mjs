@@ -61,6 +61,53 @@ test('normal HobbyHub login is unaffected by the private 18+ entry pilot',async(
   assert.doesNotMatch(run('renderAuth()'),/Piloto privado de entrada/);
   run('state.authMode="register"');
   assert.match(run('renderAuth()'),/register-name/);
+  assert.match(run('renderAuth()'),/seguranca-etaria\.html/);
+  assert.match(run('renderAuth()'),/implantada gradualmente/);
+});
+
+test('age-gated entry can confirm email without loading the profile or bypassing proof',async()=>{
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  run(`const actions=[]; render=()=>{};showToast=()=>{};
+    const account={uid:'pilot',email:'pilot@example.test',emailVerified:false,
+      reload:async()=>{actions.push('reload-user');account.emailVerified=true;},
+      getIdToken:async force=>{actions.push(force);return 'fixture';}};
+    state.user=account;auth={currentUser:account};state.profile=null;state.ageEntryRequired=true;state.ageEntryState='email';
+    firebase={sendEmailVerification:async user=>{actions.push(user.uid);}};
+    window.location.reload=()=>actions.push('reload-page');
+  `);
+  assert.match(run('renderAgeEntry()'),/data-action="verify-account-email"/);
+  assert.match(run('renderAgeEntry()'),/data-action="refresh-account-email"/);
+  assert.doesNotMatch(run('renderAgeEntry()'),/kai-live\.html\?return=entry/);
+  await run("onAction({dataset:{action:'verify-account-email'}})");
+  await run("onAction({dataset:{action:'refresh-account-email'}})");
+  assert.deepEqual(Array.from(run('actions')),['pilot','reload-user',true,'reload-page']);
+  assert.equal(run('state.ageEntryState'),'email');
+  assert.equal(run('state.profile'),null);
+});
+
+test('age-gated entry keeps account closure available without opening social data',async()=>{
+  const context=appContext({},'https://www.hobbyhub.app.br/');
+  const run=code=>vm.runInContext(code,context);
+  await run(`
+    state.user={uid:'reader',emailVerified:true};state.profile=null;state.ageEntryRequired=true;state.ageEntryState='not_confirmed';
+    render=()=>{};showToast=()=>{};openModal=alias=>state.modal=alias;
+    firebase={doc:(_db,...path)=>path.join('/'),
+      getDocFromServer:async()=>({data:()=>undefined}),serverTimestamp:()=> 'server-time',
+      setDoc:async(path,data)=>{globalThis.closureWrite={path,data};}};
+  `);
+  assert.match(run('renderAgeEntry()'),/data-action="my-account-closure"/);
+  assert.match(run('renderAgeEntry()'),/seguranca-etaria\.html#direitos/);
+  await run("onAction({dataset:{action:'my-account-closure'}})");
+  assert.match(run('renderAgeEntry()'),/Enviar pedido de exclusão/);
+  await run("onAction({dataset:{action:'submit-account-closure'}})");
+  assert.equal(context.closureWrite.path,'artifacts/hubbyhub-98c71/accountClosureRequests/reader');
+  assert.deepEqual({...context.closureWrite.data},{status:'received',createdAt:'server-time',updatedAt:'server-time'});
+  assert.match(run('renderAgeEntry()'),/Recebido/);
+  assert.equal(run('state.profile'),null);
+  run('state.modal=null;state.user.emailVerified=false');
+  assert.doesNotMatch(run('renderAgeEntry()'),/data-action="my-account-closure"/);
+  assert.match(run('renderAgeEntry()'),/Solicitar encerramento pelo suporte/);
 });
 
 test('enrolled normal login refreshes Live proof and waits for the Firestore mirror',async()=>{
