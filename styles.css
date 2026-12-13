@@ -427,3 +427,12 @@ body:not(.dark){--illustrated-muted:#635f74}
 .age-ops-metric{display:flex;flex-direction:column;gap:5px;padding:12px;min-width:0}
 .age-ops-metric strong{font-size:1.45rem;line-height:1.2;font-variant-numeric:tabular-nums}
 .age-ops-metric span{font-size:.85rem;overflow-wrap:anywhere}
+.age-ops-plan{border-top:1px solid var(--border,#ddd);padding-top:16px}
+.age-ops-timeline{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.age-ops-timeline li{display:grid;gap:4px;padding:0 0 0 13px;border-left:3px solid var(--primary,#7444e8)}
+.age-ops-timeline time{font-size:.8rem;font-weight:650}
+.age-ops-timeline span{font-size:.88rem;line-height:1.4}
+.email-preparation-notice{margin-bottom:14px;padding:14px}
+.email-preparation-copy{display:grid;gap:4px}
+.email-preparation-copy p{margin:0}
+.email-preparation-actions{flex-wrap:wrap;gap:8px;align-items:center}

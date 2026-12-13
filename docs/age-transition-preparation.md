@@ -1,0 +1,28 @@
+# Implantação gradual — etapa de preparação
+
+Registro de 13/12/2026. A implantação gradual começa pela preparação das contas, sem antecipar as datas propostas de aviso (11/01), novo cadastro (25/01) ou fim da adaptação (24/02). O plano ainda não está gravado como cronograma ativo. Os dois pilotos Live anteriores permanecem independentes.
+
+## Conferência de cobertura
+
+O utilitário de leitura scripts/check-age-transition-inventory.mjs usa a proposta de datas declarada em scripts/age-transition-inventory.mjs, com os milissegundos exatos da criação da conta em Firebase Authentication. Consulta o mínimo necessário: UID, criação, estado desativado e confirmação de e-mail; projeta a lista de encerramentos apenas para identificadores e verifica os campos completos dos marcadores de adaptação, caso existam. Não consulta e-mail como endereço, nomes, documentos, senhas, biometria ou sessões Kai. A saída mostra apenas contagens agregadas e não grava ou exporta registros pessoais.
+
+A ferramenta verifica duas leituras da lista de contas, dos encerramentos e dos marcadores para identificar alterações durante a consulta. Detecta datas inválidas, duplicatas, paginação incompleta, contas desativadas ou encerradas, marcadores incompletos, inválidos ou órfãos e a fronteira exata do corte. Os resultados nunca autorizam ativação. Uma fotografia atual não comprova a cobertura de contas que serão criadas até o corte; nem duas leituras idênticas constituem uma transação entre serviços.
+
+Antes de 25/01:
+- Resolver a cobertura de todas as contas elegíveis com marcadores server-only e plano idêntico nos dois bancos; não conceder prazo a uma conta criada no corte ou depois. A criação de marcadores reais é uma etapa separada, auditável e somente após revisão.
+- Preparar e testar a reconciliação das contas criadas entre o levantamento e o corte, incluindo uma recuperação autenticada para membro legítimo sem marcador (verificar data de criação na fonte confiável, não no cliente). Repetir a conferência imediatamente antes do corte e após ele; não tratar falta de marcador como autorização.
+- Revisar alterações concorrentes, reativação legítima de contas, encerramentos e retenção. Se a cobertura não estiver demonstrada, não ativar antecipadamente a exigência geral; encaminhar para decisão operacional e revisão jurídica.
+- Conferir novamente a integração da inscrição real para um piloto delimitado e autorizado, a sincronização/revogação de prova, suporte/revisão, custo, regras sociais e a exclusão nos bancos isolados. Um teste real da sessão administrativa do painel não substitui o teste integrado de inscrição.
+- Confirmar os critérios de autorização e a comunicação descritos no [cronograma](age-rollout-calendar.md). Nenhuma operação de escrita ou envio foi incorporada à ferramenta.
+
+## Preparação de e-mail
+
+O levantamento de produção identificou contas com e-mail ainda não confirmado. A página inicial passa a oferecer uma orientação discreta e opcional apenas na sessão do próprio membro nessa situação. A confirmação segue o mecanismo Firebase existente, por ação explícita do usuário, e pode ser dispensada durante a sessão. Não dispara mensagens em massa, não altera os requisitos existentes e não inicia a Kai. O motivo é reduzir dificuldades na futura etapa de aferição, sem tornar a confirmação uma nova barreira no presente.
+
+A Central de Operação apresenta as datas propostas e a prévia do comunicado, somente após autorização do painel de aferição. A seção não pode alterar cronograma, enviar mensagens, aprovar alguém ou conceder acesso. A central pública continua informando o piloto atual sem apresentar datas como compromisso em vigor.
+
+## Verificação
+
+Em 13/12/2026 foram executadas duas leituras da cobertura usando a conexão administrativa autorizada. Os resultados agregados confirmaram consistência do levantamento, sem marcadores novos, sem inscrições gerais e sem alteração de contas; há preparação de e-mail pendente. O total real de contas e as contagens detalhadas não são registrados no repositório. As 18 verificações de infraestrutura da inscrição e transição também passaram: o cronograma permanece desligado, os serviços anteriores ativos, a invocação de inscrição privada e o piloto anterior preservado.
+
+Referência técnica: [Identity Platform — listagem paginada de contas](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/projects.accounts/batchGet).

@@ -5274,3 +5274,29 @@ test('age operations panel appears only after successful server authorization; n
  await run('loadOperationsAccess()');
  assert.doesNotMatch(run('renderOperationsCenter()'),/Previsão de custos Kai/);
 });
+test('optional preparation reminder only appears for the current unverified account',async()=>{
+ const context=appContext({},'https://www.hobbyhub.app.br/');
+ const run=code=>vm.runInContext(code,context);
+ run("render=()=>{};state.user={uid:'one',email:'fixture@example.test',emailVerified:false};");
+ const html=run('renderEmailPreparationNotice()');
+ assert.match(html,/Proteja sua conta/);assert.match(html,/verify-account-email/);
+ assert.match(html,/refresh-account-email/);assert.doesNotMatch(html,/fixture@example.test/);
+ await run("onAction({dataset:{action:'dismiss-email-preparation'}})");
+ assert.equal(run('renderEmailPreparationNotice()'),'');
+ run("state.user={uid:'two',email:'other@example.test',emailVerified:false};");
+ assert.match(run('renderEmailPreparationNotice()'),/Enviar confirmação/);
+ run('state.user.emailVerified=true;');
+ assert.equal(run('renderEmailPreparationNotice()'),'');
+ run('state.user=null;');assert.equal(run('renderEmailPreparationNotice()'),'');
+});
+test('administrative calendar is preview only and cannot be seen without age operations authorization',()=>{
+ const context=appContext({},'https://www.hobbyhub.app.br/?operacao=1');
+ const run=code=>vm.runInContext(code,context);
+ run('operationsAccess={closure:true,age:false};');
+ assert.doesNotMatch(run('renderOperationsCenter()'),/Cronograma de adaptação/);
+ run('operationsAccess={closure:true,age:true};');
+ const html=run('renderOperationsCenter()');
+ for(const date of ['2027-01-11T09:00:00-03:00','2027-01-25T09:00:00-03:00','2027-02-24T09:00:00-03:00'])assert.ok(html.includes(date));
+ assert.match(html,/não enviado/);assert.match(html,/não modifica permissões/);
+ assert.doesNotMatch(html,/data-action="(?:activate|schedule|publish)-age/);
+});

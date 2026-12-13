@@ -24,6 +24,7 @@ const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
 let ageOperationsView=null;
+let emailPreparationDismissedUid=null;
 const ageOperationsEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeOperations';
 const closureReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('encerramentos')==='1';
@@ -428,7 +429,7 @@ function unsubscribeAll() {
  clearTimeout(ageTransitionNoticeTimer);
  nowNoticeRequest=undefined;
  nowNotices=[];
- operationsAccess=null;ageOperationsView=null;
+ operationsAccess=null;ageOperationsView=null;emailPreparationDismissedUid=null;
  closureView=null;
  myAudioReports=null;
  audioReviewQueue=null;
@@ -1784,6 +1785,22 @@ async function loadAgeOperations(){
  if(valid)view.data=result;else view.error=true;
  render();
 }
+function renderAgeAdaptationPlan(){
+ return `<section class="form-stack age-ops-plan" aria-label="Cronograma de adaptação">
+ <h3>Cronograma de adaptação</h3>
+ <span class="mini muted">Planejamento · nenhuma data está ativada por esta tela.</span>
+ <ol class="age-ops-timeline">
+ <li><time datetime="2026-12-13">Dezembro de 2026</time><strong>Preparação e revisão</strong><span>Inventário de contas, custos, privacidade e validação do piloto.</span></li>
+ <li><time datetime="2027-01-11T09:00:00-03:00">11/01/2027 · 9h</time><strong>Aviso antecipado</strong><span>Comunicar os membros, somente após a validação final.</span></li>
+ <li><time datetime="2027-01-25T09:00:00-03:00">25/01/2027 · 9h</time><strong>Novos cadastros</strong><span>Proposta de exigir a confirmação antes do acesso social, preservando o prazo dos membros existentes.</span></li>
+ <li><time datetime="2027-02-24T09:00:00-03:00">24/02/2027 · 9h</time><strong>Fim da adaptação</strong><span>Proposta de aplicar a exigência aos membros existentes; suporte e revisão permanecem acessíveis.</span></li>
+ </ol>
+ <p class="tip">Horário de Brasília. As etapas dependem de testes reais, cobertura do inventário, revisão e decisão de lançamento. O cronograma desta tela não modifica permissões.</p>
+ <details class="card" style="padding:12px"><summary>Prévia do aviso aos membros (não enviado)</summary><p><strong>Uma nova etapa de segurança no HobbyHub</strong></p><p>Estamos preparando a confirmação de idade com a k-ID. Nesta primeira fase, a rede será destinada a pessoas com 18 anos ou mais. Novos cadastros e membros atuais terão orientações e prazos antes de qualquer mudança no acesso. Se precisar de ajuda ou revisão, consulte nossa central de segurança.</p><p class="mini muted">Minuta para revisão. As datas só serão comunicadas após a aprovação e a validação do fluxo.</p></details>
+ <a class="text-action" href="./?entrada-18=1">Testar entrada 18+ do piloto existente</a>
+ <a class="text-action" href="./idade-inscricao-previa.html">Revisar prévia do novo cadastro</a>
+ </section>`;
+}
 function renderAgeOperations(){
  const view=ageOperationsView,d=view?.data;
  const metric=(title,n)=>`<article class="card age-ops-metric"><strong>${n===100001?'100.001+':n.toLocaleString('pt-BR')}</strong><span>${title}</span></article>`;
@@ -1794,6 +1811,7 @@ function renderAgeOperations(){
  ${d?`<p class="mini">Consulta em ${esc(new Date(d.asOf).toLocaleString('pt-BR'))} · valores de registros, não o total de membros.</p>
  <div class="age-ops-grid">${metric('Registros Live',d.total)}${metric('Último estado: adulto confirmado',d.verified)}${metric('Provas dentro do prazo registrado',d.valid)}${metric('Provas com prazo vencido',d.expired)}${metric('Pendentes',d.pending)}${metric('Não confirmados',d.notConfirmed)}${metric('Inscrições de adaptação',d.enrolled)}</div>
  <p class="tip">Contagens podem se sobrepor; uma prova vigente no registro não garante acesso social. Não confirmado não significa menor de idade. Falhas técnicas não estão incluídas como reprovação.${d.capped?' Algumas contagens atingiram o limite da consulta.':''}</p>`:''}
+ ${renderAgeAdaptationPlan()}
  <h3>Previsão de custos Kai</h3><p class="muted">Informe a quantidade de IDs Live distintos no mês UTC, conforme o painel Kai. Não usamos o total de registros acima como faturamento.</p>
  <label class="field">Sessões distintas no mês<input class="input" type="number" min="0" max="100000000" step="1" data-age-cost-sessions placeholder="Ex.: 100"></label>
  <label class="field">Câmbio estimado (R$/US$)<input class="input" type="number" min="0.01" max="1000" step="0.01" value="6" data-age-cost-fx></label>
@@ -1958,9 +1976,17 @@ function renderTodayEvents(date=new Date()){
  ${eventDirectionsLink(event)}${renderHomeEventRoom(event)}</div>
  </article>`).join('')}</section>`;
 }
+function renderEmailPreparationNotice(){
+ const user=state.user;
+ if(!user?.uid||!user.email||user.emailVerified!==false||emailPreparationDismissedUid===user.uid)return '';
+ return `<section class="card form-stack email-preparation-notice" aria-label="Segurança da sua conta">
+ <div class="email-preparation-copy"><strong>Proteja sua conta</strong><p class="mini muted">Confirme seu e-mail para ajudar a manter o acesso à sua conta. Esta orientação não muda as regras atuais do HobbyHub.</p></div>
+ <div class="toggle-row email-preparation-actions"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email" ${state.changingEmailVerification?'disabled':''}>Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email" ${state.changingEmailVerification?'disabled':''}>Já confirmei</button><button type="button" class="text-action" data-action="dismiss-email-preparation">Agora não</button></div>
+ </section>`;
+}
 function renderHome() {
  const feed=filteredPosts();
- return `${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
+ return `${renderEmailPreparationNotice()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="explore" data-value="communities">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
@@ -7401,6 +7427,7 @@ async function onAction(btn) {
   case 'load-feedback-supplements':await loadFeedbackSupplements();return;
   case 'answer-feedback-resolution':await answerFeedbackResolution(id,btn.dataset.value);return;
   case 'feedback-admin-verification':if(hasFeedbackAdminRole())openModal('feedback-admin-verification');return;
+  case 'dismiss-email-preparation':if(state.user?.uid){emailPreparationDismissedUid=state.user.uid;render();}return;
   case 'verify-account-email':await attempt(async()=>{
     const user=auth.currentUser;
     if(!user?.email||user.emailVerified)return;

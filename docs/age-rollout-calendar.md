@@ -58,3 +58,5 @@ Recomendações de acompanhamento:
 - Registrar as decisões e custos reais em controle privado do operador, não no repositório.
 
 Consulte [modelos de comunicação](age-rollout-communications.md). Nenhuma mensagem foi enviada e nenhum agendamento ou alteração de produção é realizado por este documento.
+
+A primeira etapa de preparação foi iniciada em 13/12/2026: [inventário de cobertura, confirmação de e-mail e prévia administrativa](age-transition-preparation.md). Não houve ativação ou comunicado de datas em produção.
