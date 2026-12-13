@@ -1,3 +1,4 @@
+import {pilotMember,createPilotEnrollmentService} from './age-enrollment-pilot.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getAppCheck } from 'firebase-admin/app-check';
@@ -283,11 +284,11 @@ export const hobbyHubAgeLive=onRequest({
 
 // Private production staging. No Kai secret or access to the main social
 // database via Admin SDK. The active-account probe runs as the member.
-const enrollmentHandler=liveEnrollmentHandler({
-  enabled:()=>ageEnrollmentEnabled.value(),
-  async verify(token,appToken){
-    await getAppCheck(app).verifyToken(appToken);
+async function verifyEnrollmentAccount(token,appToken,pilot=false){
+    const check=await getAppCheck(app).verifyToken(appToken);
+    if(pilot&&check.appId!=='1:97040838158:web:47070af0ff42a9817fd65f')return null;
     const decoded=await getAuth(app).verifyIdToken(token).catch(()=>null);
+    if(pilot&&!pilotMember(decoded?.uid,enrollmentPilotMembers.value()))return null;
     if(!decoded||!firebaseWebKey.value())return null;
     const lookup=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(firebaseWebKey.value()),{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -305,7 +306,20 @@ const enrollmentHandler=liveEnrollmentHandler({
       signal:AbortSignal.timeout(10000),redirect:'error'
     });
     return response.status===200||response.status===404?{...account,active:true}:null;
-  },
+  }
+const enrollmentPilotMembers=defineString('HOBBYHUB_ENROLLMENT_PILOT_UIDS',{default:''});
+export const hobbyHubEnrollmentPilot=onRequest({
+  region,serviceAccount:'hobbyhub-age-enrollment@'+project+'.iam.gserviceaccount.com',
+  invoker:'public',cors:['https://www.hobbyhub.app.br'],timeoutSeconds:30,maxInstances:1,minInstances:0
+},liveEnrollmentHandler({
+  enabled:()=>Boolean(enrollmentPilotMembers.value()),
+  verify:(token,appToken)=>verifyEnrollmentAccount(token,appToken,true),
+  serviceFor:()=>createPilotEnrollmentService(getFirestore(app,'hobbyhub-age-enrollment'),enrollmentPilotMembers.value())
+}));
+
+const enrollmentHandler=liveEnrollmentHandler({
+  enabled:()=>ageEnrollmentEnabled.value(),
+  verify:verifyEnrollmentAccount,
   serviceFor:()=>createLiveEnrollmentService({
     enabled:()=>ageEnrollmentEnabled.value(),
     store:createLiveEnrollmentStore(getFirestore(app,'hobbyhub-age-enrollment'),project)

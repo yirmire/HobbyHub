@@ -5300,3 +5300,24 @@ test('administrative calendar is preview only and cannot be seen without age ope
  assert.match(html,/não enviado/);assert.match(html,/não modifica permissões/);
  assert.doesNotMatch(html,/data-action="(?:activate|schedule|publish)-age/);
 });
+test('private enrollment needs a fresh Live result and protected Firebase access',async()=>{
+ const context=appContext({},'https://www.hobbyhub.app.br/?entrada-18=1');
+ const run=code=>vm.runInContext(code,context);
+ context.AbortSignal=AbortSignal;
+ context.fetch=async(url,opts)=>{
+   assert.match(url,/hobbyHubEnrollmentPilot$/);
+   assert.deepEqual(JSON.parse(opts.body),{action:'voluntary'});
+   return {ok:true,json:async()=>({state:'pilot_enrolled'})};
+ };
+ run("render=()=>{};state.user={uid:'one',emailVerified:true,getIdToken:async()=>'fixture'};auth={currentUser:state.user};requestAppCheckToken=async()=>'app';");
+ assert.equal(run('renderEnrollmentPilot()'),'');
+ run("state.ageEntryRequired=true;checkLiveAgeEntry=async()=>'unavailable';ageRequirementState=async()=>'required';ageRuleProbe=async()=>true;");
+ await run('runEnrollmentPilot()');
+ assert.doesNotMatch(run('renderEnrollmentPilot()'),/acesso confirmados/);
+ run("checkLiveAgeEntry=async()=>'verified_adult_live';ageRequirementState=async()=>'not-required';");
+ await run('runEnrollmentPilot()');
+ assert.doesNotMatch(run('renderEnrollmentPilot()'),/acesso confirmados/);
+ run("ageRequirementState=async()=>'required';");
+ await run('runEnrollmentPilot()');
+ assert.match(run('renderEnrollmentPilot()'),/Inscrição, maioridade e acesso confirmados/);
+});

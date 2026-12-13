@@ -424,6 +424,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ enrollmentPilotRun=null;
  clearInterval(nowNoticeTimer);
  clearInterval(ageEntryTimer);ageEntryRefresh=undefined;
  clearTimeout(ageTransitionNoticeTimer);
@@ -1976,6 +1977,51 @@ function renderTodayEvents(date=new Date()){
  ${eventDirectionsLink(event)}${renderHomeEventRoom(event)}</div>
  </article>`).join('')}</section>`;
 }
+let enrollmentPilotRun=null;
+function renderEnrollmentPilot(){
+ if(!ageEntryPilot||!state.ageEntryRequired||!state.user?.emailVerified)return '';
+ const run=enrollmentPilotRun;
+ return `<section class="card form-stack email-preparation-notice" aria-label="Piloto de inscrição">
+ <strong>Piloto de inscrição 18+</strong>
+ <p class="mini muted">Ao iniciar, você registra sua participação no banco privado do piloto. O HobbyHub guarda o identificador da conta, a data de criação e os dados da inscrição, e consulta sua confirmação na k-ID. <a href="./seguranca-etaria.html#direitos">Ajuda e exclusão</a></p>
+ <button class="btn btn-soft" type="button" data-action="run-enrollment-pilot" ${run?.busy?'disabled':''}>${run?'Conferir novamente':'Iniciar inscrição piloto'}</button>
+ <p role="status">${esc(run?.message||'Participação voluntária.')}</p></section>`;
+}
+async function runEnrollmentPilot(){
+ const user=auth?.currentUser;
+ if(!ageEntryPilot||!state.ageEntryRequired||!user?.emailVerified||state.user!==user||enrollmentPilotRun?.busy)return;
+ const run={busy:true,message:'Conferindo sua inscrição…'};
+ enrollmentPilotRun=run;
+ const current=()=>enrollmentPilotRun===run&&auth.currentUser===user&&state.user===user;
+ render();
+ try{
+   const [token,appToken]=await Promise.all([user.getIdToken(),requestAppCheckToken()]);
+   if(!current())return;
+   if(!token||!appToken)throw Error();
+   const response=await fetch('https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubEnrollmentPilot',{
+     method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(35000),
+     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Firebase-AppCheck':appToken},
+     body:JSON.stringify({action:'voluntary'})
+   });
+   if(!response.ok||(await response.json()).state!=='pilot_enrolled')throw Error();
+   if(!current())return;
+   run.message='Inscrição confirmada. Consultando a k-ID e o Firebase…';render();
+   const result=await checkLiveAgeEntry(user,true);
+   if(!current())return;
+   if(result!=='verified_adult_live'){
+     run.message='Inscrição salva. A confirmação da k-ID está pendente. Atualize a entrada ou solicite ajuda.';
+     return;
+   }
+   const required=await ageRequirementState(user);
+   if(!current())return;
+   const allowed=required==='required'&&await ageRuleProbe(user,'ageAccessCheck');
+   run.message=allowed?'Inscrição, maioridade e acesso confirmados.':'Inscrição salva. Aguardando autorização de acesso. Confira novamente em instantes.';
+ }catch{
+   run.message='Não foi possível confirmar a inscrição. Tente novamente ou consulte a ajuda.';
+ }finally{
+   if(current()){run.busy=false;render();}
+ }
+}
 function renderEmailPreparationNotice(){
  const user=state.user;
  if(!user?.uid||!user.email||user.emailVerified!==false||emailPreparationDismissedUid===user.uid)return '';
@@ -1986,7 +2032,7 @@ function renderEmailPreparationNotice(){
 }
 function renderHome() {
  const feed=filteredPosts();
- return `${renderEmailPreparationNotice()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
+ return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="explore" data-value="communities">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
@@ -7427,6 +7473,7 @@ async function onAction(btn) {
   case 'load-feedback-supplements':await loadFeedbackSupplements();return;
   case 'answer-feedback-resolution':await answerFeedbackResolution(id,btn.dataset.value);return;
   case 'feedback-admin-verification':if(hasFeedbackAdminRole())openModal('feedback-admin-verification');return;
+  case 'run-enrollment-pilot':await runEnrollmentPilot();return;
   case 'dismiss-email-preparation':if(state.user?.uid){emailPreparationDismissedUid=state.user.uid;render();}return;
   case 'verify-account-email':await attempt(async()=>{
     const user=auth.currentUser;
