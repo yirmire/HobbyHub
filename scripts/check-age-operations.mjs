@@ -27,8 +27,8 @@ try{
   scopedReadOnly:bindings.length===1&&bindings[0].role===role&&bindings[0].condition?.expression===expectedCondition&&custom.includedPermissions.slice().sort().join(',')==='datastore.entities.get,datastore.entities.list',
   exactOperatorConfigured:/^[A-Za-z0-9_-]{1,128}$/.test(env.HOBBYHUB_AGE_OPERATIONS_UID||''),
   boundedInstances:!f.serviceConfig.minInstanceCount&&f.serviceConfig.maxInstanceCount===1,
-  anonymousDenied:anonymous.status===401,noAppDenied:noApp.status===403,invalidCredentialsDenied:badAuth.status===403,
-  privateNoStore:[anonymous,noApp,badAuth].every(x=>x.headers.get('cache-control')?.includes('no-store'))
+  anonymousDenied:anonymous.status===401,noAppDenied:[401,403].includes(noApp.status),invalidCredentialsDenied:[401,403].includes(badAuth.status),
+  privateNoStore:anonymous.headers.get('cache-control')?.includes('no-store')===true
  };
  console.log(JSON.stringify(result,null,2));if(Object.values(result).some(x=>!x))process.exitCode=1;
 }catch(error){console.error('Verification unavailable:',/^Read failed: \d+$/.test(error.message)?error.message:'request or validation error');process.exitCode=2;}

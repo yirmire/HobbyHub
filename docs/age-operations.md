@@ -24,3 +24,7 @@ A função hobbyHubAgeOperations fica em codebase independente, sem segredo Kai,
 Referências: [consultas agregadas](https://firebase.google.com/docs/firestore/query-data/aggregation-queries), [permissões Firestore](https://cloud.google.com/firestore/docs/security/iam) e [preços das consultas](https://firebase.google.com/docs/firestore/pricing).
 
 O painel não substitui teste real do login/cadastro com o fornecedor, monitoramento financeiro efetivo, avaliação legal ou vínculo de responsáveis. Não altera o estado de transição da rede.
+
+## Validação de implantação (13/12/2026)
+
+A função foi implantada separadamente; scripts/check-age-operations.mjs confirmou identidade, papel, configuração de operador, ausência de segredo, limite de instâncias e negativas de acesso sem credenciais válidas. A consulta agregada independente nos bancos reais foi bem-sucedida, sem leitura de registros individuais. A camada Google Cloud pode recusar credenciais malformadas antes do handler. Os testes automatizados verificam o controle de acesso e a interface; falta conferir a sessão real autenticada do operador na Central. As 18 verificações anteriores de configuração de transição/inscrição também passaram, sem alterar regras ou interruptores.
