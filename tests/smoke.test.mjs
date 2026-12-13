@@ -5248,3 +5248,29 @@ test('operations center only links to queues authorized by the server', async ()
   await run("firebase.getDocsFromServer=async()=>{throw denied;};loadOperationsAccess()");
   assert.doesNotMatch(run('renderOperationsCenter()'),/Denúncias de áudio|Pedidos de exclusão|Suporte e privacidade/);
 });
+test('age operations panel appears only after successful server authorization; no automatic summary',async()=>{
+ const context=appContext({},'https://www.hobbyhub.app.br/?operacao=1');
+ const run=code=>vm.runInContext(code,context);
+ const calls=[];
+ context.AbortSignal=AbortSignal;
+ context.fetch=async(url,options)=>{
+  const action=JSON.parse(options.body).action;calls.push(action);
+  assert.match(url,/hobbyHubAgeOperations$/);assert.equal(options.headers['X-Firebase-AppCheck'],'app');assert.equal(options.cache,'no-store');
+  return {ok:true,json:async()=>action==='access'?{authorized:true}:{asOf:100,total:2,verified:2,pending:0,notConfirmed:0,valid:1,expired:1,enrolled:0,capped:false}};
+ };
+ await run(`
+  state.user={uid:'operator',emailVerified:true,getIdToken:async()=>'token'};
+  auth={currentUser:state.user};requestAppCheckToken=async()=>'app';render=()=>{};
+  firebase={collection:(_db,...parts)=>parts.join('/'),documentId:()=> '__name__',where:(...args)=>args,limit:n=>n,query:(path,...filters)=>({path,filters}),getDocsFromServer:async()=>({docs:[]})};
+  loadOperationsAccess()
+ `);
+ assert.deepEqual(calls,['access']);
+ assert.match(run('renderOperationsCenter()'),/Aferição de idade/);
+ await run('loadAgeOperations()');
+ assert.deepEqual(calls,['access','summary']);
+ assert.match(run('renderOperationsCenter()'),/Provas com prazo vencido/);
+ assert.match(run('renderOperationsCenter()'),/Não confirmado não significa menor de idade/);
+ context.fetch=async()=>({ok:false});
+ await run('loadOperationsAccess()');
+ assert.doesNotMatch(run('renderOperationsCenter()'),/Previsão de custos Kai/);
+});

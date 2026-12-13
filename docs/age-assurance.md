@@ -184,3 +184,5 @@ Referências:
 
 - [Calendário de adaptação e revisão de custos](age-rollout-calendar.md) e [minutas de comunicação](age-rollout-communications.md), preparados em 12/12/2026. Propostas sujeitas à aprovação; não alteram nenhum interruptor, plano de produção ou direitos dos membros.
 - Calculadora local de cenários: scripts/age-rollout-budget.mjs. Estima a tabela pública Kai sem consultar o fornecedor nem alterar faturamento. Não substitui a fatura real ou o acompanhamento separado do Firebase.
+
+- [Painel administrativo de aferição](age-operations.md): contagens Live sob demanda, controle estimado de custos e orientações de suporte, sem alteração do plano de produção.

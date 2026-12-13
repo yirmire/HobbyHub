@@ -23,6 +23,8 @@ const ageEnrollmentEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunc
 const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('operacao')==='1';
 let operationsAccess=null;
+let ageOperationsView=null;
+const ageOperationsEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeOperations';
 const closureReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('encerramentos')==='1';
 const closureLabels=Object.freeze({received:'Recebido',verified:'Titularidade confirmada',blocked:'Conta bloqueada',completed:'Concluído'});
@@ -426,7 +428,7 @@ function unsubscribeAll() {
  clearTimeout(ageTransitionNoticeTimer);
  nowNoticeRequest=undefined;
  nowNotices=[];
- operationsAccess=null;
+ operationsAccess=null;ageOperationsView=null;
  closureView=null;
  myAudioReports=null;
  audioReviewQueue=null;
@@ -1730,7 +1732,7 @@ async function loadOperationsAccess(){
  const uid=me();
  if(!operationsPage||!uid||operationsAccess?.loading)return;
  const access={loading:true};
- operationsAccess=access;
+ operationsAccess=access;ageOperationsView=null;
  render();
  const onlyProbe=firebase.where(firebase.documentId(),'==','hobbyhub-operations-probe');
  const closureCollection=firebase.collection(db,'artifacts',PROJECT,'accountClosureRequests');
@@ -1745,8 +1747,74 @@ async function loadOperationsAccess(){
  if(operationsAccess!==access||me()!==uid)return;
  [access.audio,access.closure]=results.map(result=>result.status==='fulfilled');
  access.error=results.some(result=>result.status==='rejected'&&result.reason?.code!=='permission-denied');
+ if(access.closure){
+   const user=auth?.currentUser;
+   if(user&&user.uid===uid){
+     const result=await requestAgeOperations(user,'access');
+     if(operationsAccess!==access||me()!==uid)return;
+     access.age=result?.authorized===true;
+   }
+ }
  access.loading=false;
  render();
+}
+async function requestAgeOperations(user,action){
+ if(!user?.emailVerified||!requestAppCheckToken)return null;
+ try{
+   const [token,appToken]=await Promise.all([user.getIdToken(),requestAppCheckToken()]);
+   if(auth.currentUser!==user||!token||!appToken)return null;
+   const response=await fetch(ageOperationsEndpoint,{method:'POST',credentials:'omit',cache:'no-store',
+     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Firebase-AppCheck':appToken},
+     body:JSON.stringify({action}),signal:AbortSignal.timeout(35000)});
+   if(!response.ok||auth.currentUser!==user)return null;
+   const result=await response.json();
+   return auth.currentUser===user?result:null;
+ }catch{return null;}
+}
+async function loadAgeOperations(){
+ const user=auth?.currentUser;
+ if(!operationsPage||!operationsAccess?.age||!user||ageOperationsView?.loading)return;
+ const view={loading:true};ageOperationsView=view;render();
+ const result=await requestAgeOperations(user,'summary');
+ if(ageOperationsView!==view||auth.currentUser!==user)return;
+ const fields=['total','verified','pending','notConfirmed','valid','expired','enrolled'];
+ const valid=fields.every(key=>Number.isSafeInteger(result?.[key])&&result[key]>=0&&result[key]<=100001)
+   &&Number.isSafeInteger(result?.asOf)&&result.asOf>=0&&typeof result.capped==='boolean';
+ view.loading=false;
+ if(valid)view.data=result;else view.error=true;
+ render();
+}
+function renderAgeOperations(){
+ const view=ageOperationsView,d=view?.data;
+ const metric=(title,n)=>`<article class="card age-ops-metric"><strong>${n===100001?'100.001+':n.toLocaleString('pt-BR')}</strong><span>${title}</span></article>`;
+ return `<section class="form-stack age-ops-panel" aria-label="Acompanhamento da aferição">
+ <h2>Aferição de idade</h2><p class="muted">Ambiente Live · indicadores agregados, sem acesso a documentos ou resultados individuais. O painel não modifica o cronograma nem libera acesso.</p>
+ <button type="button" class="btn btn-soft" data-action="load-age-operations" ${view?.loading?'disabled':''}>${d?'Atualizar indicadores':'Consultar indicadores'}</button>
+ ${view?.loading?'<p role="status">Consultando indicadores…</p>':view?.error?'<p role="status">Não foi possível consultar os indicadores. Confira a conexão e as permissões da conta.</p>':''}
+ ${d?`<p class="mini">Consulta em ${esc(new Date(d.asOf).toLocaleString('pt-BR'))} · valores de registros, não o total de membros.</p>
+ <div class="age-ops-grid">${metric('Registros Live',d.total)}${metric('Último estado: adulto confirmado',d.verified)}${metric('Provas dentro do prazo registrado',d.valid)}${metric('Provas com prazo vencido',d.expired)}${metric('Pendentes',d.pending)}${metric('Não confirmados',d.notConfirmed)}${metric('Inscrições de adaptação',d.enrolled)}</div>
+ <p class="tip">Contagens podem se sobrepor; uma prova vigente no registro não garante acesso social. Não confirmado não significa menor de idade. Falhas técnicas não estão incluídas como reprovação.${d.capped?' Algumas contagens atingiram o limite da consulta.':''}</p>`:''}
+ <h3>Previsão de custos Kai</h3><p class="muted">Informe a quantidade de IDs Live distintos no mês UTC, conforme o painel Kai. Não usamos o total de registros acima como faturamento.</p>
+ <label class="field">Sessões distintas no mês<input class="input" type="number" min="0" max="100000000" step="1" data-age-cost-sessions placeholder="Ex.: 100"></label>
+ <label class="field">Câmbio estimado (R$/US$)<input class="input" type="number" min="0.01" max="1000" step="0.01" value="6" data-age-cost-fx></label>
+ <output class="tip" data-age-cost-result aria-live="polite">10.000 sessões incluídas; US$ 0,02 por excedente, conforme tabela pública. Estimativa sem impostos e Firebase.</output>
+ <div class="form-stack"><a class="text-action" href="https://portal.k-id.com/" target="_blank" rel="noopener noreferrer">Conferir uso e faturamento na Kai</a><a class="text-action" href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Conferir despesas do Firebase</a></div>
+ <h3>Atendimento e revisão</h3><p class="muted">Oriente quem enfrenta falhas ou discorda do resultado. Não peça documento, selfie, senha ou código por e-mail. Nenhuma decisão etária pode ser aprovada neste painel.</p>
+ <a class="text-action" href="https://console.cloud.google.com/logs/query?project=hubbyhub-98c71" target="_blank" rel="noopener noreferrer">Consultar erros técnicos (Google Cloud)</a><a class="text-action" href="./seguranca-etaria.html">Central de segurança etária</a><a class="text-action" href="mailto:hobbyhubsuporte@gmail.com?subject=Revis%C3%A3o%20da%20aferi%C3%A7%C3%A3o%20de%20idade">Abrir e-mail de suporte</a>
+ </section>`;
+}
+function updateAgeCost(target){
+ const section=target.closest('.age-ops-panel');
+ if(!section||!operationsAccess?.age)return;
+ const input=section.querySelector('[data-age-cost-sessions]'),fx=section.querySelector('[data-age-cost-fx]'),out=section.querySelector('[data-age-cost-result]');
+ const n=Number(input.value),rate=Number(fx.value);
+ if(input.value===''||fx.value===''||!Number.isSafeInteger(n)||n<0||n>100000000||!Number.isFinite(rate)||rate<0.01||rate>1000){
+   out.textContent='Informe sessões inteiras e um câmbio positivo.';return;
+ }
+ const usd=Math.max(0,n-10000)*2/100;
+ const brl=usd*rate;
+ const status=n>=9500?'Revisar imediatamente a previsão.':n>=8500?'Atenção: 85% ou mais da franquia.':n>=7000?'Acompanhar: 70% ou mais da franquia.':'Dentro da faixa incluída publicada.';
+ out.textContent=`Estimativa Kai: US$ ${usd.toFixed(2)} · ${brl.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}. ${status} Não inclui Firebase, impostos ou taxas.`;
 }
 function renderOperationsCenter(){
  const access=operationsAccess;
@@ -1761,6 +1829,7 @@ function renderOperationsCenter(){
  ${access?.error?'<p role="status">Não foi possível confirmar todas as permissões.</p><button type="button" class="btn btn-soft" data-action="retry-operations-access">Tentar novamente</button>':''}
  ${access&&!access.loading&&!access.error&&!links.length?'<p role="status">A Central está disponível para contas autorizadas.</p>':''}
  ${links.map(([url,title,description])=>`<article class="card form-stack" style="padding:12px"><a class="text-action" href="${url}">${title}</a><p class="muted">${description}</p></article>`).join('')}
+ ${access?.age?renderAgeOperations():access?.closure&&!access.loading?'<p class="tip">Acompanhamento etário: acesso específico necessário. Se você é o operador autorizado, recarregue o HobbyHub e tente novamente.</p>':''}
  <a href="./">Voltar ao HobbyHub</a></section></main>`;
 }
 function renderClosureQueue(){
@@ -6557,6 +6626,7 @@ async function onAction(btn) {
   });return;
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
+  case 'load-age-operations':await loadAgeOperations();return;
   case 'my-account-closure':await loadClosureView();return;
   case 'submit-account-closure':await attempt(async()=>{
     const uid=me();
@@ -8248,6 +8318,7 @@ document.addEventListener('error',(event)=>{
 },true);
 
 document.addEventListener('input',(event)=>{
+ if(operationsPage&&operationsAccess?.age&&event.target?.matches?.('[data-age-cost-sessions],[data-age-cost-fx]')){updateAgeCost(event.target);return;}
  if(Object.hasOwn(sharedMediaFieldsLimits,event.target.name)){
    const form=event.target.form;
    if(form?.id==='post-form'&&event.target.name==='photoDescription'){
