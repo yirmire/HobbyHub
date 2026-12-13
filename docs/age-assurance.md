@@ -127,6 +127,26 @@ Referências: [consulta da própria conta no Identity Platform](https://docs.clo
 - A prévia pública `idade-inscricao-previa.html` demonstra a nova sequência de cadastro sem solicitar dados ou iniciar aferição. Os testes de interface exercitam o interruptor desligado, respostas malformadas, troca de conta, divergência entre plano e regras, confirmação de e-mail, formulário de perfil e fluxo voluntário. Antes de ativar, conectar a invocação autenticada/App Check do endpoint de produção, validar o fluxo ponta a ponta com um grupo autorizado, revisar o acesso a todas as operações, cobertura dos marcadores, custos e comunicação. Não confundir esta publicação com liberação geral.
 - Validação de 12/12/2026: 295 testes automatizados passaram, incluindo a nova rechecagem da regra antes de aceitar uma autorização ainda válida durante indisponibilidade da Kai. As sete verificações da transição e as onze da inscrição de produção passaram novamente; as duas contas piloto continuam inscritas e com provas válidas, sem novas inscrições ou marcadores. As regras e funções publicadas na etapa anterior não foram alteradas nesta etapa.
 
+### Ensaio completo de entrada — 12/12/2026
+
+O operador preferiu validar o fluxo local e as duas contas piloto existentes, sem criar uma nova conta real. O teste reproduzível `tests/age-entry-flow.emulator.mjs` só aceita projeto `demo-*` e endereços de emulador loopback. Executar com o Firebase CLI, Java e as dependências de `functions` instaladas: `firebase emulators:exec --project demo-hobbyhub-age-flow --config firebase.json --only auth,firestore "node tests/age-entry-flow.emulator.mjs"`.
+
+As sete etapas passaram:
+
+1. Cadastro fictício iniciado pelo formulário futuro com e-mail/senha, sem gravar o perfil. Sem e-mail confirmado, a entrada e as regras sociais mantêm o acesso bloqueado.
+2. Confirmação pelo código de e-mail gerado pelo Authentication local (sem envio externo); inscrição pendente criada pelo serviço e corpo de requisição forjado/App Check fictício inválido rejeitados.
+3. Resultado etário simulado insuficiente e desafio pendente: nenhum acesso social.
+4. Resultado adulto simulado confirmado pela lógica da Kai Live; a rede só permite acesso após o sincronizador escrever a autorização mínima em uma transação Firestore local.
+5. Perfil criado pelo formulário da própria conta, com cidade em registro privado e sem expor a cidade no perfil público.
+6. Novo login pela conta fictícia preserva o perfil e não duplica inscrição. Outra conta fictícia anterior ao corte mantém a janela de adaptação e pode optar pela inscrição voluntária.
+7. Revogação simulada retira acesso; a leitura do pedido próprio de encerramento continua possível. A reversão do plano no emulador preserva a conta e o perfil.
+
+A suíte de regressão de 295 testes também foi executada novamente e passou integralmente.
+
+Escopo do ensaio: Authentication e regras/transações sociais Firestore reais no emulador, funções de produção exercitadas em processo e lógica de interface/handlers em VM. O provedor Kai e App Check foram simulados; não houve interação com usuário real, SDK Kai real, navegador real ou disparo de Eventarc (o sincronizador foi chamado explicitamente). A versão local do emulador não carregou regras separadas em múltiplos bancos e as operações nesses bancos tiveram falhas de tempo; para concluir o ensaio, as duas armazenagens privadas foram substituídas por registros fictícios transacionais em memória, sem alterar os módulos de produção. A conferência independente de produção confirmou os conjuntos deny-all dos dois bancos nomeados, recusa de chamadas anônimas, as 18 verificações de infraestrutura e os estados mínimos válidos, sincronizados e inscritos das duas contas já autorizadas. Isso não constitui login real nelas nesta etapa. Não houve nova inscrição, aferição, configuração ou deploy do Firebase real.
+
+Referência: [testes de confirmação de e-mail no Authentication Emulator](https://firebase.google.com/docs/emulator-suite/connect_auth) e [limitações do Firestore Emulator](https://firebase.google.com/docs/emulator-suite/connect_firestore). Antes da abertura geral, ainda será necessário testar a invocação real com Authentication/App Check, Kai e sincronização assíncrona em um piloto delimitado e autorizado, além de aprovar o cronograma e a cobertura da transição.
+
 ## Preparação para produção 18+
 
 1. Validar com a Kai o método de comprovação, a estrutura do resultado, o tratamento de erros e o comportamento após expirar ou revogar uma sessão.
