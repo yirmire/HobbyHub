@@ -25,6 +25,7 @@ const operationsPage=window.location.hostname==='www.hobbyhub.app.br'&&
 let operationsAccess=null;
 let ageOperationsView=null;
 let emailPreparationDismissedUid=null;
+let agePreparationDismissedUid=null;
 const ageOperationsEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubAgeOperations';
 const closureReviewPage=window.location.hostname==='www.hobbyhub.app.br'&&
  new URLSearchParams(window.location.search).get('encerramentos')==='1';
@@ -430,7 +431,7 @@ function unsubscribeAll() {
  clearTimeout(ageTransitionNoticeTimer);
  nowNoticeRequest=undefined;
  nowNotices=[];
- operationsAccess=null;ageOperationsView=null;emailPreparationDismissedUid=null;
+ operationsAccess=null;ageOperationsView=null;emailPreparationDismissedUid=null;agePreparationDismissedUid=null;
  closureView=null;
  myAudioReports=null;
  audioReviewQueue=null;
@@ -1138,6 +1139,13 @@ function renderAgeProfileSetup(){
  ${state.user?.emailVerified===true?'<button class="text-action" type="button" data-action="my-account-closure">Solicitar exclusão de conta</button>':''}
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav></div></section></div>${state.modal==='account-closure'?renderModal():''}`;
 }
+function renderAgePreparationAnnouncement(){
+ if(ageTransitionClientEnabled||ageEntryPilot||!state.user?.uid||agePreparationDismissedUid===state.user.uid)return '';
+ return `<section class="card age-transition-notice" aria-label="Comunicado sobre verificação de idade">
+ <div class="eyebrow">SEGURANÇA DA COMUNIDADE</div><h2>Uma nova etapa de segurança no HobbyHub</h2>
+ <p>Estamos preparando a confirmação de maioridade. Confira o calendário previsto para 2027 e saiba como preparar sua conta.</p>
+ <div class="toggle-row"><a class="btn btn-soft btn-small" href="./seguranca-etaria.html#transition-title">Ler comunicado</a><button type="button" class="text-action" data-action="dismiss-age-preparation">Agora não</button></div></section>`;
+}
 function renderAgeTransitionNotice(enabled=ageTransitionClientEnabled){
  const status=state.ageTransitionStatus;
  if(!enabled||state.ageEntryRequired||!status||!['notice','grace'].includes(status.state)||status.cohort!=='existing'||status.required!==false)return '';
@@ -1728,7 +1736,7 @@ function renderLayout() {
  const groupNewsCount=groupNewsNavCount();
  return `<div class="layout ${state.tab==='events'?'event-agenda-layout':''} ${state.tab==='messages'&&state.mobileChatOpen&&!state.allSavedDirect?'mobile-chat-detail':''}">${renderSidebar(groupNewsCount)}<div class="main-column"><div class="mobile-header">${brand()}<div class="toggle-row">${notificationButton(true)}<button data-action="tab" data-tab="saved" class="circle-btn" aria-label="Salvos">${icon('bookmark')}</button><button data-action="theme" class="circle-btn" aria-label="Alternar tema">${icon(state.dark?'sun':'moon')}</button></div></div>
  ${state.alerts.length?`<div class="error-banner">${icon('info')} <span>${esc(state.alerts[0])}</span></div>`:''}
- ${titleBar()}${state.tab==='explore'?'':`<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>`}${state.tab==='home'?renderAgeTransitionNotice():''}${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
+ ${titleBar()}${state.tab==='explore'?'':`<label class="mobile-search">${icon('search')}<input id="mobile-search" aria-label="Pesquisar no HobbyHub" placeholder="Buscar pessoas, grupos e publicações..." value="${esc(state.search)}" data-live-search="true"></label>`}${state.tab==='home'?renderAgePreparationAnnouncement()+renderAgeTransitionNotice():''}${renderEventNotices()}${(content[state.tab]||renderHome)()}</div>${renderRight()}</div>${renderBottomNav(groupNewsCount)}${renderModal()}`;
 }
 async function loadOperationsAccess(){
  const uid=me();
@@ -1792,12 +1800,12 @@ function renderAgeAdaptationPlan(){
  <span class="mini muted">Planejamento · nenhuma data está ativada por esta tela.</span>
  <ol class="age-ops-timeline">
  <li><time datetime="2026-12-13">Dezembro de 2026</time><strong>Preparação e revisão</strong><span>Inventário de contas, custos, privacidade e validação do piloto.</span></li>
- <li><time datetime="2027-01-11T09:00:00-03:00">11/01/2027 · 9h</time><strong>Aviso antecipado</strong><span>Comunicar os membros, somente após a validação final.</span></li>
+ <li><time datetime="2027-01-11T09:00:00-03:00">11/01/2027 · 9h</time><strong>Aviso antecipado</strong><span>Reforçar o comunicado e abrir a etapa voluntária, após a validação final.</span></li>
  <li><time datetime="2027-01-25T09:00:00-03:00">25/01/2027 · 9h</time><strong>Novos cadastros</strong><span>Proposta de exigir a confirmação antes do acesso social, preservando o prazo dos membros existentes.</span></li>
  <li><time datetime="2027-02-24T09:00:00-03:00">24/02/2027 · 9h</time><strong>Fim da adaptação</strong><span>Proposta de aplicar a exigência aos membros existentes; suporte e revisão permanecem acessíveis.</span></li>
  </ol>
  <p class="tip">Horário de Brasília. As etapas dependem de testes reais, cobertura do inventário, revisão e decisão de lançamento. O cronograma desta tela não modifica permissões.</p>
- <details class="card" style="padding:12px"><summary>Prévia do aviso aos membros (não enviado)</summary><p><strong>Uma nova etapa de segurança no HobbyHub</strong></p><p>Estamos preparando a confirmação de idade com a k-ID. Nesta primeira fase, a rede será destinada a pessoas com 18 anos ou mais. Novos cadastros e membros atuais terão orientações e prazos antes de qualquer mudança no acesso. Se precisar de ajuda ou revisão, consulte nossa central de segurança.</p><p class="mini muted">Minuta para revisão. As datas só serão comunicadas após a aprovação e a validação do fluxo.</p></details>
+ <p class="tip">Comunicado antecipado publicado em 13/12/2026. A abertura voluntária e as datas de exigência permanecem condicionadas à validação final.</p><a class="text-action" href="./seguranca-etaria.html#transition-title">Ler comunicado publicado</a>
  <a class="text-action" href="./?entrada-18=1">Testar entrada 18+ do piloto existente</a>
  <a class="text-action" href="./idade-inscricao-previa.html">Revisar prévia do novo cadastro</a>
  </section>`;
@@ -7474,6 +7482,7 @@ async function onAction(btn) {
   case 'answer-feedback-resolution':await answerFeedbackResolution(id,btn.dataset.value);return;
   case 'feedback-admin-verification':if(hasFeedbackAdminRole())openModal('feedback-admin-verification');return;
   case 'run-enrollment-pilot':await runEnrollmentPilot();return;
+  case 'dismiss-age-preparation':if(state.user?.uid){agePreparationDismissedUid=state.user.uid;render();}return;
   case 'dismiss-email-preparation':if(state.user?.uid){emailPreparationDismissedUid=state.user.uid;render();}return;
   case 'verify-account-email':await attempt(async()=>{
     const user=auth.currentUser;

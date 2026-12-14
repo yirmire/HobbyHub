@@ -1,6 +1,6 @@
 # Cronograma de adaptação à aferição de idade
 
-**Proposta de 12/12/2026 — não aprovada, não anunciada e não ativa.** Este documento é planejamento, não configuração. Nenhuma data abaixo deve ser gravada em produção antes da decisão formal. O primeiro lançamento planejado é 18+ (decisão do produto, não uma exigência universal da ANPD). A oferta para menores e o vínculo legal com responsáveis são uma fase independente, ainda não habilitada.
+**Calendário previsto comunicado antecipadamente em 13/12/2026.** As datas de abertura voluntária e exigência dependem da validação final e da decisão de implantação. Os planos no Firebase permanecem desligados. O primeiro lançamento planejado é 18+ (decisão do produto, não uma exigência universal da ANPD). A oferta para menores e o vínculo legal com responsáveis são uma fase independente, ainda não habilitada.
 
 ## Calendário proposto
 
@@ -10,7 +10,7 @@ Horários de Brasília (UTC−03:00).
 |---|---|---|
 | 12–22/12/2026 | Preparação | Revisão de riscos, contrato Kai, privacidade, exclusão, capacidade, despesas e atendimento. |
 | 04–10/01/2027 | Validação e decisão | Ensaio integrado real e delimitado, cobertura de contas, acessibilidade, contingência e aprovação do responsável. |
-| 11/01/2027, 09h | Comunicar | Aviso antecipado no app e central de segurança; sem cobrança ou exigência surpresa. |
+| 11/01/2027, 09h | Reforçar comunicação e abrir etapa voluntária | Após a validação final, apresentar orientações de inscrição; sem exigência surpresa. |
 | 25/01/2027, 09h | Novas contas | Exigir e-mail confirmado e prova adulta Live antes do acesso social; contas anteriores ao corte têm adaptação conforme plano validado. |
 | 10/02 e 21/02 | Lembretes | Avisos apenas a quem ainda precisa concluir; não enviar dados etários por push. |
 | 24/02/2027, 09h | Encerrar adaptação | Aplicar a exigência nas contas existentes remanescentes; manter suporte, revisão e direitos acessíveis. |

@@ -1,8 +1,8 @@
 # Comunicação aos membros — adaptação etária
 
-**Minutas não enviadas, dependentes de aprovação e validação do fluxo.** As datas são propostas, não compromissos públicos. Antes de enviar, verificar o calendário, os links, as informações de privacidade e a disponibilidade efetiva do mecanismo de revisão. Publicar a central como referência, sem mudar a política em silêncio. Manter usuários não verificados capazes de solicitar suporte e seus direitos. Não enviar links contendo identificadores/tokens de conta em notificações.
+**Comunicado antecipado publicado em 13/12/2026 na central de segurança e na página inicial.** As datas previstas dependem da validação final. Os modelos para a abertura voluntária, a exigência e os lembretes ainda aguardam a etapa correspondente. Antes de cada comunicação, verificar o calendário, os links, as informações de privacidade e a disponibilidade efetiva do mecanismo de revisão. Publicar a central como referência, sem mudar a política em silêncio. Manter usuários não verificados capazes de solicitar suporte e seus direitos. Não enviar links contendo identificadores/tokens de conta em notificações.
 
-## 1. Aviso antecipado (11/01/2027, após aprovação)
+## 1. Reforço do aviso (11/01/2027, após validação final)
 
 **Uma nova etapa de segurança no HobbyHub**
 

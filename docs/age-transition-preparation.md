@@ -42,3 +42,7 @@ Quando os dois planos estiverem programados com a mesma identificação e datas,
 Após qualquer execução de gravação, repetir a conferência somente de leitura. Novos cadastros até o corte exigem uma nova rodada. Mudanças de conta entre serviços permanecem sujeitas a reconciliação, pois Authentication e Firestore não constituem uma transação única. O estado de encerramento no banco social continua prevalecendo nas regras de acesso. Em caso de pedido de recuperação, o operador pode repetir a rotina de cobertura durante a adaptação, com o mesmo controle de criação exclusiva.
 
 Referência técnica: [transações do Firestore](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases.documents/commit).
+
+## Comunicação antecipada — 13/12/2026
+
+As duas inscrições voluntárias foram conferidas em produção, com provas Live e espelhos sociais sincronizados após os respectivos registros. O comunicado antecipado está publicado no feed autenticado e na central pública, com as datas previstas, a preparação por e-mail e os canais de revisão. O aviso pode ser dispensado durante a sessão e continua acessível na central. O fluxo não envia e-mails ou push em massa. A inscrição geral e a recuperação efetiva dos marcadores continuam previstas para as etapas do calendário, sujeitas às verificações de lançamento. A prévia do inventário real passou com estabilidade e zero gravações.

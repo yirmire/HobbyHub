@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-test('public age transition page describes the current pilot without collecting data or announcing a deadline',()=>{
+test('public age transition page describes the current pilot with a conditional announced calendar and no personal data collection',()=>{
   const html=readFileSync(new URL('../seguranca-etaria.html',import.meta.url),'utf8');
   assert.match(html,/piloto restrito/);
-  assert.match(html,/A data da ampliação ainda não foi definida/);
-  assert.match(html,/não representam novas regras de cadastro em vigor/);
+  assert.match(html,/Comunicado oficial/);
+  for(const date of ['2027-01-11T09:00:00-03:00','2027-01-25T09:00:00-03:00','2027-02-24T09:00:00-03:00'])assert.ok(html.includes(date));
+  assert.match(html,/As datas dependem da validação final/);
+  assert.match(html,/A exigência geral ainda está em preparação/);
   assert.match(html,/Se você já tem conta/);
   assert.match(html,/Se você ainda não tem conta/);
   assert.match(html,/id="direitos"/);

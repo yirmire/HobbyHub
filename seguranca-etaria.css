@@ -4,3 +4,5 @@
 @media(prefers-color-scheme:dark){:root{color:#f3edfc;background:#201a2d;--card:#2a2238;--border:#494059;--accent:#d3baff;--soft:#3b2b56;--muted:#c6bbd2}.current{border-color:#a580ec}}
 /* Controles da demonstração, sem campos de dados pessoais. */
 .scenario-controls{display:grid;gap:14px;margin:18px 0}.scenario-controls label{display:grid;gap:7px;font-weight:650}.scenario-controls select{width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:inherit;font:inherit}.scenario-controls select:focus-visible{outline:3px solid #a980ef;outline-offset:3px}.scenario-result{padding:18px;border-radius:14px;background:var(--soft)}.scenario-result h3{margin-top:12px}
+
+.schedule{list-style:none;padding:0;margin:16px 0;display:grid;gap:12px}.schedule li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px}.schedule time{color:var(--accent);font-weight:750;font-size:14px}.schedule p{margin:4px 0;color:var(--muted);font-size:14px}@media(max-width:540px){.schedule li{grid-template-columns:1fr;gap:4px}}

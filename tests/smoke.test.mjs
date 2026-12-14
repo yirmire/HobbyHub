@@ -5297,7 +5297,7 @@ test('administrative calendar is preview only and cannot be seen without age ope
  run('operationsAccess={closure:true,age:true};');
  const html=run('renderOperationsCenter()');
  for(const date of ['2027-01-11T09:00:00-03:00','2027-01-25T09:00:00-03:00','2027-02-24T09:00:00-03:00'])assert.ok(html.includes(date));
- assert.match(html,/não enviado/);assert.match(html,/não modifica permissões/);
+ assert.match(html,/Comunicado antecipado publicado/);assert.match(html,/não modifica permissões/);
  assert.doesNotMatch(html,/data-action="(?:activate|schedule|publish)-age/);
 });
 test('private enrollment needs a fresh Live result and protected Firebase access',async()=>{
@@ -5320,4 +5320,19 @@ test('private enrollment needs a fresh Live result and protected Firebase access
  run("ageRequirementState=async()=>'required';");
  await run('runEnrollmentPilot()');
  assert.match(run('renderEnrollmentPilot()'),/Inscrição, maioridade e acesso confirmados/);
+});
+
+test('official preparation announcement is optional and account-scoped',async()=>{
+ const context=appContext({},'https://www.hobbyhub.app.br/');
+ const run=code=>vm.runInContext(code,context);
+ run("render=()=>{};state.user={uid:'one',emailVerified:false};");
+ const html=run('renderAgePreparationAnnouncement()');
+ assert.match(html,/Ler comunicado/);
+ assert.match(html,/seguranca-etaria\.html#transition-title/);
+ assert.doesNotMatch(html,/age-voluntary-enrollment|verify-account-email/);
+ await run("onAction({dataset:{action:'dismiss-age-preparation'}})");
+ assert.equal(run('renderAgePreparationAnnouncement()'),'');
+ run("state.user={uid:'two',emailVerified:true};");
+ assert.match(run('renderAgePreparationAnnouncement()'),/Ler comunicado/);
+ run('state.user=null');assert.equal(run('renderAgePreparationAnnouncement()'),'');
 });
