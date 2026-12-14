@@ -43,14 +43,13 @@ export function combineVerificationEligibility(pilot,automatic){
   return async uid=>uidOK(uid)&&(await pilot(uid)||await automatic(uid));
 }
 
-// Before a new automatic participant can initiate a provider request, verify
+// Before any participant can initiate a provider request, verify
 // that the account is still active with the member's own authenticated token.
 // The synchronizer checks the closure marker in its social transaction too.
 export function createEnrollmentRequestGate(pilot,automatic,active){
   return async(uid,token)=>{
     if(!uidOK(uid))return false;
-    if(await pilot(uid))return true;
-    if(!await automatic(uid))return false;
+    if(!await pilot(uid)&&!await automatic(uid))return false;
     return await active(uid,token)===true;
   };
 }

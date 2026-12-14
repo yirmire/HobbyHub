@@ -1869,7 +1869,7 @@ function renderClosureQueue(){
     queue?.items?.map(item=>`<article class="card form-stack" style="padding:12px">
      <strong>${esc(closureLabels[item.status])}</strong>
      <small>Conta ${esc(item.id)} · ${esc(item.createdAt?.toDate?.().toLocaleString('pt-BR')||'')}</small>
-     ${item.status==='blocked'?'<p class="muted">Confirme no Firebase que a exclusão dos dados selecionados e da conta foi concluída antes de registrar.</p>':''}
+     ${item.status==='blocked'?'<p class="muted">Antes de registrar a conclusão, confira o encerramento da conta, os dados selecionados e os registros de aferição nos bancos privados. Confirme com o fornecedor a revogação das sessões aplicáveis.</p>':''}
      <button class="btn btn-outline" type="button" data-action="advance-closure" data-id="${esc(item.id)}" ${state.busy?'disabled':''}>${actionLabels[item.status]}</button>
      </article>`).join('')||(queue?'<p role="status">Nenhum pedido pendente.</p>':'')}
  <a href="./?operacao=1">Central de operação</a><a href="./">Voltar ao HobbyHub</a></section></main>`;
@@ -6720,7 +6720,7 @@ async function onAction(btn) {
     if(!item||id===me())return;
     const next={received:'verified',verified:'blocked',blocked:'completed'}[item.status];
     if(!next)return;
-    const prompts={verified:'Confirma que verificou a titularidade com a pessoa?',blocked:'Bloquear a conta solicitante e encerrar o acesso das sessões abertas?',completed:'Confirma que a conta e os dados selecionados foram tratados no Firebase?'};
+    const prompts={verified:'Confirma que verificou a titularidade com a pessoa?',blocked:'Bloquear a conta solicitante e encerrar o acesso das sessões abertas?',completed:'Confirma que a conta, os dados selecionados e os registros de aferição foram tratados, incluindo a revisão das sessões k-ID aplicáveis?'};
     if(!window.confirm(prompts[next]))return;
     const fields={status:next,updatedAt:firebase.serverTimestamp()};
     if(next==='blocked'){

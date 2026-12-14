@@ -45,11 +45,13 @@ test('new eligibility requires an active account before provider access; pending
   const automatic=createEnrollmentVerificationGate(enrollment,{enabled:()=>true,now:()=>newAccountAt});
   let active=false,calls=0;
   const requestGate=createEnrollmentRequestGate(uid=>uid==='pilot',automatic,async(uid,token)=>{
-    calls++;assert.equal(uid,'candidate');assert.equal(token,'verified-token');return active;
+    calls++;assert.ok(['pilot','candidate'].includes(uid));assert.equal(token,'verified-token');return active;
   });
-  assert.equal(await requestGate('pilot','verified-token'),true);assert.equal(calls,0);
+  assert.equal(await requestGate('pilot','verified-token'),false);assert.equal(calls,1);
   assert.equal(await requestGate('candidate','verified-token'),false);
   active=true;assert.equal(await requestGate('candidate','verified-token'),true);
+  assert.equal(await requestGate('pilot','verified-token'),true);
+  assert.equal(await requestGate('other','verified-token'),false);
   const live=database('hobbyhub-age-live'),social=database('(default)');
   const sync=createAgeGrantSynchronizer(live,social,{permitted:combineVerificationEligibility(()=>false,automatic),now:()=>newAccountAt});
   assert.equal(await sync('candidate'),'revoked');

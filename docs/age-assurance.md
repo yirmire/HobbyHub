@@ -186,3 +186,18 @@ Referências:
 - Calculadora local de cenários: scripts/age-rollout-budget.mjs. Estima a tabela pública Kai sem consultar o fornecedor nem alterar faturamento. Não substitui a fatura real ou o acompanhamento separado do Firebase.
 
 - [Painel administrativo de aferição](age-operations.md): contagens Live sob demanda, controle estimado de custos e orientações de suporte, sem alteração do plano de produção.
+## Encerramento e destino dos dados de aferição (14/12/2026)
+
+A entrada Live deve verificar a conta ativa também para os dois pilotos originais e os convidados, antes de chamar o provedor. O sincronizador já verifica a marca de encerramento na transação social. Uma requisição iniciada antes do bloqueio pode estar em andamento, portanto a revisão de encerramento deve aguardar a estabilização das operações, desabilitar a conta e revogar os tokens de atualização pelo procedimento autorizado de Authentication, e conferir novamente os registros.
+
+A rotina scripts/check-age-closure.mjs é exclusivamente de leitura. Consulta estados de pedidos e marcadores de fechamento, e para as contas bloqueadas ou concluídas contabiliza registros sociais de autorização, sincronização e adaptação, prova e convite Live, inscrições gerais e piloto, registros do teste e suas tentativas anteriores, além de referências de sessões e desafios pertencentes à conta. Os identificadores não são exibidos. O resultado não comprova eliminação pelo prestador e não autoriza nenhuma exclusão. A fila de encerramento passa a lembrar a equipe de revisar os registros de aferição antes de registrar conclusão.
+
+### Procedimento para um pedido real
+
+1. Confirmar titularidade e escopo do pedido por canal apropriado, registrar o bloqueio da conta e tratar as sessões de Authentication. Preservar o acesso ao suporte.
+2. Inventariar referências de todas as tentativas nos ambientes correspondentes. Não usar identificadores fornecidos pelo cliente. Verificar a titularidade de cada referência antes de qualquer operação irreversível.
+3. Confirmar com a k-ID o tratamento aplicável a sessões, desafios e dados de aferição associados. O endpoint /session/delete padrão revoga a sessão mas retém o registro conforme a documentação. A eliminação permanente usa hardDelete apenas quando habilitada e efetivamente autorizada para o caso de exercício de direitos. Confirmar dependências e retenção com o fornecedor. Não usar cascata automática nem considerar NOT_FOUND como prova de eliminação permanente.
+4. Depois de concluir o tratamento no fornecedor e documentar a base e retenção aplicáveis, tratar os registros privados e seus vínculos, o grant, a inscrição e o marcador de adaptação. Conferir também tentativas anteriores e eventos do sincronizador, que podem recriar uma marca revogada não autorizante. Evitar remover informações necessárias para concluir o pedido e preservar somente registros cuja conservação seja justificada. Conferir novamente antes de marcar conclusão.
+5. Revisar o restante dos dados e a conta Auth conforme o procedimento de encerramento existente. Registrar a conclusão somente após a conferência. O painel não executa a eliminação na k-ID. Nenhum comando de eliminação real foi introduzido nesta revisão.
+
+Referências do fornecedor: [gestão e revogação de sessões](https://docs.k-id.com/concepts/access-features-consent/sessions), [dependências de sessão](https://docs.k-id.com/changelog/session-delete-essential-dependencies).
