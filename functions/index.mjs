@@ -14,6 +14,7 @@ import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
+import {createNowAdultAdmission,validateNowNotice} from './hobbyhub-now-admission.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
 import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
 import {createSocialAccessVerifier} from './age-access-policy.mjs';
@@ -355,22 +356,26 @@ export const syncAgeAccessGrant=onDocumentWritten({
   }
 });
 
+// Closed adult-only candidate. Open switches never bypass the explicit allowlist.
+function nowAllowed(uid){
+ const members=new Set(nowPilotMembers.value().split(',').map(value=>value.trim()).filter(Boolean));
+ return !nowAllCommunities.value()&&!nowCommunityOpen.value()&&members.has(uid);
+}
+const nowAdmitted=createNowAdultAdmission({accessDb:getFirestore(app),projectId:project,allowed:nowAllowed,accountFor:uid=>getAuth(app).getUser(uid)});
+function nowServiceFor(groupId){
+ if(typeof groupId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(groupId)||groupId!==nowPilotGroup.value()||nowAllCommunities.value()||nowCommunityOpen.value())return null;
+ return hobbyHubNowPilot(getFirestore(app,'hobbyhub-now-pilot'),{projectId:project,groupId,accessDb:getFirestore(app),increment:amount=>FieldValue.increment(amount),admitted:nowAdmitted});
+}
 export const hobbyHubNow = onRequest({
   region, serviceAccount: 'hobbyhub-now@' + project + '.iam.gserviceaccount.com',
   cors: ['https://www.hobbyhub.app.br'], timeoutSeconds: 30, maxInstances: 2
 }, monitorMediaAppCheck('now', hobbyHubNowHandler({
   async verify(token) {
-    const user = await verifySocialAccess(token);
-    return user && (nowAllCommunities.value() || nowCommunityOpen.value() ||
-      nowPilotMembers.value().split(',').map(uid => uid.trim()).includes(user.uid)) ? user : null;
+    const user=await verifySocialAccess(token);
+    return user&&await nowAdmitted(user.uid)?user:null;
   },
-  noticesFor: uid => hobbyHubNowNotices(getFirestore(app, 'hobbyhub-now-pilot'), project, uid),
-  serviceFor: groupId => typeof groupId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(groupId)
-    && (nowAllCommunities.value() || groupId === nowPilotGroup.value())
-    ? hobbyHubNowPilot(getFirestore(app, 'hobbyhub-now-pilot'), {
-      projectId: project, groupId, accessDb: getFirestore(app), increment: amount => FieldValue.increment(amount)
-    })
-    : null
+  noticesFor:uid=>hobbyHubNowNotices(getFirestore(app,'hobbyhub-now-pilot'),project,uid,Date.now(),nowServiceFor),
+  serviceFor:nowServiceFor
 }), () => true));
 const pushOptions = {
   region, serviceAccount: 'hobbyhub-mobile-push@' + project + '.iam.gserviceaccount.com',
@@ -389,9 +394,12 @@ export const pushNowMutual = onDocumentWritten({
 }, event => {
   if (!nowPushEnabled.value()) return;
   const members = new Set(nowPilotMembers.value().split(',').map(uid => uid.trim()).filter(Boolean));
-  const open = nowPushOpen.value();
-  if (!open && members.size !== 2) return;
-  return deliverNewNowNotices(sendPush, event.data?.before.data(), event.data?.after.data(), event.params.recipient, open ? null : members);
+  if (nowPushOpen.value()||nowAllCommunities.value()||nowCommunityOpen.value()||members.size!==2)return;
+  return deliverNewNowNotices(async message=>{
+    const {recipient,actor,matchId,groupId,expiresAt}=message;
+    const notice=await validateNowNotice({uid:recipient,entry:{actorId:actor,matchId,groupId,expiresAt,createdAt:Date.now()},serviceFor:nowServiceFor});
+    if(notice)await sendPush(message);
+  },event.data?.before.data(),event.data?.after.data(),event.params.recipient,members);
 });
 
 export const pushDirectMessage = pushOnCreate('dm_threads/{threadId}/messages/{messageId}', event => {
