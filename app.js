@@ -1693,6 +1693,9 @@ function renderNotificationSettings(){
  <section class="form-stack mobile-push-categories" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
  <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
  ${renderMobilePushCategories()}</section>
+ <section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Receba até dois lembretes semanais com ideias para retomar seus hobbies. A escolha vale para sua conta, mas os avisos só chegarão aos aparelhos autorizados quando o piloto estiver disponível.</p>
+ <button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${state.notificationSettings.pushReconnect===true}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${state.notificationSettings.pushReconnect===true?'Ligado':'Desligado'}</button>
+ <p class="mini muted">Opcional, sem monitorar quanto tempo você ficou fora. Desative quando quiser.</p></section>
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
  ${Object.entries(notificationCategories).map(([id,label])=>{
    const enabled=state.notificationSettings[id]!==false;
@@ -7397,6 +7400,16 @@ async function onAction(btn) {
   case 'quick-hide-install':quickWrite('hobbyhub-install-card','hidden');render();return;
   case 'quick-later-push':if(me()&&!currentPushDevice(me())&&pushChoice(me())!=='off')quickWrite(quickChoiceKey(me()),'later');render();return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
+  case 'toggle-reconnect':await attempt(async()=>{
+    const user=state.user,uid=me();
+    if(!uid||!pushSessionActive(user)||!state.notificationSettingsLoaded||state.modal!=='notification-settings')return;
+    const target=ref('members',uid,'notificationSettings','main');
+    await firebase.runTransaction(db,async transaction=>{
+      const settings=(await transaction.get(target)).data()||{};
+      if(!pushSessionActive(user)||state.modal!=='notification-settings')return;
+      transaction.set(target,{pushReconnect:settings.pushReconnect!==true},{merge:true});
+    });
+  });return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
     if(!uid||!state.notificationSettingsLoaded||state.modal!=='notification-settings'||!Object.hasOwn(mobilePushCategories,id))return;
