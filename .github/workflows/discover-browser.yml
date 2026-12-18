@@ -1,0 +1,35 @@
+name: Discover — teste de navegador
+on:
+  pull_request:
+    paths:
+      - 'app.js'
+      - 'styles.css'
+      - 'tests/discover-browser.mjs'
+      - '.github/workflows/discover-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar navegador de teste isolado
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hh-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          node "$RUNNER_TEMP/hh-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Testar interface sintética sem Firebase
+        run: HH_PLAYWRIGHT_PATH="$RUNNER_TEMP/hh-browser/node_modules/playwright" HH_EVIDENCE_DIR="$RUNNER_TEMP/hh-evidence" node tests/discover-browser.mjs
+      - name: Anexar capturas sintéticas
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: discover-homologacao-sintetica
+          path: ${{ runner.temp }}/hh-evidence
+          retention-days: 7
+          if-no-files-found: error

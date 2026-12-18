@@ -283,8 +283,8 @@ test('mobile notification renewal and display check refresh the remote device re
   context.Notification={permission:'granted'};
   const run=code=>vm.runInContext(code,context);
   run(`
-    auth={currentUser:{uid:'pilot'}};
-    supportsMobilePush=()=>true;
+    auth={currentUser:{uid:'pilot'}};state.user=auth.currentUser;state.profile={name:'Pilot'};
+    render=()=>{};supportsMobilePush=()=>true;
     const actions=[];
     localStorage.getItem=key=>key.endsWith(':renewed')?'0':'device';
     registerMobilePushDevice=async user=>{
