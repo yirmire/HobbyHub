@@ -44,7 +44,7 @@ test('Now sends only to eligible recipient devices and respects muted communitie
     collection:name=>({doc:id=>path+'/'+name+'/'+id}),
     path
   })};
-  const db={collection:()=>({doc:()=>root}),getAll:async(...refs)=>refs.map(ref=>({
+  const db={collection:()=>({doc:()=>({collection:root.collection})}),doc:path=>root.doc(path.replace('artifacts/project/','')),getAll:async(...refs)=>refs.map(ref=>({
     exists:preferences.has(ref.path||ref),
     data:()=>ref==='public/data/members/first/notificationSettings/main'?choices:undefined
   }))};
@@ -95,7 +95,8 @@ test('direct notifications only reach the other participant and honor block and 
     }
   };
   const db = {
-    collection: () => ({ doc: () => root }),
+    collection: () => ({ doc: () => ({collection:root.collection}) }),
+    doc:path=>root.doc(path.replace('artifacts/project/','')),
     getAll: async () => [
       { data: () => undefined }, { exists: blocked }, { data: () => muted ? { muted: true } : undefined }, { exists: false }
     ]
@@ -128,7 +129,8 @@ test('mobile category preferences affect only their matching notifications and d
   let preferences;
   let sent;
   const db = {
-    collection: () => ({ doc: () => root }),
+    collection: () => ({ doc: () => ({collection:root.collection}) }),
+    doc:path=>root.doc(path.replace('artifacts/project/','')),
     getAll: async (...refs) => refs.map(path => ({
       exists: path.includes('/following/'),
       data: () => path.endsWith('/notificationSettings/main') ? preferences :

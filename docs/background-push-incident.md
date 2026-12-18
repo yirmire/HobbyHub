@@ -11,3 +11,6 @@ Aguardar worker ativado e conferir script/escopo antes de pedir token; atualiza�
 4. Se aceito e sem aviso: conferir permissões SO, modo foco/economia, origem www, estado do worker, conectividade e teste em outro aparelho. Navegador fechado normalmente é suportável; parada forçada, SO ou política do navegador pode impedir. iPhone exige PWA instalada. 
 5. Desativar e repetir teste, checar logout e troca de conta. Não considerar logout offline resolvido por este PR. 
 6. Publicar frontend somente após CI e autorização; Functions são release independente com revisão IAM e logs e autorização explícita. Não ativar pushTestClientEnabled, HOBBYHUB_PUSH_TEST_ENABLED, Reconnect ou Now. Sem envio real, custo novo ou implantação nesta sessão. 
+
+## Causa concreta encontrada
+O caminho original usava root.doc() sobre DocumentReference do SDK Admin. Esse método não existe (falha reproduzida no emulador Reconnect). Corrigidas referências de envio, teste remoto e política etária do push para db.doc() com caminho completo. Mocks antigos aceitavam a API incorreta. Novo teste com SDK Admin real e Firestore demo, FCM simulado; ainda não prova o código efetivamente implantado, nem a entrega em dispositivo. Não alterar flags de idade.

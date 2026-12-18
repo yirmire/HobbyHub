@@ -57,8 +57,9 @@ export function summarizePushResponse(result){
 }
 export function createMobilePushSender(db, messaging, project, {ageAccessEnabled=()=>false,ageAccessPilotMembers=()=>null,ageTransitionEnabled=()=>false,report=()=>{}}={}) {
   const root = db.collection('artifacts').doc(project);
+  const document=path=>db.doc('artifacts/'+project+'/'+path);
   const devices = root.collection('mobilePushDevices');
-  const member = uid => root.doc('public/data/members/' + uid);
+  const member = uid => document('public/data/members/' + uid);
   return async function send({ kind, actor, groupId, threadId, cityId, tag, recipient, matchId, expiresAt }) {
     if (!Object.hasOwn(pushPreference, kind) || typeof actor !== 'string' || !validId.test(actor)) return;
     const enabled=ageAccessEnabled();
@@ -67,12 +68,12 @@ export function createMobilePushSender(db, messaging, project, {ageAccessEnabled
     let recipients;
     if (kind === 'direct') {
       if (!validId.test(threadId || '')) return;
-      const thread = (await root.doc('dm_threads/' + threadId).get()).data();
+      const thread = (await document('dm_threads/' + threadId).get()).data();
       if (!thread?.participants?.includes(actor)) return;
       recipients = thread.participants.filter(uid => uid !== actor && validId.test(uid));
     } else if (kind === 'group' || kind === 'now') {
       if (!validId.test(groupId || '')) return;
-      const group = (await root.doc('public/data/groups/' + groupId).get()).data();
+      const group = (await document('public/data/groups/' + groupId).get()).data();
       if (kind === 'now') {
         if (!validId.test(recipient || '') || recipient === actor || !nowMatchId.test(matchId || '') ||
             !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
@@ -109,7 +110,7 @@ export function createMobilePushSender(db, messaging, project, {ageAccessEnabled
           if (kind === 'direct') refs.push(member(uid).collection('privateMuted').doc(threadId), member(actor).collection('blocked').doc(uid));
           if (kind === 'group') refs.push(member(uid).collection('mutedCommunities').doc(groupId));
           if (kind === 'now') refs.push(member(uid).collection('mutedCommunities').doc(groupId),
-            member(actor).collection('blocked').doc(uid), root.doc('closedAccounts/' + uid), root.doc('closedAccounts/' + actor));
+            member(actor).collection('blocked').doc(uid), document('closedAccounts/' + uid), document('closedAccounts/' + actor));
           if (kind === 'post') refs.push(member(uid).collection('following').doc(actor));
           if (kind === 'local') refs.push(root.collection('localChatMemberships').doc(uid));
           const [notificationSettings, blocked, setting, extra, recipientClosed, actorClosed] = await db.getAll(...refs);
