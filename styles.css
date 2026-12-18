@@ -447,3 +447,33 @@ body:not(.dark){--illustrated-muted:#635f74}
 body.dark .quick-start-card .btn-soft{background:#d2c5ff;color:#211935}
 .quick-start-card .btn{transition:transform .15s}
 @media(prefers-reduced-motion:reduce){.quick-start-card .btn{transition:none}}
+
+/* Discover & Daily: reuse HobbyHub design tokens, no external assets. */
+.home-discover-section{margin:20px 0}.home-discover-section .section-head{gap:10px;flex-wrap:wrap}.home-discover-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.home-daily-card,.home-discover-card{padding:18px;min-width:0;overflow-wrap:anywhere}.home-daily-card{background:var(--purple2)}.home-discover-grid h3{font-size:17px;line-height:1.35;margin:9px 0 10px}.home-discover-grid p{line-height:1.55}.home-discover-list{display:grid;gap:10px}.home-discover-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:10px}.home-discover-row>div{min-width:0}.home-discover-row strong{font-size:13px}.home-discover-row p{margin:3px 0 0}.home-discover-row .btn{flex-shrink:0;white-space:nowrap}@media(max-width:650px){.home-discover-grid{grid-template-columns:1fr}.home-daily-card,.home-discover-card{padding:16px}}
+
+.home-community-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.home-daily-context{padding:14px;border-radius:15px;background:var(--purple2);overflow-wrap:anywhere}.home-daily-context p{margin:6px 0 0;line-height:1.5}
+
+/* Home engagement — stronger foreground contrast and narrow-screen reflow. */
+.home-discover-section{--home-secondary:#615e72;--home-accent:#5636c7}
+body.dark .home-discover-section{--home-secondary:#c9c5d9;--home-accent:#c5b5ff}
+.home-discover-section .muted{color:var(--home-secondary)}
+.home-discover-section .eyebrow,.home-discover-section .btn-soft,.home-discover-section .text-action{color:var(--home-accent)}
+.home-discover-section .btn{min-height:44px;white-space:normal}
+.home-local-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;margin-top:12px;min-width:0;overflow-wrap:anywhere}
+.home-local-card>div{min-width:0}.home-local-card h3{font-size:17px;margin:8px 0 4px}.home-local-card p{margin:0}.home-local-card .btn{flex-shrink:0}
+.home-daily-context .muted{color:#615e72}body.dark .home-daily-context .muted{color:#c9c5d9}
+@media(max-width:400px){.home-discover-row,.home-local-card{flex-wrap:wrap}.home-discover-row .btn,.home-local-card .btn{max-width:100%}}
+
+/* Explicit paired colors avoid contrast regressions from later shared button themes. */
+.home-discover-section .btn-outline{color:#25243a;background:#fff;border-color:#b3afbe}
+.home-discover-section .btn-ghost{color:#25243a;background:#f1eef5}
+.home-discover-section .btn-soft{color:#fff;background:#5636c7}
+body.dark .home-discover-section .btn-outline{color:#f4f0ff;background:#25243a;border-color:#817a96}
+body.dark .home-discover-section .btn-ghost{color:#f4f0ff;background:#39354c}
+body.dark .home-discover-section .btn-soft{color:#211935;background:#d2c5ff}
+.home-discover-section .btn:focus-visible,.home-discover-section .text-action:focus-visible{outline:3px solid #7048ec;outline-offset:3px}
+body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-section .text-action:focus-visible{outline-color:#d2c5ff}
+
+/* Change foreground and background together on theme switch. */
+.home-discover-section .btn{transition:transform .15s}
+@media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}

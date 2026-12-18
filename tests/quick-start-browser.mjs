@@ -27,7 +27,7 @@ try{
   await page.evaluate(()=>{
    auth={currentUser:{uid:'fixture-browser',emailVerified:true}};
    state.user=auth.currentUser;state.profile={name:'Membro fictício',location:'Brasil',hobbies:[]};
-   state.boot=false;state.notificationSettingsLoaded=true;
+   state.boot=false;state.tab='home';state.notificationSettingsLoaded=true;state.groupsLoaded=true;state.homeBlocksLoaded=true;
    state.testPrompts=0;state.testDeletes=0;
    // Fake only permission, FCM and database ports, not markup/actions.
    supportsMobilePush=()=>true;
@@ -37,11 +37,15 @@ try{
    registerMobilePushDevice=async user=>{localStorage.setItem(pushDeviceKey(user.uid),'fixture-device');return true;};
    firebase={doc:()=>null,deleteDoc:async()=>{state.testDeletes++;}};
    showToast=()=>{};
-   render=()=>{document.getElementById('app').innerHTML=renderQuickStart()+(state.modal==='notification-settings'?renderQuickDeviceSettings():'');};
+   render=()=>{document.getElementById('app').innerHTML=renderHome()+(state.modal==='notification-settings'?renderQuickDeviceSettings():'');};
    render();
   });
   const card=page.getByRole('region',{name:'Acesso rápido à HobbyHub'});
   await card.waitFor();
+  const discovery=page.getByRole('region',{name:'Descubra algo novo'});
+  await discovery.waitFor();
+  assert.equal(await discovery.getByRole('button',{name:'Responder à ideia do dia'}).count(),1);
+  assert.equal(await discovery.getByRole('button',{name:'Ver agenda local'}).count(),1);
   assert.equal(await page.evaluate(()=>state.testPrompts),0);
   await card.getByRole('button',{name:'Como instalar no celular'}).click();
   assert.match(await card.innerText(),/Android:/);assert.match(await card.innerText(),/iPhone:/);
@@ -54,6 +58,7 @@ try{
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>state.testPrompts===1&&pushChoice(me())==='on'&&!!currentPushDevice(me()));
   assert.equal(await card.getByRole('button',{name:'Ativar notificações'}).count(),0);
+  assert.equal(await discovery.getByRole('button',{name:'Responder à ideia do dia'}).count(),1);
   await page.evaluate(()=>{state.modal='notification-settings';render();});
   const settings=page.getByRole('region',{name:'Avisos neste aparelho'});
   assert.match(await settings.innerText(),/Aparelho registrado/);

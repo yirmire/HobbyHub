@@ -1,0 +1,100 @@
+// Real Chromium, synthetic components, no Firebase initialization or network.
+import assert from 'node:assert/strict';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.HH_PLAYWRIGHT_PATH);
+const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const source=read('app.js');
+assert.match(source,/\binit\(\);\s*$/);
+const isolated=source.replace(/\binit\(\);\s*$/,'').replace(/^if \('serviceWorker' in navigator\).*$/m,'');
+const evidence=process.env.HH_EVIDENCE_DIR;
+if(evidence)mkdirSync(evidence,{recursive:true});
+const browser=await chromium.launch({headless:true});
+try{
+ for(const viewport of [{width:320,height:740},{width:390,height:844},{width:1280,height:900}]){
+  const ctx=await browser.newContext({viewport,serviceWorkers:'block'});
+  const page=await ctx.newPage(),errors=[],requests=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/*',route=>{
+   const url=route.request().url();
+   if(url==='http://127.0.0.1:8123/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><main id="app"></main><div id="toast"></div></body></html>'});
+   requests.push(url);return route.abort();
+  });
+  await page.goto('http://127.0.0.1:8123/');
+  await page.addStyleTag({content:read('styles.css')});
+  await page.addScriptTag({content:isolated});
+  await page.evaluate(()=>{
+   state.user={uid:'fixture-browser',emailVerified:true};
+   state.profile={name:'Membro fictício',location:'Brasil',hobbies:['Arte']};
+   firebase={doc:(db,...parts)=>parts.join('/'),getDoc:async path=>{if(!path.endsWith('/adolescentProtection/fixture-browser/preferences/city'))throw Error('Unexpected read');return {data:()=>({location:'Nova Friburgo, RJ'})};}};
+   state.groupsLoaded=true;state.homeBlocksLoaded=true;state.blockedIds=['blocked'];
+   state.groups=[{id:'a',name:'Clube de arte fictício com um nome longo',hobby:'Arte',members:[]},{id:'b',name:'Grupo bloqueado',hobby:'Arte',members:[],createdBy:'blocked'}];
+   // Use real markup, action handler, composer and local draft logic, but isolate the component.
+   render=()=>{document.getElementById('app').innerHTML=renderHomeDiscovery()+renderModal();restoreDrafts();};
+   setTab=tab=>{state.tab=tab;}; // navigation contract, not full agenda integration
+   render();
+  });
+  const section=page.getByRole('region',{name:'Descubra algo novo'});
+  await section.waitFor();
+  assert.equal(await section.getByText('Grupo bloqueado').count(),0);
+  assert.equal(await section.getByRole('button',{name:'Ver prévia de Clube de arte fictício com um nome longo'}).count(),1);
+  assert.equal(await section.getByRole('button',{name:'Ver agenda local'}).count(),1);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+   assert.equal(overflow,false,'horizontal overflow '+viewport.width+' dark='+dark);
+   // Check actual computed foreground/background pairs of the newly scoped buttons.
+   const contrast=await section.locator('.btn').evaluateAll(buttons=>{
+    const luminance=rgb=>{
+     const parts=rgb.match(/[\d.]+/g)?.map(Number)||[];
+     if(parts.length!==3&&!(parts.length===4&&parts[3]===1))throw Error('Expected opaque RGB: '+rgb);
+     const channels=parts.slice(0,3).map(v=>{const s=v/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4;});
+     return channels[0]*0.2126+channels[1]*0.7152+channels[2]*0.0722;
+    };
+    return buttons.filter(button=>button.getClientRects().length).map(button=>{
+     const style=getComputedStyle(button),a=luminance(style.color),b=luminance(style.backgroundColor);
+     return {label:button.textContent.trim(),ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};
+    });
+   });
+   // Color pairs must switch atomically, not interpolate against the new text color.
+   const transitions=await section.locator('.btn').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).transitionProperty));
+   for(const property of transitions)assert.ok(property.split(',').every(value=>['transform','none'].includes(value.trim())),'Unexpected button color transition: '+property);
+   assert.ok(contrast.length>=4);
+   for(const entry of contrast)assert.ok(entry.ratio>=4.5,'Low button contrast '+viewport.width+' dark='+dark+' '+entry.label+' '+entry.ratio);
+
+   if(evidence)await page.screenshot({path:join(evidence,'home-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await page.evaluate(()=>{localStorage.setItem(postDraftKey(),JSON.stringify({content:'Rascunho preservado',hobby:'Arte',format:'text',updatedAt:Date.now()}));});
+  const daily=section.getByRole('button',{name:'Responder à ideia do dia'});
+  await daily.focus();await page.keyboard.press('Enter');
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Continuar escrevendo'}).click();
+  await dialog.locator('#daily-compose-context').waitFor();
+  assert.equal(await dialog.locator('#post-content').inputValue(),'Rascunho preservado');
+  if(evidence)await page.screenshot({path:join(evidence,'daily-'+viewport.width+'.png'),fullPage:true});
+  await dialog.getByRole('button',{name:'Cancelar'}).click();
+  await page.getByRole('button',{name:'Ver agenda local'}).click();
+  await page.waitForFunction(()=>state.tab==='events');
+  assert.deepEqual(await page.evaluate(()=>[state.tab,state.eventFilter,state.eventFormat,state.eventCityFilter]),['events','upcoming','in-person','city:nova friburgo']);
+  await page.evaluate(()=>{
+   state.events=[
+    {id:'local',title:'Oficina local fictícia',hobby:'Arte',date:'2099-01-02',time:'10:00',format:'in-person',city:'Nova Friburgo, RJ',location:'Parque fictício',createdBy:'host'},
+    {id:'online',title:'Oficina online fictícia',hobby:'Arte',date:'2099-01-02',format:'online'},
+    {id:'other-city',title:'Oficina em outra cidade',hobby:'Arte',date:'2099-01-02',format:'in-person',city:'Petrópolis'},
+    {id:'cancelled',title:'Oficina cancelada fictícia',hobby:'Arte',date:'2099-01-02',format:'in-person',city:'Nova Friburgo',cancelled:true}
+   ];
+   document.getElementById('app').innerHTML=renderEvents(new Date(2099,0,1,10));
+  });
+  assert.equal(await page.getByText('Oficina local fictícia',{exact:true}).count()>0,true);
+  assert.equal(await page.getByText('Oficina online fictícia',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Oficina em outra cidade',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Oficina cancelada fictícia',{exact:true}).count(),0);
+  if(evidence)await page.screenshot({path:join(evidence,'local-'+viewport.width+'.png'),fullPage:true});
+  assert.deepEqual(errors,[]);
+  assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
+  console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');
+  await ctx.close();
+ }
+}finally{await browser.close();}
