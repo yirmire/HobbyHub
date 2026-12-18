@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createDemoStore,createDemoInsightsService,DEMO_PROJECT} from '../experiments/insights/demo-store.mjs';
+import {purgeFixtureMember} from '../experiments/insights/demo-maintenance.mjs';
+
+const {GCLOUD_PROJECT:project,FIRESTORE_EMULATOR_HOST:storeHost,FIREBASE_AUTH_EMULATOR_HOST:authHost}=process.env;
+assert.equal(project,DEMO_PROJECT);
+assert.match(storeHost??'',/^127\.0\.0\.1:\d+$/);
+assert.match(authHost??'',/^127\.0\.0\.1:\d+$/);
+assert.equal(process.env.GOOGLE_APPLICATION_CREDENTIALS,undefined,'No cloud credentials allowed');
+const require=createRequire(new URL('../functions/package.json',import.meta.url));
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getAuth}=require('firebase-admin/auth');
+const {getFirestore,FieldPath}=require('firebase-admin/firestore');
+const app=initializeApp({projectId:project},'insights-emulator');
+const auth=getAuth(app), db=getFirestore(app);
+const firestoreBase='http://'+storeHost+'/v1/projects/'+project+'/databases/(default)/documents';
+const policy=uid=>db.doc('insightsFixturePolicies/'+uid);
+const daily=(uid,day)=>db.doc('insightsFixtureDaily/'+uid+'_'+day);
+const day='2026-12-17', first=Date.parse(day+'T03:00:00Z'), DAY=86400000;
+let now=first;
+const fixturePolicy={pilot:true,socialAllowed:true,active:true,adultVerified:true,insightsAdmin:false};
+const password='Local-fixture-only-2026';
+async function signIn(email){
+ const response=await fetch('http://'+authHost+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+ assert.equal(response.status,200);
+ return (await response.json()).idToken;
+}
+async function account(uid,emailVerified=true){
+ const email=uid+'@example.test';
+ await auth.createUser({uid,email,password,emailVerified});
+ return signIn(email);
+}
+async function clientDenied(token,method,path,body){
+ const response=await fetch(firestoreBase+'/'+path,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ assert.equal(response.status,403,method+' '+path);
+}
+try{
+ const [a,b,c]=await Promise.all([account('fixture-1'),account('fixture-10'),account('fixture-2',false)]);
+ const store=createDemoStore({db,projectId:project,emulatorHost:storeHost});
+ const service=createDemoInsightsService({
+  store,now:()=>now,
+  verifyAppCheck:async token=>token==='fixture-app-check',
+  verifyIdentity:async token=>{
+   try{
+    const decoded=await auth.verifyIdToken(token,true);
+    const member=await auth.getUser(decoded.uid);
+    return {uid:decoded.uid,emailVerified:decoded.email_verified===true&&member.emailVerified,active:!member.disabled};
+   }catch{return null;}
+  }
+ });
+ const cred=token=>({idToken:token,appCheckToken:'fixture-app-check'});
+ await Promise.all(['fixture-1','fixture-10','fixture-2'].map(uid=>policy(uid).set(fixturePolicy)));
+ assert.equal((await service.recordAccess(cred(c),{})).status,403);
+ assert.equal((await service.recordAccess(cred('invalid'),{})).status,403);
+ assert.equal((await service.recordAccess({...cred(a),appCheckToken:'invalid'},{})).status,403);
+ assert.equal((await service.recordAccess(cred(a),{uid:'fixture-10'})).status,400);
+ const repeated=await Promise.all(Array.from({length:5},()=>service.recordAccess(cred(a),{})));
+ assert.ok(repeated.every(r=>r.status===204),JSON.stringify(repeated));
+ const collection=db.collection('insightsFixtureDaily');
+ assert.equal((await collection.get()).size,1);
+ const original=(await daily('fixture-1',day).get()).data();
+ assert.equal(original.day,day);
+ assert.equal(original.expiresAt.toMillis(),first+30*DAY);
+ now+=1000;
+ assert.equal((await service.recordAccess(cred(a),{})).status,204);
+ assert.equal((await daily('fixture-1',day).get()).data().expiresAt.toMillis(),original.expiresAt.toMillis());
+ now=first+DAY;
+ assert.equal((await service.recordAccess(cred(a),{})).status,204);
+ assert.equal((await service.recordAccess(cred(b),{})).status,204);
+ assert.equal((await collection.get()).size,3);
+ console.log('PASS: emulator transactions, daily deduplication and clock boundary');
+ const path='insightsFixtureDaily/fixture-1_2026-12-17';
+ await clientDenied(a,'GET',path);
+ await clientDenied(null,'GET',path);
+ await clientDenied(a,'PATCH',path,{fields:{day:{stringValue:'forged'}}});
+ await clientDenied(a,'DELETE',path);
+ await clientDenied(a,'GET','insightsFixtureDaily');
+ await clientDenied(a,'PATCH','insightsFixturePolicies/fixture-1',{fields:{insightsAdmin:{booleanValue:true}}});
+ assert.equal((await service.authorizeReport(cred(a),{})).status,403);
+ await policy('fixture-1').update({insightsAdmin:true});
+ assert.equal((await service.authorizeReport(cred(a),{})).status,204);
+ await policy('fixture-1').update({insightsAdmin:false,socialAllowed:false});
+ assert.equal((await service.authorizeReport(cred(a),{})).status,403);
+ assert.equal((await service.recordAccess(cred(a),{})).status,403);
+ await auth.updateUser('fixture-10',{disabled:true});
+ assert.equal((await service.recordAccess(cred(b),{})).status,403);
+ console.log('PASS: Auth emulator, rules deny-all and revocation');
+ const removal=await purgeFixtureMember({db,projectId:project,emulatorHost:storeHost,documentId:FieldPath.documentId()},'fixture-1');
+ assert.equal(removal.deleted,2);
+ assert.equal((await policy('fixture-1').get()).exists,false);
+ assert.equal((await daily('fixture-1',day).get()).exists,false);
+ assert.equal((await daily('fixture-1','2026-12-18').get()).exists,false);
+ assert.equal((await daily('fixture-10','2026-12-18').get()).exists,true);
+ assert.equal((await service.recordAccess(cred(a),{})).status,403);
+ assert.equal((await purgeFixtureMember({db,projectId:project,emulatorHost:storeHost,documentId:FieldPath.documentId()},'fixture-1')).deleted,0);
+ console.log('PASS: scoped purge and no recreation after revocation');
+}finally{
+ await db.terminate();await deleteApp(app);
+}
