@@ -1,0 +1,27 @@
+# HobbyHub Reconnect
+
+## Histórico do protótipo 0.1 e da revisão 0.2
+PR empilhado sobre Quick Start #228. Não publicar antes da base. Configuração proposta: terça e quinta, 18:00–18:29 de Brasília; até 20 membros adultos explicitamente convidados, até 5 aparelhos por membro; escolha pushReconnect === true, independente de demais categorias. Sem rastrear inatividade, localização, interesses ou mensagens. Conteúdo editorial genérico. Não é oferta de recurso já disponível. Sem envio, função agendada, deploy ou nova configuração nesta entrega.
+
+Motor chama portas limitadas; valida conta ativa e verificada, prova adulta Live vigente, ausência de fechamento/proteção adolescente; consulta preferência e dispositivos existentes. Claim transacional por UID/dia antes do envio, sem repetir tentativa mesmo se falhar; impede duplicação em execuções concorrentes, mas pode perder aviso se processo parar após claim. Revalida preferência e configuração antes do envio e interseção de tokens. Não garante revogação instantânea entre serviços; entrega já encaminhada pode chegar. TTL FCM 900s. Registro de tentativa propõe 14 dias, TTL ainda não configurado; retenção e exclusão precisam aprovação. IDs em registros são pseudônimos. Não fazer varredura global. Chamada não conectada a index.mjs nem scheduler; nenhuma operação real. Limite de dispositivos conservador: se mais de 5, não envia. Verificar índice, IAM, autenticação, regras implantadas, orçamento, limpeza, consentimento e entrega real antes de habilitar.
+
+Custo máximo nominal do piloto: 20 contas x 2 janelas = 40 tentativas por semana, até 200 tokens; rechecagens adicionam leituras e Auth, estimar com emulador/monitoramento. Scheduler futuro deve executar apenas nos horários aprovados, não registrar dados de inatividade. Não prometer entrega ou retorno dos membros. Testes node --test tests/reconnect.test.mjs. Testes de emulador para regras, claims concorrentes e integração ainda necessários.
+
+## 0.2 — alinhamento pós-Connect 1.0
+Base atual f531e6db, preserva Quick Start/Discover/Daily/Local e diagnóstico remoto desligado. Flag de interface Reconnect desligada; não exibe opção para novas adesões nem permite ativação pelo handler, mas permite revogar eventual adesão existente. Regras propostas ainda não implantadas; não alterar privacidade pública antes de revisão. Cache v2-54 apenas nesta branch. Validação de hash de token, frescor de registro, config revalidada com limite e janela rechecadas antes do envio. Teste de emulador usa regras reais copiadas para projeto demo, Auth e Firestore isolados; FCM simulado. Não afirma entrega, autorização de release, TTL efetivo ou IAM de produção. A chave de consentimento em rules é uma proposta, não substitui controle server-side. Nenhum scheduler ou exportação de função foi adicionado. Homologação real de Connect ainda bloqueia piloto.
+
+Proposta de aviso para revisão: "Se você optar pelos lembretes Reconnect, poderemos enviar até dois avisos editoriais semanais aos aparelhos autorizados da sua conta. Não monitoramos seu tempo de inatividade. Mantemos registros de tentativa para evitar duplicação; você pode desativar os lembretes nas configurações." Prazo e fundamento de retenção precisam decisão antes da publicação.
+
+## Agendamento preparado após o teste de entrega do Connect 1.0.1
+
+O envio convencional com o app fechado foi confirmado em aparelho real. A branch foi alinhada ao Connect 1.0.1. A função hobbyHubReconnect está preparada para terça e quinta às 18h no horário de Brasília, com uma instância e zero novas tentativas pelo agendador. Os dias e a janela de 30 minutos são verificados pelo motor, que deduplica por conta e data.
+
+A função exige o interruptor HOBBYHUB_RECONNECT_ENABLED e um documento administrativo privado em artifacts/hubbyhub-98c71/reconnectConfig/rollout. Os campos são enabled (booleano), uids (até 20 identificadores de contas convidadas) e expiresAt (timestamp futuro). O teste mantém a função e a interface desligadas por padrão. Cada execução revalida a configuração e as preferências, a autorização adulta vigente, a conta ativa e os aparelhos antes do envio. Os logs registram apenas contagens. A configuração e os registros de tentativa são inacessíveis ao cliente.
+
+Antes do piloto real, preparar a identidade dedicada hobbyhub-reconnect com as permissões necessárias para leitura de Authentication e Firestore, transações de tentativas e FCM. Confirmar a publicação das regras da preferência, a retenção das tentativas com purgeAt e a rota de revogação. Cadastrar somente os convidados que aceitaram participar. Ativar a preferência por escolha individual e conferir o aceite FCM e a entrega antes de ampliar. A validade curta da prova de maioridade limita quais convidados podem receber cada rodada.
+
+## Abertura da preferência para todos os membros
+
+A interface oferece a opção em Configurar avisos, com estado inicial desligado. O modo administrativo audience=opted-in usa apenas documentos de preferências com pushReconnect=true, em páginas de até 100 registros. O motor valida o caminho de cada documento e reconsulta a preferência, a prova adulta vigente, a conta e os dispositivos antes do envio. Mantém a deduplicação por data, as duas janelas semanais e a expiração das tentativas após 14 dias.
+
+O cronograma da aferição geral é independente. A habilitação dos lembretes exige o interruptor HOBBYHUB_RECONNECT_ENABLED e a configuração privada enabled=true. A desativação de qualquer um dos controles interrompe novas tentativas.

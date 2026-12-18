@@ -38,6 +38,7 @@ const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',
 let automaticPushRenewal,pushCleanup,pushRegistrationState;
 const pushTestEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubPushTest';
 const pushTestClientEnabled=false; // PUSH_TEST_CLIENT_SWITCH — only after authorized deployment
+const reconnectClientEnabled=true; // RECONNECT_CLIENT_SWITCH
 let quickInstallEvent=null,quickInstalled=false,quickInstallHelp=false;
 const quickChoiceKey=uid=>pushDeviceKey(uid)+':choice';
 function quickRead(key){try{return localStorage.getItem(key)||'';}catch{return '';}}
@@ -1734,6 +1735,11 @@ function renderMobilePushCategories(){
    data-action="toggle-mobile-push-category" data-id="${id}" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>${esc(label)} · ${enabled?'Ligado':'Desligado'}</button>`;
  }).join('');
 }
+function renderReconnectPreference(){
+ const enabled=state.notificationSettings.pushReconnect===true;
+ if(!reconnectClientEnabled&&!enabled)return '';
+ return `<section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Receba até dois lembretes por semana com a maioridade confirmada. Você pode desligar a qualquer momento. Seu tempo de inatividade não é monitorado.</p><button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${enabled}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${enabled?'Ligado':'Desligado'}</button>${!reconnectClientEnabled?'<p class="mini muted">Piloto indisponível. Você ainda pode desativar sua preferência.</p>':''}</section>`;
+}
 function renderNotificationSettings(){
  const groupNames=new Map(state.groups.map(group=>[group.id,group.name]));
  const muted=[...state.mutedCommunityIds].map(id=>({id,name:String(groupNames.get(id)||'Comunidade indisponível')}));
@@ -1746,6 +1752,7 @@ function renderNotificationSettings(){
  <section class="form-stack mobile-push-categories" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
  <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
  ${renderMobilePushCategories()}</section>
+ ${renderReconnectPreference()}
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
  ${Object.entries(notificationCategories).map(([id,label])=>{
    const enabled=state.notificationSettings[id]!==false;
@@ -7534,6 +7541,18 @@ async function onAction(btn) {
   case 'quick-hide-install':quickWrite('hobbyhub-install-card','hidden');render();return;
   case 'quick-later-push':if(me()&&!currentPushDevice(me())&&pushChoice(me())!=='off')quickWrite(quickChoiceKey(me()),'later');render();return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
+  case 'toggle-reconnect':await attempt(async()=>{
+    const user=state.user,uid=me();
+    if(!uid||!pushSessionActive(user)||!state.notificationSettingsLoaded||state.modal!=='notification-settings')return;
+    const enable=state.notificationSettings.pushReconnect!==true;
+    if(enable&&!reconnectClientEnabled)return;
+    const target=ref('members',uid,'notificationSettings','main');
+    await firebase.runTransaction(db,async transaction=>{
+      await transaction.get(target);
+      if(!pushSessionActive(user)||state.modal!=='notification-settings')return;
+      transaction.set(target,{pushReconnect:enable},{merge:true});
+    });
+  });return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
     if(!uid||!state.notificationSettingsLoaded||state.modal!=='notification-settings'||!Object.hasOwn(mobilePushCategories,id))return;
