@@ -1,5 +1,5 @@
 // Synthetic-only aggregation. No Firebase, credentials, network, or file ingestion.
-import { buildInsights } from './insights-report.mjs';
+import { buildInsights } from './insights-core.mjs';
 
 const DAY = 86400000;
 const MAX_MEMBERS = 10000;
