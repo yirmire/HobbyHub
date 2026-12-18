@@ -2070,6 +2070,11 @@ function dailyConversationPrompt(at=now()){
  const day=Math.floor((at-3*3600000)/86400000);
  return dailyConversationPrompts[((day%dailyConversationPrompts.length)+dailyConversationPrompts.length)%dailyConversationPrompts.length];
 }
+function homeLocalCity(){
+ const label=typeof state.profile?.location==='string'?state.profile.location.trim():'';
+ const key=cityKey(label);
+ return key&&!['brasil','online','a combinar','a definir','nao informado','nao informada','remoto','virtual'].includes(key)?label:'';
+}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
  const suggestions=homeDiscoverSuggestions();
@@ -2081,7 +2086,8 @@ function renderHomeDiscovery(){
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
  ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
- <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div></section>`;
+ <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
+ ${homeLocalCity()?`<article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais na cidade informada no seu perfil: ${esc(homeLocalCity())}.</p></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article>`:'<article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Se quiser, informe sua cidade no perfil para explorar encontros locais. Não usamos GPS nesta funcionalidade.</p></div><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar perfil</button></article>'}</section>`;
 }
 
 function renderHome() {
@@ -6828,8 +6834,11 @@ async function onAction(btn) {
   case 'tab':setTab(btn.dataset.tab);return;
   case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
   case 'home-recommended-events':
+  case 'home-local-events':
     if(me()&&state.profile&&state.tab==='home'){
-      state.eventFilter='recommended';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='';state.eventCityFilter='';state.eventFiltersOpen=false;state.eventAgendaView='list';setTab('events');
+      const local=action==='home-local-events';
+      if(local&&!homeLocalCity())return;
+      state.eventFilter=local?'upcoming':'recommended';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat=local?'in-person':'';state.eventCityFilter=local?'mine':'';state.eventFiltersOpen=local;state.eventAgendaView='list';setTab('events');
     }return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;

@@ -9,3 +9,7 @@ Base main 4046f9ed. O objetivo é tornar útil a primeira visita sem depender de
 
 ## 0.2 — continuidade de conversa e participação
 Daily abre o compositor com a pergunta editorial em contexto de leitura, sem inserir texto, enviar publicação, ignorar a confirmação de rascunho ou mudar seu destino. O contexto é descartado ao fechar o compositor e não persistido. A ideia é fixada ao abrir, mesmo se o dia virar durante a escrita. Atalho de eventos usa a agenda recomendada existente e limpa filtros antigos. Convite para ajudar a construir a HobbyHub abre o formulário de feedback existente; não concede status Founders, não cria outro fluxo de dados e não envia automaticamente. Ações somente voluntárias.
+
+## 0.3 — Local e revisão de interface
+HobbyHub Local direciona para agenda existente de próximos eventos presenciais filtrados pela cidade já declarada no perfil. Cidade genérica não é tratada como localização; edição é opcional. Sem GPS, novos registros ou inferência de distância. A lista não promete que existam eventos. Reforça contraste dos componentes novos, área de toque e quebra de linha. Teste unitário de filtros e estado vazio.
+A suíte de navegador isolada testa os componentes reais do app (inicialização Firebase e service worker desativadas no harness), usando dados fictícios e sem conexões externas. Não é teste de ponta a ponta do ambiente autenticado nem auditoria de acessibilidade integral.

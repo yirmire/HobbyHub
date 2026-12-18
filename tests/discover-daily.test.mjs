@@ -56,3 +56,18 @@ test('Daily composer context only accepts editorial prompts, not supplied arbitr
  run("openModal('compose');");
  assert.equal(run('postComposer.dailyPrompt'),'');
 });
+
+test('Local uses declared city and existing in-person agenda only; unknown city is optional',async()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte'],location:'Brasil'};state.tab='home';setTab=tab=>state.tab=tab;");
+ assert.equal(run('homeLocalCity()'),'');
+ assert.doesNotMatch(run('renderHomeDiscovery()'),/data-action="home-local-events"/);
+ await run("onAction({dataset:{action:'home-local-events'}})");
+ assert.equal(run('state.tab'),'home');
+ run("state.profile.location='Nova Friburgo, RJ';state.eventHobby='old';state.eventSearch='old';");
+ assert.match(run('renderHomeDiscovery()'),/Nova Friburgo, RJ/);
+ await run("onAction({dataset:{action:'home-local-events'}})");
+ assert.equal(run('state.tab'),'events');assert.equal(run('state.eventFilter'),'upcoming');
+ assert.equal(run('state.eventFormat'),'in-person');assert.equal(run('state.eventCityFilter'),'mine');
+ assert.equal(run('state.eventHobby'),'');assert.equal(run('state.eventSearch'),'');
+});
