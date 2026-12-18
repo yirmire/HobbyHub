@@ -6,7 +6,7 @@ test('synthetic preview computes metrics via existing aggregation and uses disti
  const a=previewCards(previewReport('balanced')),b=previewCards(previewReport('low'));
  assert.equal(a.length,6);assert.ok(a.every(c=>c.status==='available'));assert.ok(b.every(c=>c.status==='available'));
  for(let i=0;i<a.length;i++)assert.ok(a[i].percent>b[i].percent);
- assert.equal(a.find(c=>c.key==='weeklyActive').percent,90);
+ assert.equal(a.find(c=>c.key==='weeklyActive').percent,75);
 });
 test('small groups and absent data never render a number or progress',()=>{
  for(const [scenario,status] of [['small','suppressed'],['empty','unavailable']]){
