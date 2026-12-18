@@ -41,7 +41,21 @@ export function pushMessage(kind, tag, tokens, {matchId, ttl = 3600} = {}) {
   };
 }
 
-export function createMobilePushSender(db, messaging, project, {ageAccessEnabled=()=>false,ageAccessPilotMembers=()=>null,ageTransitionEnabled=()=>false}={}) {
+// Report only counts and a fixed set of error categories, never recipient/token/message content.
+export function summarizePushResponse(result){
+ const counts={accepted:0,invalid:0,credentials:0,transient:0,other:0};
+ if(!Array.isArray(result?.responses))return counts;
+ for(const response of result.responses){
+   if(response?.success===true){counts.accepted++;continue;}
+   const code=response?.error?.code;
+   if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(code))counts.invalid++;
+   else if(['messaging/mismatched-credential','messaging/third-party-auth-error','messaging/authentication-error','messaging/invalid-apns-credentials'].includes(code))counts.credentials++;
+   else if(['messaging/server-unavailable','messaging/internal-error','messaging/message-rate-exceeded','messaging/device-message-rate-exceeded','messaging/quota-exceeded'].includes(code))counts.transient++;
+   else counts.other++;
+ }
+ return counts;
+}
+export function createMobilePushSender(db, messaging, project, {ageAccessEnabled=()=>false,ageAccessPilotMembers=()=>null,ageTransitionEnabled=()=>false,report=()=>{}}={}) {
   const root = db.collection('artifacts').doc(project);
   const devices = root.collection('mobilePushDevices');
   const member = uid => root.doc('public/data/members/' + uid);
@@ -77,6 +91,7 @@ export function createMobilePushSender(db, messaging, project, {ageAccessEnabled
     }
 
     const sentTokens = new Set();
+    const summary={kind,attempted:0,accepted:0,invalid:0,credentials:0,transient:0,other:0};
     for (const audience of audiences) {
       let cursor;
       do {
@@ -119,10 +134,20 @@ export function createMobilePushSender(db, messaging, project, {ageAccessEnabled
         if (batch.length) {
           const ttl = kind === 'now' ? Math.min(3600, Math.floor((expiresAt - Date.now()) / 1000)) : 3600;
           if (ttl <= 0) return;
-          await messaging.sendEachForMulticast(pushMessage(kind, tag, batch.map(item => item.token), {matchId, ttl}));
+          summary.attempted+=batch.length;
+          try{
+            const result=await messaging.sendEachForMulticast(pushMessage(kind, tag, batch.map(item => item.token), {matchId, ttl}));
+            const counts=summarizePushResponse(result);
+            for(const [key,value] of Object.entries(counts))summary[key]+=value;
+          }catch{
+            summary.other+=batch.length;
+            report({...summary});
+            throw Error('FCM multicast failed');
+          }
         }
         cursor = page.docs.length === 100 ? page.docs.at(-1) : null;
       } while (cursor);
     }
+    report({...summary});
   };
 }

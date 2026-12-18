@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMobilePushSender, deliverNewNowNotices, pushMessage } from '../functions/mobile-push.mjs';
+import { createMobilePushSender, deliverNewNowNotices, pushMessage, summarizePushResponse } from '../functions/mobile-push.mjs';
 
 test('push payload uses a generic lock-screen notice and opens the notification inbox', () => {
   const payload = pushMessage('direct', 'direct-thread', ['device-token']);
@@ -150,4 +150,9 @@ test('mobile category preferences affect only their matching notifications and d
   }
   preferences = { interactions:false, pushFeed:true };
   assert.equal(await delivery('post'), false);
+});
+
+test('FCM response is classified without exposing token, message, or recipient',()=>{
+ const response={responses:[{success:true,messageId:'secret'},{success:false,error:{code:'messaging/registration-token-not-registered',message:'secret'}},{success:false,error:{code:'messaging/third-party-auth-error'}},{success:false,error:{code:'messaging/server-unavailable'}},{success:false,error:{code:'arbitrary-secret'}}]};
+ assert.deepEqual(summarizePushResponse(response),{accepted:1,invalid:1,credentials:1,transient:1,other:1});
 });

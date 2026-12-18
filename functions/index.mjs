@@ -394,6 +394,7 @@ const pushRoot = 'artifacts/' + project + '/';
 const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{
   ageAccessEnabled:()=>ageAccessChecksEnabled.value(),
   ageTransitionEnabled:()=>ageTransitionChecksEnabled.value(),
+  report:summary=>{if(summary.kind==='direct'||summary.invalid||summary.credentials||summary.transient||summary.other)console.info('mobile-push-result',summary);},
   ageAccessPilotMembers:()=>new Set(kaiLiveMembers.value().split(',').map(value=>value.trim()).filter(Boolean))
 });
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);

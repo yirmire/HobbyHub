@@ -1,3 +1,5 @@
+// Activate updated FCM worker without waiting for every app window to close.
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('notificationclick', event => {
   const match = /^now-match-([a-f0-9]{64})$/.exec(event.notification.tag);
   if (!match) return;
