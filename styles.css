@@ -436,3 +436,14 @@ body:not(.dark){--illustrated-muted:#635f74}
 .email-preparation-copy{display:grid;gap:4px}
 .email-preparation-copy p{margin:0}
 .email-preparation-actions{flex-wrap:wrap;gap:8px;align-items:center}
+
+/* Quick Start uses existing design tokens, localized controls and no external media. */
+.quick-start-card{padding:16px;margin:12px 0;display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.quick-start-card h2{font-size:19px;margin:0}.quick-start-card p,.quick-start-help p{margin:4px 0;line-height:1.5}
+.quick-start-item{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
+.quick-start-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.quick-start-actions .btn,.quick-start-actions .text-action{min-height:44px;white-space:normal}
+.quick-start-help{padding:12px;border:1px solid var(--line);border-radius:12px;flex-basis:100%;font-size:13px;background:var(--panel)}
+.quick-start-card .btn-outline{color:var(--ink);background:var(--panel)}.quick-start-card .btn-soft{background:#5636c7;color:#fff}
+body.dark .quick-start-card .btn-soft{background:#d2c5ff;color:#211935}
+.quick-start-card .btn{transition:transform .15s}
+@media(prefers-reduced-motion:reduce){.quick-start-card .btn{transition:none}}

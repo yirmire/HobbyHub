@@ -36,6 +36,23 @@ const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26
 const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
 const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
 let automaticPushRenewal;
+let quickInstallEvent=null,quickInstalled=false,quickInstallHelp=false;
+const quickChoiceKey=uid=>pushDeviceKey(uid)+':choice';
+function quickRead(key){try{return localStorage.getItem(key)||'';}catch{return '';}}
+function quickWrite(key,value){try{localStorage.setItem(key,value);return true;}catch{return false;}}
+function pushChoice(uid){const value=quickRead(quickChoiceKey(uid));return ['on','off','later'].includes(value)?value:'';}
+function pushPermission(){return typeof Notification==='undefined'?'unsupported':Notification.permission;}
+function pushSessionActive(user){return Boolean(user&&auth?.currentUser===user&&state.user===user&&state.profile&&!state.ageProfileSetup&&(!(ageEntryPilot||state.ageEntryRequired)||state.ageEntryState==='verified_adult_live'));}
+function canRenewPush(uid){const choice=pushChoice(uid);return choice!=='off'&&choice!=='later'&&(choice==='on'||Boolean(currentPushDevice(uid)));}
+function pushDeviceStatus(uid){
+ if(pushChoice(uid)==='off')return currentPushDevice(uid)?'disabled-pending':'disabled';
+ if(!supportsMobilePush())return 'unsupported';
+ if(pushPermission()==='denied')return 'blocked';
+ if(pushPermission()!=='granted')return 'permission';
+ return currentPushDevice(uid)?'registered':'unregistered';
+}
+function standaloneQuickStart(){return quickInstalled||window.matchMedia?.('(display-mode: standalone)')?.matches===true||navigator.standalone===true;}
+
 function currentPushDevice(uid){
  try{return localStorage.getItem(pushDeviceKey(uid))||'';}catch{return '';}
 }
@@ -43,13 +60,55 @@ function supportsMobilePush(){
  return window.location.hostname==='www.hobbyhub.app.br'&&typeof Notification!=='undefined'&&
    Boolean(navigator.serviceWorker)&&typeof PushManager!=='undefined'&&Boolean(globalThis.crypto?.subtle);
 }
+function installQuickControls(){
+ if(standaloneQuickStart())return '<p class="mini muted">A HobbyHub já está instalada neste contexto.</p>';
+ return `<button type="button" class="btn btn-outline btn-small" data-action="quick-install">${quickInstallEvent?'Instalar HobbyHub':'Como instalar no celular'}</button>${quickInstallHelp?`<div class="quick-start-help"><p><strong>Android:</strong> abra no Chrome ou navegador compatível, toque no menu de três pontos e escolha “Instalar app” ou “Adicionar à tela inicial”.</p><p><strong>iPhone:</strong> abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. Depois abra pelo ícone. Se estiver no navegador interno do Instagram ou WhatsApp, abra primeiro no navegador do aparelho.</p><p class="mini muted">A opção pode variar conforme o aparelho. Não é necessário usar uma loja de aplicativos.</p></div>`:''}`;
+}
+async function requestQuickInstall(){
+ const event=quickInstallEvent;
+ if(!event){quickInstallHelp=!quickInstallHelp;render();return;}
+ quickInstallEvent=null;
+ try{await event.prompt();const result=await event.userChoice;quickInstallHelp=result?.outcome!=='accepted';}catch{quickInstallHelp=true;}
+ render();
+}
+function renderQuickStart(){
+ const uid=me();if(!uid||!state.profile)return '';
+ const install=!standaloneQuickStart()&&quickRead('hobbyhub-install-card')!=='hidden';
+ const status=pushDeviceStatus(uid);
+ const offer=!['off','later'].includes(pushChoice(uid))&&status!=='registered';
+ if(!install&&!offer)return '';
+ return `<section class="card quick-start-card" aria-label="Acesso rápido à HobbyHub"><span class="eyebrow">HOBBYHUB QUICK START</span><h2>Leve a HobbyHub com você.</h2>
+ ${install?`<div class="quick-start-item"><div><strong>Abra pelo ícone do celular</strong><p class="mini muted">Instale sem precisar da loja de aplicativos.</p></div><div class="quick-start-actions">${installQuickControls()}<button type="button" class="text-action" data-action="quick-hide-install">Agora não</button></div></div>`:''}
+ ${offer?`<div class="quick-start-item"><div><strong>Não perca boas conexões</strong><p class="mini muted">Receba avisos de mensagens e comunidades. Você pode desligar em Configurar avisos.</p></div><div class="quick-start-actions">${status==='blocked'?'<p class="mini">Notificações bloqueadas. Libere nas configurações do site.</p>':status==='unsupported'?'<p class="mini">No iPhone, instale na tela inicial e abra pelo ícone. Em outros aparelhos, use um navegador compatível.</p>':'<button type="button" class="btn btn-soft btn-small" data-action="enable-mobile-push">Ativar notificações</button>'}<button type="button" class="text-action" data-action="quick-later-push">Agora não</button></div></div>`:''}
+ <button type="button" class="text-action" data-action="notification-settings">Configurar avisos</button></section>`;
+}
+function renderQuickDeviceSettings(){
+ const uid=me(),status=pushDeviceStatus(uid),registered=Boolean(currentPushDevice(uid));
+ const labels={registered:'Aparelho registrado; a entrega ainda depende do sistema e da conexão.',blocked:'Permissão bloqueada no navegador. Abra as configurações do site para permitir notificações.',permission:'Permissão ainda não concedida. Toque em Ativar avisos.',unregistered:'Permissão concedida, mas aparelho ainda não registrado. Ative para concluir.',unsupported:'Notificações indisponíveis neste contexto. No iPhone, abra a HobbyHub instalada na tela inicial.',disabled:'Avisos desativados neste aparelho por sua escolha.','disabled-pending':'Desativação solicitada, mas o registro ainda existe. Conecte-se e tente desativar novamente.'};
+ return `<section class="card quick-start-card" aria-label="Avisos neste aparelho"><strong>Avisos neste aparelho</strong><p role="status" class="mini muted">${labels[status]}</p>
+ <div class="quick-start-actions">${registered?'<button type="button" class="btn btn-outline btn-small" data-action="disable-mobile-push">Desativar avisos</button>':''}${supportsMobilePush()&&!['registered','disabled-pending','blocked'].includes(status)?'<button type="button" class="btn btn-soft btn-small" data-action="enable-mobile-push">Ativar avisos</button>':''}
+ ${status==='registered'?'<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display">Testar aviso local</button>':''}</div>
+ <p class="mini muted">O teste local verifica a exibição no aparelho, não confirma o envio remoto pelo Firebase.</p></section><section class="card quick-start-card"><strong>Instalação no celular</strong>${installQuickControls()}</section>`;
+}
+
 async function enableMobilePush(){
  const user=auth.currentUser;
- if(!user||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
- if(await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
- if(await registerMobilePushDevice(user))showToast('Avisos neste aparelho ativados.');
+ if(!pushSessionActive(user)||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
+ if(pushPermission()==='denied')throw new Error('Permita notificações nas configurações do navegador.');
+ if(pushPermission()!=='granted'&&await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
+ if(!pushSessionActive(user))return;
+ if(!quickWrite(quickChoiceKey(user.uid),'on'))throw new Error('Não foi possível salvar sua preferência neste aparelho.');
+ if(await startMobilePushRegistration(user))showToast('Avisos neste aparelho ativados.');
+}
+function startMobilePushRegistration(user){
+ if(automaticPushRenewal)return automaticPushRenewal.uid===user.uid?automaticPushRenewal.promise:Promise.resolve(null);
+ const renewal={uid:user.uid};
+ automaticPushRenewal=renewal;
+ renewal.promise=registerMobilePushDevice(user).finally(()=>{if(automaticPushRenewal===renewal)automaticPushRenewal=undefined;});
+ return renewal.promise;
 }
 async function registerMobilePushDevice(user){
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return null;
  const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');
  if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
  const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
@@ -57,15 +116,15 @@ async function registerMobilePushDevice(user){
  if(auth.currentUser!==user)return;
  if(!token)throw new Error('Não foi possível registrar este aparelho. Tente novamente.');
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
- if(auth.currentUser!==user)return;
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return;
  const id=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
  const previous=currentPushDevice(user.uid);
  const batch=firebase.writeBatch(db);
  if(previous&&previous!==id)batch.delete(pushDeviceRef(previous));
  batch.set(pushDeviceRef(id),{uid:user.uid,token,updatedAt:firebase.serverTimestamp()});
  await batch.commit();
- if(auth.currentUser!==user)return;
  localStorage.setItem(pushDeviceKey(user.uid),id);
+ if(auth.currentUser!==user)return;
  localStorage.setItem(pushDeviceKey(user.uid)+':renewed',String(Date.now()));
  return worker;
 }
@@ -73,16 +132,19 @@ async function testMobilePushDisplay(){
  if(Notification.permission!=='granted')throw new Error('Permita as notificações nas configurações do aparelho.');
  const user=auth.currentUser;
  if(!user||!supportsMobilePush())return;
- const worker=await registerMobilePushDevice(user);
+ if(!currentPushDevice(user.uid)||!canRenewPush(user.uid))throw new Error('Ative os avisos antes de testar.');
+ const worker=await startMobilePushRegistration(user);
  if(auth.currentUser!==user)return;
  if(!worker?.active||!worker.scope.endsWith('/push/'))throw new Error('O componente de avisos não está ativo neste aparelho. Desative e ative os avisos novamente.');
  await worker.showNotification('HobbyHub',{body:'Aviso local de teste.',tag:'hobbyhub-local-push-test',icon:'./icon-192.png'});
  showToast('Confira se o aviso local apareceu na bandeja do aparelho.');
 }
-async function disableMobilePush(uid){
+async function disableMobilePush(uid,{rememberChoice=true}={}){
+ if(!uid)return;
+ if(rememberChoice&&!quickWrite(quickChoiceKey(uid),'off'))throw new Error('Não foi possível salvar a desativação neste aparelho.');
+ if(automaticPushRenewal?.uid===uid)await automaticPushRenewal.promise.catch(()=>{});
  if(!currentPushDevice(uid))return;
- if(navigator.onLine===false)throw new Error('Conecte-se à internet para desativar os avisos neste aparelho.');
- if(automaticPushRenewal?.uid===uid)await automaticPushRenewal.promise;
+ if(navigator.onLine===false)throw new Error('Conecte-se à internet para concluir a desativação dos avisos neste aparelho.');
  const id=currentPushDevice(uid);
  if(!id)return;
  let timer;
@@ -97,18 +159,11 @@ async function disableMobilePush(uid){
  localStorage.removeItem(pushDeviceKey(uid)+':renewed');
 }
 function renewMobilePush(uid){
- const id=currentPushDevice(uid);
- const user=auth?.currentUser;
- if(!id||user?.uid!==uid||!supportsMobilePush()||Notification.permission!=='granted')return;
+ const id=currentPushDevice(uid),user=auth?.currentUser;
+ if(!pushSessionActive(user)||user.uid!==uid||!canRenewPush(uid)||!supportsMobilePush()||pushPermission()!=='granted'||automaticPushRenewal)return;
  try{
-   const renewed=Number(localStorage.getItem(pushDeviceKey(uid)+':renewed')||0);
-   if(Date.now()-renewed>86400000){
-     const renewal={uid};
-     automaticPushRenewal=renewal;
-     renewal.promise=registerMobilePushDevice(user).catch(()=>{}).finally(()=>{
-       if(automaticPushRenewal===renewal)automaticPushRenewal=undefined;
-     });
-   }
+   const renewed=Number(quickRead(pushDeviceKey(uid)+':renewed')||0);
+   if(!id||Date.now()-renewed>86400000)void startMobilePushRegistration(user).then(()=>{if(pushSessionActive(user))render();}).catch(()=>{});
  }catch{}
 }
 const AUDIO_WEB=window.location.hostname==='www.hobbyhub.app.br';
@@ -1090,6 +1145,7 @@ function renderAuth() {
     </form>
     ${!register&&!recovering?'<div class="auth-switch"><button data-action="forgot-password">Esqueci minha senha</button></div>':''}
     ${!ageEntryPilot||recovering?`<div class="auth-switch">${recovering?'Lembrou da senha?':register?'Já tem uma conta?':'Ainda não faz parte?'} <button data-action="toggle-auth">${register||recovering?'Fazer login':'Cadastre-se grátis'}</button></div>`:''}
+    ${!ageEntryPilot?installQuickControls():''}
     <div class="auth-note">${icon('lock')} <span>Seu e-mail é usado para entrar e recuperar a conta. Sua cidade fica privada e é usada para encontrar a sala local.</span></div>
     <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="./seguranca-etaria.html">Verificação de idade</a><a href="mailto:hobbyhubsuporte@gmail.com">Suporte</a></nav>
     <div class="auth-switch"><button data-action="theme">${icon(state.dark?'sun':'moon')} ${state.dark?'Tema claro':'Tema escuro'}</button></div>
@@ -1633,11 +1689,7 @@ function renderNotificationSettings(){
  <span>${esc(name)}</span><button class="text-action" data-action="restore-community-notices" data-id="${esc(id)}"
  aria-label="Reativar avisos de ${esc(name)}" ${state.busy?'disabled':''}>Reativar avisos</button></div>`).join('');
  return modalWrap('Configurar avisos',`<div class="form-stack">
- <section class="card" style="padding:12px"><strong>Avisos neste aparelho</strong>
- ${supportsMobilePush()?`<p>Receba avisos mesmo com o HobbyHub fechado. Você pode desativar neste aparelho a qualquer momento.</p>
- <button type="button" class="btn btn-soft btn-small" data-action="${currentPushDevice(me())?'disable-mobile-push':'enable-mobile-push'}" ${state.busy?'disabled':''}>${currentPushDevice(me())?'Desativar avisos':'Ativar avisos'}</button>
- ${currentPushDevice(me())?`<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display" ${state.busy?'disabled':''}>Testar aviso neste aparelho</button>`:''}`
- :'<p class="muted">No iPhone, adicione o HobbyHub à tela inicial e abra pelo ícone para ativar os avisos.</p>'}</section>
+ ${renderQuickDeviceSettings()}
  <section class="form-stack mobile-push-categories" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
  <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
  ${renderMobilePushCategories()}</section>
@@ -2040,7 +2092,7 @@ function renderEmailPreparationNotice(){
 }
 function renderHome() {
  const feed=filteredPosts();
- return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
+ return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="explore" data-value="communities">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
@@ -3819,6 +3871,7 @@ function renderProfile() {
  <p>${esc(p.bio||'Um mundo de hobbies para descobrir.')}</p>
  ${profileInterests(p)}
  <div class="toggle-row profile-actions"><button class="btn btn-primary btn-small" data-action="edit-profile">${icon('edit')} Editar perfil</button><button class="circle-btn" data-action="logout" title="Sair da conta" aria-label="Sair">${icon('logout')}</button></div>
+ <div class="quick-start-actions"><button type="button" class="btn btn-outline btn-small" data-action="notification-settings">Configurar avisos e instalação</button></div>
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
@@ -7340,6 +7393,9 @@ async function onAction(btn) {
   case 'notifications':
     if(state.modal!=='notification-settings')state.notificationFilter=notificationItems().some(item=>!isNotificationRead(item))?'unread':'all';
     openModal('notifications');void refreshNowNotices();return;
+  case 'quick-install':await requestQuickInstall();return;
+  case 'quick-hide-install':quickWrite('hobbyhub-install-card','hidden');render();return;
+  case 'quick-later-push':if(me()&&!currentPushDevice(me())&&pushChoice(me())!=='off')quickWrite(quickChoiceKey(me()),'later');render();return;
   case 'enable-mobile-push':await attempt(enableMobilePush);return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
     const uid=me();
@@ -7965,7 +8021,7 @@ async function onAction(btn) {
     return;
   }
   case 'logout':await attempt(async()=>{
-    try{await disableMobilePush(me());}catch{ /* O aparelho pode estar offline. */ }
+    try{await disableMobilePush(me(),{rememberChoice:false});}catch{ /* O aparelho pode estar offline. */ }
     unsubscribeAll();await firebase.signOut(auth);showToast('Você saiu da sua conta. Até logo!');
   });return;
   case 'follow':await attempt(async()=>{
@@ -8310,7 +8366,7 @@ document.addEventListener('toggle',event=>{
  if(id&&section.isConnected)state.openGroupIntroductions=section.open?id:null;
 },true);
 document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState==='visible'){void syncNotificationReads();void refreshNowNotices();}
+ if(document.visibilityState==='visible'){void syncNotificationReads();void refreshNowNotices();if(me())renewMobilePush(me());}
  if(document.visibilityState==='visible'&&state.user){watchPollNotices();watchEventBulletins();scheduleEventOffers();scheduleEventReminderRefresh();loadHomeEventRooms();void loadPersonalHistory();render();}
  void markOpenConversationRead();
 });
@@ -9024,6 +9080,12 @@ document.addEventListener('submit',async(event)=>{
   });return;
   default:return;
  }
+});
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();quickInstallEvent=event;if(!state.boot&&!state.busy)render();
+});
+window.addEventListener('appinstalled',()=>{
+ quickInstalled=true;quickInstallEvent=null;quickInstallHelp=false;if(!state.boot&&!state.busy)render();
 });
 if ('serviceWorker' in navigator) {window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(error=>console.warn('Service Worker:',error)));}
 init();
