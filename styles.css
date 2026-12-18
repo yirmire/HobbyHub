@@ -462,3 +462,7 @@ body.dark .home-discover-section .btn-ghost{color:#f4f0ff;background:#39354c}
 body.dark .home-discover-section .btn-soft{color:#211935;background:#d2c5ff}
 .home-discover-section .btn:focus-visible,.home-discover-section .text-action:focus-visible{outline:3px solid #7048ec;outline-offset:3px}
 body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-section .text-action:focus-visible{outline-color:#d2c5ff}
+
+/* Change foreground and background together on theme switch. */
+.home-discover-section .btn{transition:transform .15s}
+@media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}

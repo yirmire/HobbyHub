@@ -58,6 +58,9 @@ try{
      return {label:button.textContent.trim(),ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};
     });
    });
+   // Color pairs must switch atomically, not interpolate against the new text color.
+   const transitions=await section.locator('.btn').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).transitionProperty));
+   for(const property of transitions)assert.ok(property.split(',').every(value=>['transform','none'].includes(value.trim())),'Unexpected button color transition: '+property);
    assert.ok(contrast.length>=4);
    for(const entry of contrast)assert.ok(entry.ratio>=4.5,'Low button contrast '+viewport.width+' dark='+dark+' '+entry.label+' '+entry.ratio);
 
