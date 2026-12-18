@@ -1,5 +1,5 @@
 /* Cache apenas dos arquivos públicos da interface. Dados de usuários nunca entram aqui. */
-const CACHE = 'hobbyhub-shell-v2-45';
+const CACHE = 'hobbyhub-shell-v2-46';
 const ASSETS = ['./', './index.html', './termos.html', './privacidade.html', './styles.css', './app.js', './favicon.svg', './manifest.webmanifest', './brand/logo.svg', './brand/logo-light.svg', './brand/symbol.svg', './brand/symbol-light.svg', './brand/now-neon.png', './brand/HH-CONNECTIONS-01.webp', './brand/HH-PASSIONS-01.webp', './brand/HH-DISCOVERY-01.webp', './brand/HH-COMMUNITY-01.webp', './brand/HH-NOW-01.webp'];
 ASSETS.push('./seguranca-etaria.html','./seguranca-etaria.css');
 ASSETS.push('./idade-inscricao-previa.html','./idade-inscricao-previa.js');

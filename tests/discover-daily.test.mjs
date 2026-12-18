@@ -71,3 +71,14 @@ test('Local uses declared city and existing in-person agenda only; unknown city 
  assert.equal(run('state.eventFormat'),'in-person');assert.equal(run('state.eventCityFilter'),'mine');
  assert.equal(run('state.eventHobby'),'');assert.equal(run('state.eventSearch'),'');
 });
+
+test('discovery agenda hides cancellations, blocked organizers and muted groups; personal agenda preserves records',()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={name:'Teste',hobbies:['Arte']};state.blockedIds=['blocked'];state.mutedCommunityIds=new Set(['muted']);state.events=[{id:'good',title:'Oficina disponível',hobby:'Arte',date:'2099-01-02',createdBy:'host'},{id:'cancelled',title:'Oficina cancelada',hobby:'Arte',date:'2099-01-02',cancelled:true,attendees:['me']},{id:'blocked',title:'Oficina bloqueada',hobby:'Arte',date:'2099-01-02',createdBy:'blocked',attendees:['me']},{id:'muted',title:'Oficina silenciada',hobby:'Arte',date:'2099-01-02',groupId:'muted'}]");
+ for(const filter of ['upcoming','recommended']){
+  const html=run("state.eventFilter='"+filter+"';renderEvents(new Date(2099,0,1,10))");
+  assert.match(html,/Oficina disponível/);assert.doesNotMatch(html,/Oficina cancelada|Oficina bloqueada|Oficina silenciada/);
+ }
+ const personal=run("state.eventFilter='mine';renderEvents(new Date(2099,0,1,10))");
+ assert.match(personal,/Oficina cancelada/);assert.match(personal,/Oficina bloqueada/);
+});

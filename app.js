@@ -2268,7 +2268,7 @@ function groupConversationEmpty(group,joined){
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
  const current=`${localDateKey(date)} ${date.toTimeString().slice(0,5)}`;
- const next=state.events.filter(event=>event.groupId===group.id&&!event.cancelled&&event.date&&eventScheduleKey(event)>=current)
+ const next=state.events.filter(event=>event.groupId===group.id&&eventDiscoverable(event)&&event.date&&eventScheduleKey(event)>=current)
    .sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b)))[0];
  const schedule=next?viewerEventSchedule(next):null;
  const summary=groupPreviewPostText(post);
@@ -3093,6 +3093,10 @@ function renderSavedEventSearches(){
  </form>`:'<p class="mini muted">Selecione filtros na agenda para salvar uma busca.</p>'}
  </div>`);
 }
+// Discovery only: do not hide cancellations from members' personal history.
+function eventDiscoverable(event){
+ return event.cancelled!==true&&!state.blockedIds.includes(event.createdBy)&&!state.mutedCommunityIds.has(event.groupId);
+}
 function renderEvents(now=new Date()) {
  const day=localDateKey(now);
  const time=now.toTimeString().slice(0,5);
@@ -3108,14 +3112,15 @@ function renderEvents(now=new Date()) {
  const query=norm(state.eventSearch);
  const communities=new Map(state.groups.map(group=>[group.id,group]));
  const interests=new Set((state.profile?.hobbies||[]).map(hobby=>norm(hobby).trim()).filter(Boolean));
- const hobbies=[...new Set(state.events.map(event=>event.hobby).filter(hobby=>typeof hobby==='string'&&hobby))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const eventGroups=[...new Set(state.events.map(event=>event.groupId))].map(id=>communities.get(id)).filter(Boolean)
+ const agendaSource=['upcoming','recommended'].includes(eventFilter)?state.events.filter(eventDiscoverable):state.events;
+ const hobbies=[...new Set(agendaSource.map(event=>event.hobby).filter(hobby=>typeof hobby==='string'&&hobby))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const eventGroups=[...new Set(agendaSource.map(event=>event.groupId))].map(id=>communities.get(id)).filter(Boolean)
    .sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt-BR'));
  const cityFilter=state.eventCityFilter;
  const search={...currentEventSearch(),query};
  const city=cityFilter==='mine'?cityKey(myLocation()):cityFilter.slice(5);
  const cityOptions=new Map();
- for(const event of state.events){
+ for(const event of agendaSource){
    if(eventFormat(event)==='online')continue;
    const label=String(event.city||communities.get(event.groupId)?.location||'').trim();
    const key=cityKey(label);
@@ -3125,7 +3130,7 @@ function renderEvents(now=new Date()) {
  const sortedCities=[...cityOptions].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
  const filterCount=[state.eventHobby,state.eventCommunity,state.eventFormat,cityFilter].filter(Boolean).length;
  const filtering=Boolean(query||filterCount);
- const events=state.events.filter(event=>{
+ const events=agendaSource.filter(event=>{
    const schedule=viewerEventSchedule(event);
    const group=communities.get(event.groupId);
    if(!eventMatchesSearch(event,search,group))return false;

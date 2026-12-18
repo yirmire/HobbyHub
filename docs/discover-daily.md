@@ -13,3 +13,16 @@ Daily abre o compositor com a pergunta editorial em contexto de leitura, sem ins
 ## 0.3 — Local e revisão de interface
 HobbyHub Local direciona para agenda existente de próximos eventos presenciais filtrados pela cidade já declarada no perfil. Cidade genérica não é tratada como localização; edição é opcional. Sem GPS, novos registros ou inferência de distância. A lista não promete que existam eventos. Reforça contraste dos componentes novos, área de toque e quebra de linha. Teste unitário de filtros e estado vazio.
 A suíte de navegador isolada testa os componentes reais do app (inicialização Firebase e service worker desativadas no harness), usando dados fictícios e sem conexões externas. Não é teste de ponta a ponta do ambiente autenticado nem auditoria de acessibilidade integral.
+
+## 0.4 — correção de descoberta e checklist de release
+CI anterior e00d0370: Chromium 50303458053 e regressão 50303458039 aprovados. Revisão identificou que a agenda de descoberta ainda incluía organizadores bloqueados e comunidades silenciadas, e a aba Próximos também podia incluir cancelamentos. Corrigido para Próximos/Para você, opções derivadas de filtro e prévia de próximo encontro da comunidade. Histórico, salvos, eventos confirmados e demais abas não foram alterados para preservar informação operacional. Usa estado de bloqueio/silenciamento existente; não é regra de autorização nem garante bloqueio bilateral. Não há novos listeners nem mudanças Firebase.
+
+Antes da publicação:
+- [ ] CI unitário e Chromium verdes no commit final, sem regressões.
+- [ ] Revisão manual desktop/mobile com teclado e dispositivo real; avaliar fluxo autenticado, tema escuro, textos e links.
+- [ ] Confirmar regras/versão de produção e ensaio de conta autorizada em ambiente permitido; verificar que age-entry, Now e encerramento permanecem intocados.
+- [ ] Confirmar revisão de privacidade das prévias existentes e limitação do bloqueio (cliente, não controle de acesso).
+- [ ] Autorizar release explicitamente e confirmar configuração de GitHub Pages; registrar SHA de retorno 4046f9ed (revalidar main antes de merge). Se regressão, reverter commit de merge e incrementar cache shell, evitando mudanças de regras ou dados.
+- [ ] Após aprovação e publicação, verificar carregamento PWA, navegação, fluxo de rascunho e agenda. Coletar feedback voluntário pelo canal existente; não ativar Insights real para medir o piloto sem os gates próprios.
+
+PR separado de Insights (#224), Founders (#226) e Now (#219). Nenhum lançamento ou mudança na produção até aprovação.
