@@ -2077,10 +2077,11 @@ function renderHomeDiscovery(){
  return `<section class="home-discover-section" aria-labelledby="home-discover-title">
  <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2><button type="button" class="text-action" data-action="home-discover">Explorar comunidades ${icon('arrow')}</button></div>
  <div class="home-discover-grid">
- <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="compose">Criar publicação</button></article>
+ <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="daily-compose">Responder à ideia do dia</button></article>
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
  ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
- </article></div></section>`;
+ </article></div>
+ <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div></section>`;
 }
 
 function renderHome() {
@@ -5825,9 +5826,10 @@ function renderModal() {
  </div>`);
  return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
  ${target}
+ ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">Ideia do dia</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
- <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
+ <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':postComposer?.dailyPrompt&&!state.composingGroup&&!recap?'aria-describedby="daily-compose-context"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
  ${renderPostGalleryFields()}
  ${sharedMediaFields({},false)}
  <div class="field-grid"><div class="field"><label>Seu interesse</label>${topicSelect(state.composingGroup?group?.hobby:(state.topic==='Todos'?'Arte':state.topic))}</div><div class="field"><label>Formato</label><select class="select" name="format"><option value="text">Post simples</option><option value="highlight">Post em destaque</option></select></div></div>
@@ -6123,10 +6125,10 @@ function savePostDraft(form){
    if(JSON.stringify(previous)!==JSON.stringify(next))localStorage.setItem(key,JSON.stringify({...next,updatedAt:now()}));
  }catch{}
 }
-function openPostComposer(){
+function openPostComposer(dailyPrompt=''){
  const key=postDraftKey();
  state.pendingPostDraft=readPostDraft(key)?key:null;
- openModal('compose');
+ openModal('compose',dailyPrompt);
 }
 function restoreDrafts(){
  document.querySelectorAll('form[data-draft]').forEach(f=>{
@@ -6282,9 +6284,9 @@ function closeModal(){
  state.composingRecapId=null;
  clearContentLink();
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
-function openModal(name){
+function openModal(name,dailyPrompt=''){
  state.drafts.clear();
- postComposer=name==='compose'?{files:{}}:null;
+ postComposer=name==='compose'?{files:{},dailyPrompt:dailyConversationPrompts.includes(dailyPrompt)?dailyPrompt:''}:null;
  state.modal=name;render();
 }
 function setTab(tab){
@@ -6825,6 +6827,10 @@ async function onAction(btn) {
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
   case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
+  case 'home-recommended-events':
+    if(me()&&state.profile&&state.tab==='home'){
+      state.eventFilter='recommended';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='';state.eventCityFilter='';state.eventFiltersOpen=false;state.eventAgendaView='list';setTab('events');
+    }return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;
   case 'feed':state.feed=btn.dataset.value;render();return;
@@ -7039,6 +7045,9 @@ async function onAction(btn) {
     render();
     return;
   case 'retry-event-room':await loadEventRoom(true);return;
+  case 'daily-compose':
+    if(!me()||!state.profile||state.tab!=='home')return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(dailyConversationPrompt());return;
   case 'compose':state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer();return;
   case 'continue-post-draft':
   case 'discard-post-draft':{

@@ -21,7 +21,7 @@ test('home section is gated, escapes names, and uses existing explicit actions',
  const run=context();assert.equal(run('renderHomeDiscovery()'),'');
  run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.groupsLoaded=true;state.homeBlocksLoaded=true;state.groups=[{id:'x',name:'<img src=x>',hobby:'Arte',members:[]}]");
  let html=run('renderHomeDiscovery()');
- assert.match(html,/data-action="compose"/);assert.match(html,/data-action="view-group"/);assert.match(html,/data-preview="true"/);
+ assert.match(html,/data-action="daily-compose"/);assert.match(html,/data-action="view-group"/);assert.match(html,/data-preview="true"/);
  assert.doesNotMatch(html,/<img src=x>/);assert.match(html,/&lt;img src=x&gt;/);
  run('state.profile.hobbies=[]');html=run('renderHomeDiscovery()');assert.match(html,/data-action="edit-profile"/);
 });
@@ -29,4 +29,30 @@ test('home discovery clears stale search and preserves standard navigation',asyn
  const run=context();run("state.user={uid:'me'};state.profile={hobbies:[]};state.search='old';state.exploreCommunityHobby='old';setTab=tab=>state.tab=tab;");
  await run("onAction({dataset:{action:'home-discover'}})");
  assert.equal(run('state.tab'),'explore');assert.equal(run('state.exploreView'),'communities');assert.equal(run('state.search'),'');assert.equal(run('state.exploreCommunityHobby'),'');
+});
+
+test('Daily opens an explicit prompt without writing or changing the saved draft',async()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.tab='home';state.composingGroup='old';state.composingIntroduction=true;state.composingRecapId='old';openPostComposer=(prompt)=>{state.testPrompt=prompt;};");
+ await run("onAction({dataset:{action:'daily-compose'}})");
+ assert.equal(run('state.testPrompt'),run('dailyConversationPrompt()'));
+ assert.equal(run('state.composingGroup'),null);
+ assert.equal(run('state.composingIntroduction'),false);
+ assert.equal(run('state.composingRecapId'),null);
+});
+test('event discovery opens existing recommended agenda without stale filters',async()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.tab='home';state.eventSearch='old';state.eventHobby='old';state.eventCommunity='old';state.eventFormat='online';state.eventCityFilter='mine';state.eventAgendaView='week';setTab=tab=>state.tab=tab;");
+ await run("onAction({dataset:{action:'home-recommended-events'}})");
+ assert.equal(run('state.tab'),'events');assert.equal(run('state.eventFilter'),'recommended');
+ assert.equal(run('[state.eventSearch,state.eventHobby,state.eventCommunity,state.eventFormat,state.eventCityFilter].join("")'),'');
+ assert.equal(run('state.eventAgendaView'),'list');
+});
+test('Daily composer context only accepts editorial prompts, not supplied arbitrary text',()=>{
+ const run=context();run("render=()=>{};openModal('compose','<script>');");
+ assert.equal(run('postComposer.dailyPrompt'),'');
+ run("openModal('compose',dailyConversationPrompt());");
+ assert.equal(run('postComposer.dailyPrompt'),run('dailyConversationPrompt()'));
+ run("openModal('compose');");
+ assert.equal(run('postComposer.dailyPrompt'),'');
 });
