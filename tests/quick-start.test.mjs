@@ -49,3 +49,11 @@ test('manifest uses existing PNG icons and standalone display',()=>{
  const manifest=JSON.parse(readFileSync(new URL('../manifest.webmanifest',import.meta.url),'utf8'));
  assert.equal(manifest.display,'standalone');for(const size of [192,512]){const icon=manifest.icons.find(x=>x.sizes===size+'x'+size);assert.ok(icon);const bytes=readFileSync(new URL('../'+icon.src,import.meta.url));assert.equal(bytes.readUInt32BE(16),size);assert.equal(bytes.readUInt32BE(20),size);}
 });
+
+test('offline opt-out retries removal only for same active account after reconnect',async()=>{
+ const {run,ctx,values}=context();
+ values.set('hobbyhub-push-device:fixture:choice','off');values.set('hobbyhub-push-device:fixture','device');ctx.navigator.onLine=false;
+ run("renewMobilePush('fixture')");assert.equal(run('Boolean(pushCleanup)'),false);
+ ctx.navigator.onLine=true;run("firebase={doc:()=>null,deleteDoc:async()=>{state.calls++;}};renewMobilePush('fixture')");await run('pushCleanup.promise');
+ assert.equal(run('state.calls'),1);assert.equal(run("pushChoice('fixture')"),'off');assert.equal(run("currentPushDevice('fixture')"),'');
+});
