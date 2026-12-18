@@ -86,3 +86,24 @@ export function reconnectFirestorePorts({db,projectId,accountFor,config,send,clo
   }
  };
 }
+
+export function createReconnectScheduleHandler({
+  db, projectId, accountFor, send, enabled, report = () => {}, clock = Date.now
+}){
+  const ports = reconnectFirestorePorts({
+    db, projectId, accountFor, send, clock,
+    config: async () => {
+      if(enabled() !== true) return null;
+      const snapshot = await db.doc('artifacts/' + projectId + '/reconnectConfig/rollout').get();
+      const config = snapshot.data();
+      const expiresAt = config?.expiresAt?.toMillis?.();
+      if(!validConfig(config) || !Number.isSafeInteger(expiresAt) || expiresAt <= clock()) return null;
+      return config;
+    }
+  });
+  const run = createReconnectRunner({ports,clock});
+  return async () => {
+    if(enabled() !== true) return;
+    report(await run());
+  };
+}

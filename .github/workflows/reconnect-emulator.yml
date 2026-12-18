@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'functions/reconnect.mjs'
+      - 'functions/index.mjs'
       - 'firestore.rules'
       - 'tests/reconnect*.mjs'
       - 'functions/package*.json'

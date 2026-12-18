@@ -8,11 +8,13 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { defineBoolean, defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
 import {createPushTestHandler,createPushTestStore} from './push-test.mjs';
+import {createReconnectScheduleHandler} from './reconnect.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
@@ -38,6 +40,7 @@ const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default:
 const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
 const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: false });
 const nowPushOpen = defineBoolean('HOBBYHUB_NOW_PUSH_OPEN', { default: false });
+const reconnectEnabled=defineBoolean('HOBBYHUB_RECONNECT_ENABLED',{default:false});
 const pushTestEnabled=defineBoolean('HOBBYHUB_PUSH_TEST_ENABLED',{default:false});
 const pushTestMembers=defineString('HOBBYHUB_PUSH_TEST_UIDS',{default:''});
 const kaiTestSecret = defineSecret('HOBBYHUB_KAI_TEST_SECRET');
@@ -394,8 +397,28 @@ const pushRoot = 'artifacts/' + project + '/';
 const sendPush = createMobilePushSender(getFirestore(app), getMessaging(app), project,{
   ageAccessEnabled:()=>ageAccessChecksEnabled.value(),
   ageTransitionEnabled:()=>ageTransitionChecksEnabled.value(),
+  report:summary=>{if(summary.kind==='direct'||summary.invalid||summary.credentials||summary.transient||summary.other)console.info('mobile-push-result',summary);},
   ageAccessPilotMembers:()=>new Set(kaiLiveMembers.value().split(',').map(value=>value.trim()).filter(Boolean))
 });
+const runReconnect = createReconnectScheduleHandler({
+  db: getFirestore(app),
+  projectId: project,
+  accountFor: uid => getAuth(app).getUser(uid),
+  send: payload => getMessaging(app).sendEachForMulticast(payload),
+  enabled: () => reconnectEnabled.value(),
+  report: summary => console.info('hobbyhub-reconnect-result', summary)
+});
+export const hobbyHubReconnect = onSchedule({
+  schedule: '0 18 * * 2,4',
+  timeZone: 'America/Sao_Paulo',
+  region,
+  serviceAccount: 'hobbyhub-reconnect@' + project + '.iam.gserviceaccount.com',
+  retryCount: 0,
+  maxInstances: 1,
+  concurrency: 1,
+  timeoutSeconds: 120
+}, runReconnect);
+
 const pushOnCreate = (path, handler) => onDocumentCreated({ ...pushOptions, document: pushRoot + path }, handler);
 
 export const pushNowMutual = onDocumentWritten({

@@ -35,7 +35,7 @@ let closureView=null;
 const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26TWVbuE8GvSiU2RTJ56jN8dkLs';
 const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
 const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
-let automaticPushRenewal,pushCleanup;
+let automaticPushRenewal,pushCleanup,pushRegistrationState;
 const pushTestEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubPushTest';
 const pushTestClientEnabled=false; // PUSH_TEST_CLIENT_SWITCH — only after authorized deployment
 const reconnectClientEnabled=false; // RECONNECT_CLIENT_SWITCH — enable only after rules and pilot approval
@@ -52,6 +52,7 @@ function pushDeviceStatus(uid){
  if(!supportsMobilePush())return 'unsupported';
  if(pushPermission()==='denied')return 'blocked';
  if(pushPermission()!=='granted')return 'permission';
+ if(pushRegistrationState?.uid===uid&&pushRegistrationState.user===auth?.currentUser&&pushRegistrationState.status==='failed')return 'repair';
  return currentPushDevice(uid)?'registered':'unregistered';
 }
 function standaloneQuickStart(){return quickInstalled||window.matchMedia?.('(display-mode: standalone)')?.matches===true||navigator.standalone===true;}
@@ -87,11 +88,11 @@ function renderQuickStart(){
 }
 function renderQuickDeviceSettings(){
  const uid=me(),status=pushDeviceStatus(uid),registered=Boolean(currentPushDevice(uid));
- const labels={registered:'Aparelho registrado; a entrega ainda depende do sistema e da conexão.',blocked:'Permissão bloqueada no navegador. Abra as configurações do site para permitir notificações.',permission:'Permissão ainda não concedida. Toque em Ativar avisos.',unregistered:'Permissão concedida, mas aparelho ainda não registrado. Ative para concluir.',unsupported:'Notificações indisponíveis neste contexto. No iPhone, abra a HobbyHub instalada na tela inicial.',disabled:'Avisos desativados neste aparelho por sua escolha.','disabled-pending':'Desativação solicitada, mas o registro ainda existe. Conecte-se e tente desativar novamente.'};
+ const labels={registered:'Aparelho registrado; a entrega ainda depende do sistema e da conexão.',blocked:'Permissão bloqueada no navegador. Abra as configurações do site para permitir notificações.',permission:'Permissão ainda não concedida. Toque em Ativar avisos.',unregistered:'Permissão concedida, mas aparelho ainda não registrado. Ative para concluir.',repair:'Não foi possível renovar os avisos neste aparelho. Reconecte e tente reparar o registro.',unsupported:'Notificações indisponíveis neste contexto. No iPhone, abra a HobbyHub instalada na tela inicial.',disabled:'Avisos desativados neste aparelho por sua escolha.','disabled-pending':'Desativação solicitada, mas o registro ainda existe. Conecte-se e tente desativar novamente.'};
  return `<section class="card quick-start-card" aria-label="Avisos neste aparelho"><strong>Avisos neste aparelho</strong><p role="status" class="mini muted">${labels[status]}</p>
  <div class="quick-start-actions">${registered?'<button type="button" class="btn btn-outline btn-small" data-action="disable-mobile-push">Desativar avisos</button>':''}${supportsMobilePush()&&!['registered','disabled-pending','blocked'].includes(status)?'<button type="button" class="btn btn-soft btn-small" data-action="enable-mobile-push">Ativar avisos</button>':''}
- ${status==='registered'?'<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display">Testar aviso local</button>':''}${status==='registered'&&pushTestClientEnabled?'<button type="button" class="btn btn-outline btn-small" data-action="test-mobile-push-remote">Solicitar aviso remoto</button>':''}</div>
- <p class="mini muted">O teste local verifica a exibição no aparelho, não confirma o envio remoto pelo Firebase.</p></section><section class="card quick-start-card"><strong>Instalação no celular</strong>${installQuickControls()}</section>`;
+ ${status==='registered'?'<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display">Testar aviso local</button><button type="button" class="btn btn-outline btn-small" data-action="repair-mobile-push">Reparar registro</button>':''}${status==='registered'&&pushTestClientEnabled?'<button type="button" class="btn btn-outline btn-small" data-action="test-mobile-push-remote">Solicitar aviso remoto</button>':''}</div>
+ <p class="mini muted">O teste local verifica a exibição, não o envio remoto. Para testar com o app fechado, peça a outra conta que envie uma mensagem direta após você sair da tela (sem forçar a parada do navegador).</p></section><section class="card quick-start-card"><strong>Instalação no celular</strong>${installQuickControls()}</section>`;
 }
 
 async function enableMobilePush(){
@@ -108,14 +109,40 @@ function startMobilePushRegistration(user){
  if(automaticPushRenewal)return automaticPushRenewal.uid===user.uid?automaticPushRenewal.promise:Promise.resolve(null);
  const renewal={uid:user.uid};
  automaticPushRenewal=renewal;
- renewal.promise=registerMobilePushDevice(user).finally(()=>{if(automaticPushRenewal===renewal)automaticPushRenewal=undefined;});
+ pushRegistrationState={uid:user.uid,user,status:'checking'};
+ renewal.promise=registerMobilePushDevice(user).then(worker=>{
+   if(pushSessionActive(user)&&worker)pushRegistrationState={uid:user.uid,user,status:'ready'};
+   return worker;
+ }).catch(()=>{
+   if(pushSessionActive(user))pushRegistrationState={uid:user.uid,user,status:'failed'};
+   // Do not expose token, SDK response or device identifier through UI/logs.
+   throw new Error('Não foi possível registrar os avisos. Confira sua conexão e tente reparar o registro.');
+ }).finally(()=>{if(automaticPushRenewal===renewal)automaticPushRenewal=undefined;if(pushSessionActive(user))render();});
  return renewal.promise;
+}
+async function waitForPushWorker(registration,{attempts=40,delay=()=>new Promise(resolve=>setTimeout(resolve,250))}={}){
+ const expectedScope=new URL('/push/',window.location.origin).href;
+ const expectedScript=new URL('/firebase-messaging-sw.js',window.location.origin).href;
+ if(registration?.scope!==expectedScope)throw Error('Escopo de avisos inválido.');
+ for(let attempt=0;attempt<=attempts;attempt++){
+   const active=registration.active;
+   if(active?.state==='activated'&&active.scriptURL===expectedScript)return registration;
+   if(attempt<attempts)await delay();
+ }
+ throw Error('Componente de avisos não ativado.');
+}
+async function repairMobilePush(){
+ const user=auth?.currentUser;
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||!supportsMobilePush()||pushPermission()!=='granted'||pushCleanup)return;
+ if(await startMobilePushRegistration(user))showToast('Registro renovado. Teste uma mensagem com o aplicativo em segundo plano.');
 }
 async function registerMobilePushDevice(user){
  if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return null;
  const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');
  if(!await sdk.isSupported())throw new Error('Seu navegador não oferece notificações em segundo plano.');
- const worker=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./push/'});
+ const registration=await navigator.serviceWorker.register('/firebase-messaging-sw.js',{scope:'/push/',updateViaCache:'none'});
+ const worker=await waitForPushWorker(registration);
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return null;
  const token=await sdk.getToken(sdk.getMessaging(firebase.getApp()),{vapidKey:webPushKey,serviceWorkerRegistration:worker});
  if(auth.currentUser!==user)return;
  if(!token)throw new Error('Não foi possível registrar este aparelho. Tente novamente.');
@@ -128,7 +155,7 @@ async function registerMobilePushDevice(user){
  batch.set(pushDeviceRef(id),{uid:user.uid,token,updatedAt:firebase.serverTimestamp()});
  await batch.commit();
  localStorage.setItem(pushDeviceKey(user.uid),id);
- if(auth.currentUser!==user)return;
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return null;
  localStorage.setItem(pushDeviceKey(user.uid)+':renewed',String(Date.now()));
  return worker;
 }
@@ -139,8 +166,8 @@ async function testMobilePushDisplay(){
  if(!currentPushDevice(user.uid)||!canRenewPush(user.uid))throw new Error('Ative os avisos antes de testar.');
  const worker=await startMobilePushRegistration(user);
  if(auth.currentUser!==user)return;
- if(!worker?.active||!worker.scope.endsWith('/push/'))throw new Error('O componente de avisos não está ativo neste aparelho. Desative e ative os avisos novamente.');
- await worker.showNotification('HobbyHub',{body:'Aviso local de teste.',tag:'hobbyhub-local-push-test',icon:'./icon-192.png'});
+ if(!worker?.active||!worker.scope.endsWith('/push/'))throw new Error('O componente de avisos não está ativo neste aparelho. Repare o registro e tente novamente.');
+ await worker.showNotification('HobbyHub',{body:'Aviso local de teste.',tag:'hobbyhub-local-push-test',icon:window.location.origin+'/icon-192.png'});
  showToast('Confira se o aviso local apareceu na bandeja do aparelho.');
 }
 async function testMobilePushRemote(){
@@ -7539,6 +7566,7 @@ async function onAction(btn) {
       transaction.set(settingsRef,settings,{merge:true});
     });
   });return;
+  case 'repair-mobile-push':await attempt(repairMobilePush);return;
   case 'test-mobile-push-display':await attempt(testMobilePushDisplay);return;
   case 'test-mobile-push-remote':await attempt(testMobilePushRemote);return;
   case 'disable-mobile-push':await attempt(async()=>{

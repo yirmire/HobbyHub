@@ -28,9 +28,9 @@ export function createPushTestHandler({enabled,allowed,verify,store,send,clock=D
  };
 }
 export function createPushTestStore(db,project){
- const root=db.collection('artifacts').doc(project);
- const device=id=>root.doc('mobilePushDevices/'+id);
- const closure=uid=>root.doc('closedAccounts/'+uid);
+ const document=path=>db.doc('artifacts/'+project+'/'+path);
+ const device=id=>document('mobilePushDevices/'+id);
+ const closure=uid=>document('closedAccounts/'+uid);
  function tokenFor(snapshot,uid,id,now){
   const data=snapshot.data(),value=data?.token,updated=data?.updatedAt?.toMillis?.();
   if(data?.uid!==uid||typeof value!=='string'||value.length<32||value.length>4096||!Number.isFinite(updated)||updated>now||updated<=now-60*DAY||createHash('sha256').update(value).digest('hex')!==id)return null;
@@ -39,7 +39,7 @@ export function createPushTestStore(db,project){
  return {
   async claim(uid,id,now){
    if(typeof uid!=='string'||!uidPattern.test(uid)||typeof id!=='string'||!devicePattern.test(id)||!Number.isSafeInteger(now))return {status:'unavailable'};
-   const rate=root.doc('pushTestAttempts/'+uid);
+   const rate=document('pushTestAttempts/'+uid);
    return db.runTransaction(async tx=>{
     const [record,closed,attempt]=await tx.getAll(device(id),closure(uid),rate);
     const value=tokenFor(record,uid,id,now);

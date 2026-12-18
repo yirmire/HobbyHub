@@ -30,7 +30,7 @@ test('store requires own active fresh device with matching hash and rate limits 
  let device={uid:'fixture',token,updatedAt:{toMillis:()=>now-1}},closed=false,attempt;
  const snapshots=()=>[{data:()=>device},{exists:closed},{exists:!!attempt,data:()=>attempt}];
  const root={doc:path=>path};
- const db={collection:()=>({doc:()=>root}),runTransaction:fn=>fn({getAll:async()=>snapshots(),set:(ref,data)=>{attempt=data;}}),getAll:async()=>snapshots().slice(0,2)};
+ const db={doc:path=>root.doc(path.replace('artifacts/demo-push/','')),runTransaction:fn=>fn({getAll:async()=>snapshots(),set:(ref,data)=>{attempt=data;}}),getAll:async()=>snapshots().slice(0,2)};
  const store=createPushTestStore(db,'demo-push');
  assert.equal((await store.claim('other',id,now)).status,'unavailable');
  assert.equal((await store.claim('fixture',deviceId,now)).status,'unavailable');

@@ -55,19 +55,19 @@ export function createSocialAccessVerifier({verify,enabled,probe}){
 // recipients with the same server-owned configuration and grant contract.
 export async function loadPushAgeAccess(db,project,enabled,pilotMembers=null,{transitionEnabled=false,now=()=>Date.now()}={}){
   if(!enabled&&!transitionEnabled)return async()=>true;
-  const root=db.collection('artifacts').doc(project);
+  const document=path=>db.doc('artifacts/'+project+'/'+path);
   let configPromise,transitionPromise;
   const cache=new Map();
   return async uid=>{
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid||''))return false;
     // This release only probes the enrolled pilot, never other members.
     if(!transitionEnabled&&pilotMembers&&!pilotMembers.has(uid))return true;
-    if(!configPromise)configPromise=root.doc('ageAccessConfig/rollout').get().then(s=>s.data()||null);
+    if(!configPromise)configPromise=document('ageAccessConfig/rollout').get().then(s=>s.data()||null);
     const config=await configPromise.catch(()=>undefined);
     if(config===undefined)return false;
     const pilotRequired=ageAccessRequiredByConfig(config,uid);
     if(!transitionEnabled&&!pilotRequired)return true;
-    if(transitionEnabled&&!transitionPromise)transitionPromise=root.doc('ageTransitionConfig/rollout').get().then(s=>s.data()||null);
+    if(transitionEnabled&&!transitionPromise)transitionPromise=document('ageTransitionConfig/rollout').get().then(s=>s.data()||null);
     const transition=transitionEnabled?await transitionPromise.catch(()=>undefined):null;
     if(transitionEnabled&&transition===undefined)return false;
     if(!cache.has(uid))cache.set(uid,(async()=>{
@@ -76,14 +76,14 @@ export async function loadPushAgeAccess(db,project,enabled,pilotMembers=null,{tr
         const at=now();
         // Only read a grace marker in the relevant adaptation window.
         const inGrace=validLiveEnrollmentPlan(transition)&&transition.mode==='scheduled'&&at>=transition.newAccountAt&&at<transition.existingDeadline;
-        const grace=inGrace?(await root.doc('ageTransitionGrace/'+uid).get()).data():null;
+        const grace=inGrace?(await document('ageTransitionGrace/'+uid).get()).data():null;
         required=transitionAgeRequired(transition,uid,grace,at);
       }
       if(!required&&transitionEnabled){
-        const closed=await root.doc('closedAccounts/'+uid).get();
+        const closed=await document('closedAccounts/'+uid).get();
         return !closed.exists;
       }
-      const [grant,closed]=await db.getAll(root.doc('ageAccessGrants/'+uid),root.doc('closedAccounts/'+uid));
+      const [grant,closed]=await db.getAll(document('ageAccessGrants/'+uid),document('closedAccounts/'+uid));
       return !closed.exists&&validMirroredGrant(grant.data(),now());
     })());
     return cache.get(uid).catch(()=>false);

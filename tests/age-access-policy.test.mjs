@@ -31,7 +31,7 @@ test('push policy skips private reads when disabled and denies invalid or closed
   let reads=0;
   const docs={'ageAccessConfig/rollout':{mode:'all'},'ageAccessGrants/adult':grant(),'ageAccessGrants/closed':grant(),'closedAccounts/closed':{}};
   const snapshot=path=>({exists:Object.hasOwn(docs,path),data:()=>docs[path]});
-  const db={collection:()=>({doc:()=>({doc:path=>({path,get:async()=>{reads++;return snapshot(path);}})})}),
+  const db={doc:full=>{const path=full.replace('artifacts/project/','');return {path,get:async()=>{reads++;return snapshot(path);}};},
     getAll:async(...refs)=>{reads+=refs.length;return refs.map(ref=>snapshot(ref.path));}};
   const off=await loadPushAgeAccess(db,'project',false);
   assert.equal(await off('any'),true);assert.equal(reads,0);
@@ -69,7 +69,7 @@ test('transition push checks cover non-pilots and reject unknown, closed and exp
     'closedAccounts/closed':{},'ageAccessGrants/adult':proof,'ageAccessGrants/closed':proof};
   const reads=[];
   const snapshot=path=>({exists:Object.hasOwn(docs,path),data:()=>docs[path]});
-  const db={collection:()=>({doc:()=>({doc:path=>({path,get:async()=>{reads.push(path);return snapshot(path);}})})}),
+  const db={doc:full=>{const path=full.replace('artifacts/project/','');return {path,get:async()=>{reads.push(path);return snapshot(path);}};},
     getAll:async(...refs)=>refs.map(ref=>snapshot(ref.path))};
   const disabled=await loadPushAgeAccess(db,'project',true,new Set(['pilot']));
   assert.equal(await disabled('legacy'),true);assert.deepEqual(reads,[]);
