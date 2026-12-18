@@ -57,3 +57,24 @@ test('offline opt-out retries removal only for same active account after reconne
  ctx.navigator.onLine=true;run("firebase={doc:()=>null,deleteDoc:async()=>{state.calls++;}};renewMobilePush('fixture')");await run('pushCleanup.promise');
  assert.equal(run('state.calls'),1);assert.equal(run("pushChoice('fixture')"),'off');assert.equal(run("currentPushDevice('fixture')"),'');
 });
+
+test('repair waits for the correct activated push worker and rejects wrong scope or script',async()=>{
+ const {run}=context();
+ assert.equal(await run("waitForPushWorker({scope:'https://www.hobbyhub.app.br/push/',active:{state:'activated',scriptURL:'https://www.hobbyhub.app.br/firebase-messaging-sw.js'}},{attempts:0}).then(r=>r.scope)"),'https://www.hobbyhub.app.br/push/');
+ await assert.rejects(run("waitForPushWorker({scope:'https://www.hobbyhub.app.br/',active:{}},{attempts:0})"));
+ await assert.rejects(run("waitForPushWorker({scope:'https://www.hobbyhub.app.br/push/',active:{state:'activated',scriptURL:'https://www.hobbyhub.app.br/sw.js'}},{attempts:0})"));
+ assert.equal(await run("(async()=>{const registration={scope:'https://www.hobbyhub.app.br/push/',active:null};return (await waitForPushWorker(registration,{attempts:1,delay:async()=>{registration.active={state:'activated',scriptURL:'https://www.hobbyhub.app.br/firebase-messaging-sw.js'};}})).active.state;})()"),'activated');
+});
+test('failed renewal cannot masquerade as a healthy registered device; repair retains choice',async()=>{
+ const {run,ctx,values}=context();ctx.Notification.permission='granted';
+ values.set('hobbyhub-push-device:fixture:choice','on');values.set('hobbyhub-push-device:fixture','existing');
+ run("registerMobilePushDevice=async()=>{throw Error('private SDK detail');}");
+ await assert.rejects(run('startMobilePushRegistration(auth.currentUser)'),/Não foi possível registrar os avisos/);
+ assert.equal(run("pushDeviceStatus('fixture')"),'repair');
+ assert.doesNotMatch(run('renderQuickDeviceSettings()'),/private SDK detail/);
+ run("registerMobilePushDevice=async()=>true");await run("repairMobilePush()");
+ assert.equal(run("pushDeviceStatus('fixture')"),'registered');
+ values.set('hobbyhub-push-device:fixture:choice','off');
+ run("registerMobilePushDevice=async()=>{state.calls++;return true;}");await run('repairMobilePush()');
+ assert.equal(run('state.calls'),0);assert.equal(run("pushChoice('fixture')"),'off');
+});
