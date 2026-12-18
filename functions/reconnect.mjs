@@ -55,11 +55,12 @@ export function createReconnectRunner({ports,clock=Date.now}){
 export function reconnectFirestorePorts({db,projectId,accountFor,config,send,clock=Date.now}){
  if(typeof projectId!=='string'||!ID.test(projectId)||typeof accountFor!=='function')throw Error('Invalid ports');
  const root=db.collection('artifacts').doc(projectId);
+ const document=path=>db.doc('artifacts/'+projectId+'/'+path);
  return {
   config,send,
   async eligible(uid){
    if(!ID.test(uid))return false;
-   const [settings,grant,closed,protectedAge]=await db.getAll(...['public/data/members/'+uid+'/notificationSettings/main','ageAccessGrants/'+uid,'closedAccounts/'+uid,'adolescentProtection/'+uid].map(path=>root.doc(path)));
+   const [settings,grant,closed,protectedAge]=await db.getAll(...['public/data/members/'+uid+'/notificationSettings/main','ageAccessGrants/'+uid,'closedAccounts/'+uid,'adolescentProtection/'+uid].map(path=>document(path)));
    if(settings.data()?.pushReconnect!==true||closed.exists||protectedAge.exists||!validMirroredGrant(grant.data(),clock()))return false;
    const account=await accountFor(uid);
    return account?.uid===uid&&account.emailVerified===true&&account.disabled===false&&validMirroredGrant(grant.data(),clock());
