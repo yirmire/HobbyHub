@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createDemoStore,createDemoInsightsService,DEMO_PROJECT} from '../experiments/insights/demo-store.mjs';
+import {createDemoDisclosureStore} from '../experiments/insights/demo-disclosure.mjs';
 import {purgeFixtureMember} from '../experiments/insights/demo-maintenance.mjs';
 
 const {GCLOUD_PROJECT:project,FIRESTORE_EMULATOR_HOST:storeHost,FIREBASE_AUTH_EMULATOR_HOST:authHost}=process.env;
@@ -95,6 +96,27 @@ try{
  assert.equal((await service.recordAccess(cred(a),{})).status,403);
  assert.equal((await purgeFixtureMember({db,projectId:project,emulatorHost:storeHost,documentId:FieldPath.documentId()},'fixture-1')).deleted,0);
  console.log('PASS: scoped purge and no recreation after revocation');
+ // A separate disclosure role publishes one coarse immutable synthetic report.
+ const reportClock=Date.parse('2026-12-14T03:00:00Z');
+ const disclosure=createDemoDisclosureStore({db,projectId:project,emulatorHost:storeHost,now:()=>reportClock});
+ const reportInput={source:'synthetic',periodEnd:'2026-12-13',eligible:50,members:25};
+ await policy('fixture-2').update({insightsPublisher:true});
+ await policy('fixture-10').update({insightsAdmin:true});
+ assert.equal(await disclosure.publish('fixture-10',reportInput),false);
+ const published=await Promise.all([disclosure.publish('fixture-2',reportInput),disclosure.publish('fixture-2',reportInput)]);
+ assert.equal(published.filter(Boolean).length,1);
+ assert.equal(await disclosure.publish('fixture-2',{...reportInput,members:35}),false);
+ assert.equal(await disclosure.read('fixture-2',reportInput.periodEnd),null);
+ // This lower-level store checks policy, not Auth. Reenable synthetic identity for read.
+ await auth.updateUser('fixture-10',{disabled:false});
+ const report=await disclosure.read('fixture-10',reportInput.periodEnd);
+ assert.deepEqual(report,{version:1,source:'synthetic',periodEnd:'2026-12-13',metric:'weeklyActive',status:'available',lowerPercent:40,upperPercent:60});
+ await clientDenied(a,'GET','insightsFixtureReleases/2026-12-13');
+ await clientDenied(a,'PATCH','insightsFixtureReleases/2026-12-13',{fields:{status:{stringValue:'available'}}});
+ await policy('fixture-10').update({insightsAdmin:false});
+ assert.equal(await disclosure.read('fixture-10',reportInput.periodEnd),null);
+ console.log('PASS: fixed weekly disclosure, distinct roles, immutable report and client denial');
+
 }finally{
  await db.terminate();await deleteApp(app);
 }
