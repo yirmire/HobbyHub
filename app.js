@@ -210,7 +210,7 @@ const state = {
   chatMode:'community', chatTarget:null, communityReply:null, communityHistoryAnchor:null, communitySearch:null, communitySavedPanel:null, communitySavedCloud:null, communitySavedMigration:null, communityReadSync:null, communityAttentionLimit:25, mobileChatOpen:false, mobileChatOptions:false, directMessageMenu:null, mobileChatListScroll:0, directSearch:null, directLinksLimit:0, directEventLimit:0, allSavedDirect:null, directSavedLimit:0, directSavedIds:null, directSavedUnsub:null, directHistoryAnchor:null, directReply:null, eventChatShares:new Map(), directMessageEditor:null, directReactionPicker:null, selectedPost:null, postEditor:null, commentEditor:null, commentReplyId:null, expandedCommentReplies:new Set(), selectedGroup:null, composingGroup:null, viewUser:null,
   modal:null, modalReturnFocus:null, authMode:'login', busy:false, openingDirect:false, updatingFollow:false, updatingBlock:false, updatingGroup:false, alerts:[], quizMood:null,
   reportTarget:null,
-  groupsLoaded:false,
+  groupsLoaded:false, homeBlocksLoaded:false,
   eventGroupId:null, eventTemplate:null, selectedEvent:null, eventsLoaded:false, eventConflict:null,
   eventReads:new Map(), eventReadsLoaded:false,
   personalHistory:{records:new Map(),loading:false,error:false},
@@ -898,7 +898,7 @@ function startSession() {
   subscribe(col('members',me(),'savedEvents'),snapshot=>{state.savedEventDates=new Map(snapshot.docs.map(doc=>[doc.id,doc.data().savedAt]));},'eventos salvos');
   subscribe(col('members',me(),'following'),(s)=>{state.followingIds=s.docs.map((d)=>d.id);},'pessoas seguidas');
   subscribe(col('members',me(),'blocked'),snapshot=>{
-    state.blockedIds=snapshot.docs.map(doc=>doc.id);
+    state.blockedIds=snapshot.docs.map(doc=>doc.id);state.homeBlocksLoaded=true;
     void refreshWeeklyAnswers();
   },'pessoas bloqueadas');
   subscribe(col('members',me(),'moderation'),snapshot=>{
@@ -982,7 +982,7 @@ async function init() {
       unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;state.ageEntryRequired=false;state.ageTransitionStatus=null;state.ageProfileSetup=null;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
-      state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
+      state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.homeBlocksLoaded=false;state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
       state.profileView='posts';state.personProfileView='posts';
       state.expandedCommentReplies.clear();
       state.savedView='saved';state.savedGroup='';state.savedPostOrder='recent';state.savedPostDates.clear();
@@ -2038,6 +2038,51 @@ function renderEmailPreparationNotice(){
  <div class="toggle-row email-preparation-actions"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email" ${state.changingEmailVerification?'disabled':''}>Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email" ${state.changingEmailVerification?'disabled':''}>Já confirmei</button><button type="button" class="text-action" data-action="dismiss-email-preparation">Agora não</button></div>
  </section>`;
 }
+// Local, explainable discovery: only already-loaded community metadata.
+function homeDiscoverSuggestions(){
+ const uid=me(),profile=state.profile;
+ if(!uid||!profile||!state.groupsLoaded||!state.homeBlocksLoaded)return [];
+ const interests=new Set((Array.isArray(profile.hobbies)?profile.hobbies:[]).filter(h=>typeof h==='string').map(norm).filter(Boolean));
+ const blocked=new Set(state.blockedIds);
+ const seen=new Set();
+ return state.groups.filter(group=>{
+   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||seen.has(group.id))return false;
+   seen.add(group.id);return interests.has(norm(group.hobby));
+ }).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.id.localeCompare(b.id)).slice(0,3);
+}
+const dailyConversationPrompts=Object.freeze([
+ 'Qual hobby você gostaria de experimentar pela primeira vez?',
+ 'O que você aprendeu recentemente fazendo algo que ama?',
+ 'Qual atividade ajuda você a desacelerar?',
+ 'Que dica daria a alguém começando seu hobby?',
+ 'Qual projeto criativo você gostaria de realizar?',
+ 'Que experiência você gostaria de compartilhar com outras pessoas?',
+ 'Qual pequeno progresso no seu hobby merece ser celebrado?',
+ 'Que livro, música ou atividade despertou sua curiosidade?',
+ 'Que habilidade você gostaria de ensinar a alguém?',
+ 'Qual hobby você gostaria de retomar?',
+ 'O que torna uma boa companhia para praticar seu hobby?',
+ 'Qual descoberta você fez esta semana?',
+ 'Que atividade você faria em uma tarde livre?',
+ 'Qual hobby mais surpreendeu você?'
+]);
+function dailyConversationPrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ return dailyConversationPrompts[((day%dailyConversationPrompts.length)+dailyConversationPrompts.length)%dailyConversationPrompts.length];
+}
+function renderHomeDiscovery(){
+ if(!me()||!state.profile)return '';
+ const suggestions=homeDiscoverSuggestions();
+ const hasInterests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
+ return `<section class="home-discover-section" aria-labelledby="home-discover-title">
+ <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2><button type="button" class="text-action" data-action="home-discover">Explorar comunidades ${icon('arrow')}</button></div>
+ <div class="home-discover-grid">
+ <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="compose">Criar publicação</button></article>
+ <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
+ ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
+ </article></div></section>`;
+}
+
 function renderHome() {
  const feed=filteredPosts();
  return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
@@ -2050,6 +2095,7 @@ function renderHome() {
  </div>
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
+ ${renderHomeDiscovery()}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
@@ -6778,6 +6824,7 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
+  case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;
   case 'feed':state.feed=btn.dataset.value;render();return;

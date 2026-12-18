@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+function context(){
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace(/\binit\(\);\s*$/,'');
+ const ctx=vm.createContext({console,Date,URL,URLSearchParams,TextEncoder,Blob,setTimeout,clearTimeout,navigator:{},localStorage:{getItem:()=>null,setItem:()=>{}},window:{addEventListener:()=>{},scrollTo:()=>{},scrollY:0,location:new URL('https://example.test/')},document:{addEventListener:()=>{},getElementById:()=>null}});
+ vm.runInContext(source,ctx,{timeout:2000});return code=>vm.runInContext(code,ctx);
+}
+test('discovery uses matching loaded communities, excludes own and blocked and caps at three',()=>{
+ const run=context();run("state.user={uid:'me'};state.profile={hobbies:['Fotografia']};state.groupsLoaded=true;state.homeBlocksLoaded=true;state.blockedIds=['blocked'];state.groups=[{id:'x',name:'Z',hobby:'FOTOGRAFIA',members:[]},{id:'y',name:'A',hobby:'fotografia',members:[]},{id:'z',name:'B',hobby:'fotografia',members:[]},{id:'w',name:'C',hobby:'fotografia',members:[]},{id:'joined',name:'AA',hobby:'fotografia',members:['me']},{id:'hidden',name:'AB',hobby:'fotografia',members:[],createdBy:'blocked'},{id:'other',name:'AC',hobby:'Música',members:[]}]");
+ assert.equal(run("homeDiscoverSuggestions().map(g=>g.id).join(',')"),'y,z,w');
+ run('state.homeBlocksLoaded=false');assert.equal(run('homeDiscoverSuggestions().length'),0);
+});
+test('home daily prompt changes at Brasília midnight, not every render',()=>{
+ const run=context(),before=Date.parse('2026-12-18T02:59:59Z'),after=before+1000;
+ assert.equal(run('dailyConversationPrompt('+before+')'),run('dailyConversationPrompt('+(before-3600000)+')'));
+ assert.notEqual(run('dailyConversationPrompt('+before+')'),run('dailyConversationPrompt('+after+')'));
+});
+test('home section is gated, escapes names, and uses existing explicit actions',()=>{
+ const run=context();assert.equal(run('renderHomeDiscovery()'),'');
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.groupsLoaded=true;state.homeBlocksLoaded=true;state.groups=[{id:'x',name:'<img src=x>',hobby:'Arte',members:[]}]");
+ let html=run('renderHomeDiscovery()');
+ assert.match(html,/data-action="compose"/);assert.match(html,/data-action="view-group"/);assert.match(html,/data-preview="true"/);
+ assert.doesNotMatch(html,/<img src=x>/);assert.match(html,/&lt;img src=x&gt;/);
+ run('state.profile.hobbies=[]');html=run('renderHomeDiscovery()');assert.match(html,/data-action="edit-profile"/);
+});
+test('home discovery clears stale search and preserves standard navigation',async()=>{
+ const run=context();run("state.user={uid:'me'};state.profile={hobbies:[]};state.search='old';state.exploreCommunityHobby='old';setTab=tab=>state.tab=tab;");
+ await run("onAction({dataset:{action:'home-discover'}})");
+ assert.equal(run('state.tab'),'explore');assert.equal(run('state.exploreView'),'communities');assert.equal(run('state.search'),'');assert.equal(run('state.exploreCommunityHobby'),'');
+});

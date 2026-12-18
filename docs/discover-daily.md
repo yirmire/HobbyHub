@@ -1,0 +1,8 @@
+# Discover & Daily 0.1 — ativação no feed
+
+Base main 4046f9ed. O objetivo é tornar útil a primeira visita sem depender de dados do Insights ou criar nova infraestrutura.
+- Discover: até três comunidades ainda não integradas que correspondam aos hobbies declarados no perfil, ordenadas alfabeticamente. Reutiliza dados já carregados e a prévia existente. Aguarda lista de bloqueios e comunidades; exclui criadores bloqueados pelo próprio membro. Não recomenda pessoas, não infere localização, idade ou compatibilidade, não amplia permissões, nem promete atividade inexistente.
+- Daily: uma das 14 ideias de conversa editoriais, rotativa por dia de Brasília, sem publicação automática, notificação ou coleta. Abre o compositor existente sem sobrescrever rascunhos.
+- Estados sem interesse e sem sugestões orientam ações reais. Link de exploração limpa pesquisa anterior. Estilos isolados, tema claro/escuro por tokens existentes, cache shell incrementado. Sem novos listeners, Firebase, dependências, perfis falsos ou anúncios.
+- Founders 2.0: próxima etapa separada, somente com critérios de reconhecimento aprovados e fonte server-side verificável; não conceder status nem prometer recompensa financeira sem aprovação. Now permanece sujeito à validação de segurança e idade.
+- Testes unitários VM e regressões existentes. Teste manual em desktop/mobile, tema escuro, navegação e acessibilidade ainda necessário antes de merge. Nenhum deploy. Não é prova de retenção; validar impacto após aprovação e uso voluntário.

@@ -436,3 +436,6 @@ body:not(.dark){--illustrated-muted:#635f74}
 .email-preparation-copy{display:grid;gap:4px}
 .email-preparation-copy p{margin:0}
 .email-preparation-actions{flex-wrap:wrap;gap:8px;align-items:center}
+
+/* Discover & Daily: reuse HobbyHub design tokens, no external assets. */
+.home-discover-section{margin:20px 0}.home-discover-section .section-head{gap:10px;flex-wrap:wrap}.home-discover-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.home-daily-card,.home-discover-card{padding:18px;min-width:0;overflow-wrap:anywhere}.home-daily-card{background:var(--purple2)}.home-discover-grid h3{font-size:17px;line-height:1.35;margin:9px 0 10px}.home-discover-grid p{line-height:1.55}.home-discover-list{display:grid;gap:10px}.home-discover-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:10px}.home-discover-row>div{min-width:0}.home-discover-row strong{font-size:13px}.home-discover-row p{margin:3px 0 0}.home-discover-row .btn{flex-shrink:0;white-space:nowrap}@media(max-width:650px){.home-discover-grid{grid-template-columns:1fr}.home-daily-card,.home-discover-card{padding:16px}}
