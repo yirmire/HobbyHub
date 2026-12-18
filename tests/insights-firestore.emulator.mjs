@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createDemoControl,createDemoOperations} from '../experiments/insights/demo-operations.mjs';
 import {createDemoSocialGate,createDemoGatedReportReader} from '../experiments/insights/demo-social-gate.mjs';
 import {createRequire} from 'node:module';
 import {createDemoStore,createDemoInsightsService,DEMO_PROJECT} from '../experiments/insights/demo-store.mjs';
@@ -159,7 +160,27 @@ try{
   await rules(officialEnabled.replace(/return false; \/\/ AGE_TRANSITION_SWITCH/,'return true; // AGE_TRANSITION_SWITCH'));
   assert.equal((await reader(fresh,body)).status,403);
   await rules(officialEnabled);
+
+  const controlRef=db.doc('insightsFixtureControl/rollout');
+  const control=createDemoControl({db,projectId:project,emulatorHost:storeHost});
+  const operations=createDemoOperations({control,gate,store,readReport:reader,now:()=>first+2*DAY});
+  await policy('fixture-10').update({socialAllowed:true});
+  assert.equal((await operations.record(fresh,{})).status,403);
+  assert.equal((await operations.report(fresh,body)).status,403);
+  await controlRef.set({environment:'synthetic',enabled:true,record:true,read:false});
+  assert.equal((await operations.record(fresh,{})).status,204);
+  assert.equal((await operations.report(fresh,body)).status,403);
+  await controlRef.update({read:true});
+  assert.equal((await operations.report(fresh,body)).status,200);
+  await controlRef.update({enabled:false});
+  assert.equal((await operations.record(fresh,{})).status,403);
+  assert.equal((await operations.report(fresh,body)).status,403);
+  await controlRef.update({enabled:true});
   await closed.set({blockedAt:new Date()});
+  assert.equal((await operations.record(fresh,{})).status,403);
+  assert.equal((await operations.report(fresh,body)).status,403);
+  console.log('PASS: operational control and social admission for synthetic record/report');
+
   assert.equal((await reader(fresh,body)).status,403);
   await clientDenied(b,'GET','insightsFixtureReleases/2026-12-13');
   console.log('PASS: official social rules probe, age grant, transition and closed account');
