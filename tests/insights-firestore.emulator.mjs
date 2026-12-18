@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createDemoSocialGate,createDemoGatedReportReader} from '../experiments/insights/demo-social-gate.mjs';
 import {createRequire} from 'node:module';
 import {createDemoStore,createDemoInsightsService,DEMO_PROJECT} from '../experiments/insights/demo-store.mjs';
 import {createDemoDisclosureStore} from '../experiments/insights/demo-disclosure.mjs';
@@ -116,6 +118,53 @@ try{
  await policy('fixture-10').update({insightsAdmin:false});
  assert.equal(await disclosure.read('fixture-10',reportInput.periodEnd),null);
  console.log('PASS: fixed weekly disclosure, distinct roles, immutable report and client denial');
+ // Load official social rules only inside the isolated emulator.
+ const official=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
+ const denyAll=readFileSync(new URL('../firestore.insights-demo.rules',import.meta.url),'utf8');
+ async function rules(source){
+  const response=await fetch('http://'+storeHost+'/emulator/v1/projects/'+project+':securityRules',{method:'PUT',body:JSON.stringify({rules:{files:[{content:source}]}})});
+  assert.ok(response.ok,await response.text());
+ }
+ const officialEnabled=official.replace(/return (true|false); \/\/ AGE_ACCESS_SWITCH/,'return true; // AGE_ACCESS_SWITCH');
+ assert.match(officialEnabled,/return true; \/\/ AGE_ACCESS_SWITCH/);
+ const root=db.doc('artifacts/hubbyhub-98c71');
+ const ageConfig=root.collection('ageAccessConfig').doc('rollout');
+ const grant=root.collection('ageAccessGrants').doc('fixture-10');
+ const closed=root.collection('closedAccounts').doc('fixture-10');
+ const gate=createDemoSocialGate({
+  projectId:project,emulatorHost:storeHost,
+  verifyAppCheck:async token=>token==='fixture-app-check',
+  verifyIdentity:async token=>{
+   try{const decoded=await auth.verifyIdToken(token,true);const member=await auth.getUser(decoded.uid);return {uid:decoded.uid,emailVerified:decoded.email_verified===true&&member.emailVerified,active:!member.disabled};}catch{return null;}
+  }
+ });
+ const reader=createDemoGatedReportReader({gate,disclosure});
+ const fresh=cred(await signIn('fixture-10@example.test'));
+ const body={periodEnd:'2026-12-13'};
+ try{
+  await rules(officialEnabled);
+  await ageConfig.set({mode:'off'});
+  assert.deepEqual(await gate(fresh),{uid:'fixture-10'});
+  assert.equal((await reader(fresh,body)).status,404);
+  await policy('fixture-10').update({insightsAdmin:true});
+  assert.equal((await reader(fresh,body)).status,200);
+  await ageConfig.set({mode:'all'});
+  assert.equal((await reader(fresh,body)).status,403);
+  const checkedAt=Date.now()-2000;
+  await grant.set({issuer:'kai-live',ageBand:'18+',checkedAt,validUntil:checkedAt+DAY});
+  assert.equal((await reader(fresh,body)).status,200);
+  await grant.set({issuer:'kai-live',ageBand:'18+',checkedAt:checkedAt-2*DAY,validUntil:checkedAt-DAY});
+  assert.equal((await reader(fresh,body)).status,403);
+  await ageConfig.set({mode:'off'});
+  await rules(officialEnabled.replace(/return false; \/\/ AGE_TRANSITION_SWITCH/,'return true; // AGE_TRANSITION_SWITCH'));
+  assert.equal((await reader(fresh,body)).status,403);
+  await rules(officialEnabled);
+  await closed.set({blockedAt:new Date()});
+  assert.equal((await reader(fresh,body)).status,403);
+  await clientDenied(b,'GET','insightsFixtureReleases/2026-12-13');
+  console.log('PASS: official social rules probe, age grant, transition and closed account');
+ }finally{await rules(denyAll);}
+
 
 }finally{
  await db.terminate();await deleteApp(app);
