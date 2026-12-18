@@ -45,6 +45,22 @@ try{
    await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
    assert.equal(overflow,false,'horizontal overflow '+viewport.width+' dark='+dark);
+   // Check actual computed foreground/background pairs of the newly scoped buttons.
+   const contrast=await section.locator('.btn').evaluateAll(buttons=>{
+    const luminance=rgb=>{
+     const parts=rgb.match(/[\d.]+/g)?.map(Number)||[];
+     if(parts.length!==3&&!(parts.length===4&&parts[3]===1))throw Error('Expected opaque RGB: '+rgb);
+     const channels=parts.slice(0,3).map(v=>{const s=v/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4;});
+     return channels[0]*0.2126+channels[1]*0.7152+channels[2]*0.0722;
+    };
+    return buttons.filter(button=>button.getClientRects().length).map(button=>{
+     const style=getComputedStyle(button),a=luminance(style.color),b=luminance(style.backgroundColor);
+     return {label:button.textContent.trim(),ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};
+    });
+   });
+   assert.ok(contrast.length>=4);
+   for(const entry of contrast)assert.ok(entry.ratio>=4.5,'Low button contrast '+viewport.width+' dark='+dark+' '+entry.label+' '+entry.ratio);
+
    if(evidence)await page.screenshot({path:join(evidence,'home-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
   }
   await page.evaluate(()=>{localStorage.setItem(postDraftKey(),JSON.stringify({content:'Rascunho preservado',hobby:'Arte',format:'text',updatedAt:Date.now()}));});

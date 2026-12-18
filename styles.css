@@ -452,3 +452,13 @@ body.dark .home-discover-section{--home-secondary:#c9c5d9;--home-accent:#c5b5ff}
 .home-local-card>div{min-width:0}.home-local-card h3{font-size:17px;margin:8px 0 4px}.home-local-card p{margin:0}.home-local-card .btn{flex-shrink:0}
 .home-daily-context .muted{color:#615e72}body.dark .home-daily-context .muted{color:#c9c5d9}
 @media(max-width:400px){.home-discover-row,.home-local-card{flex-wrap:wrap}.home-discover-row .btn,.home-local-card .btn{max-width:100%}}
+
+/* Explicit paired colors avoid contrast regressions from later shared button themes. */
+.home-discover-section .btn-outline{color:#25243a;background:#fff;border-color:#b3afbe}
+.home-discover-section .btn-ghost{color:#25243a;background:#f1eef5}
+.home-discover-section .btn-soft{color:#fff;background:#5636c7}
+body.dark .home-discover-section .btn-outline{color:#f4f0ff;background:#25243a;border-color:#817a96}
+body.dark .home-discover-section .btn-ghost{color:#f4f0ff;background:#39354c}
+body.dark .home-discover-section .btn-soft{color:#211935;background:#d2c5ff}
+.home-discover-section .btn:focus-visible,.home-discover-section .text-action:focus-visible{outline:3px solid #7048ec;outline-offset:3px}
+body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-section .text-action:focus-visible{outline-color:#d2c5ff}
