@@ -31,7 +31,7 @@ test('ambiguous transport failure is not retried',async()=>{
 });
 test('Firestore admission requires explicit opt-in and current adult grant',async()=>{
  let settings={},grant={issuer:'kai-live',ageBand:'18+',checkedAt:tue-1000,validUntil:tue-1000+86400000},closed=false,protectedAge=false;
- const db={collection:()=>({doc:()=>({doc:path=>path})}),getAll:async()=>[{data:()=>settings},{data:()=>grant},{exists:closed},{exists:protectedAge}]};
+ const db={collection:()=>({doc:()=>({})}),doc:path=>path,getAll:async()=>[{data:()=>settings},{data:()=>grant},{exists:closed},{exists:protectedAge}]};
  const ports=reconnectFirestorePorts({db,projectId:'demo-reconnect',accountFor:async uid=>({uid,emailVerified:true,disabled:false}),config:async()=>({enabled:false}),send:async()=>{},clock:()=>tue});
  assert.equal(await ports.eligible('fixture-1'),false);settings={pushReconnect:true};assert.equal(await ports.eligible('fixture-1'),true);
  closed=true;assert.equal(await ports.eligible('fixture-1'),false);closed=false;protectedAge=true;assert.equal(await ports.eligible('fixture-1'),false);protectedAge=false;grant=null;assert.equal(await ports.eligible('fixture-1'),false);
