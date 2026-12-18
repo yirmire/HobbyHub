@@ -1,6 +1,7 @@
 // Real Chromium, synthetic components, no Firebase initialization or network.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {join} from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.HH_PLAYWRIGHT_PATH);
@@ -8,6 +9,8 @@ const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const source=read('app.js');
 assert.match(source,/\binit\(\);\s*$/);
 const isolated=source.replace(/\binit\(\);\s*$/,'').replace(/^if \('serviceWorker' in navigator\).*$/m,'');
+const evidence=process.env.HH_EVIDENCE_DIR;
+if(evidence)mkdirSync(evidence,{recursive:true});
 const browser=await chromium.launch({headless:true});
 try{
  for(const viewport of [{width:320,height:740},{width:390,height:844},{width:1280,height:900}]){
@@ -24,7 +27,8 @@ try{
   await page.addScriptTag({content:isolated});
   await page.evaluate(()=>{
    state.user={uid:'fixture-browser',emailVerified:true};
-   state.profile={name:'Membro fictício',location:'Nova Friburgo, RJ',hobbies:['Arte']};
+   state.profile={name:'Membro fictício',location:'Brasil',hobbies:['Arte']};
+   firebase={doc:(db,...parts)=>parts.join('/'),getDoc:async path=>{if(!path.endsWith('/adolescentProtection/fixture-browser/preferences/city'))throw Error('Unexpected read');return {data:()=>({location:'Nova Friburgo, RJ'})};}};
    state.groupsLoaded=true;state.homeBlocksLoaded=true;state.blockedIds=['blocked'];
    state.groups=[{id:'a',name:'Clube de arte fictício com um nome longo',hobby:'Arte',members:[]},{id:'b',name:'Grupo bloqueado',hobby:'Arte',members:[],createdBy:'blocked'}];
    // Use real markup, action handler, composer and local draft logic, but isolate the component.
@@ -41,6 +45,7 @@ try{
    await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
    assert.equal(overflow,false,'horizontal overflow '+viewport.width+' dark='+dark);
+   if(evidence)await page.screenshot({path:join(evidence,'home-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
   }
   await page.evaluate(()=>{localStorage.setItem(postDraftKey(),JSON.stringify({content:'Rascunho preservado',hobby:'Arte',format:'text',updatedAt:Date.now()}));});
   const daily=section.getByRole('button',{name:'Responder à ideia do dia'});
@@ -49,9 +54,25 @@ try{
   await dialog.getByRole('button',{name:'Continuar escrevendo'}).click();
   await dialog.locator('#daily-compose-context').waitFor();
   assert.equal(await dialog.locator('#post-content').inputValue(),'Rascunho preservado');
+  if(evidence)await page.screenshot({path:join(evidence,'daily-'+viewport.width+'.png'),fullPage:true});
   await dialog.getByRole('button',{name:'Cancelar'}).click();
   await page.getByRole('button',{name:'Ver agenda local'}).click();
-  assert.deepEqual(await page.evaluate(()=>[state.tab,state.eventFilter,state.eventFormat,state.eventCityFilter]),['events','upcoming','in-person','mine']);
+  await page.waitForFunction(()=>state.tab==='events');
+  assert.deepEqual(await page.evaluate(()=>[state.tab,state.eventFilter,state.eventFormat,state.eventCityFilter]),['events','upcoming','in-person','city:nova friburgo']);
+  await page.evaluate(()=>{
+   state.events=[
+    {id:'local',title:'Oficina local fictícia',hobby:'Arte',date:'2099-01-02',time:'10:00',format:'in-person',city:'Nova Friburgo, RJ',location:'Parque fictício',createdBy:'host'},
+    {id:'online',title:'Oficina online fictícia',hobby:'Arte',date:'2099-01-02',format:'online'},
+    {id:'other-city',title:'Oficina em outra cidade',hobby:'Arte',date:'2099-01-02',format:'in-person',city:'Petrópolis'},
+    {id:'cancelled',title:'Oficina cancelada fictícia',hobby:'Arte',date:'2099-01-02',format:'in-person',city:'Nova Friburgo',cancelled:true}
+   ];
+   document.getElementById('app').innerHTML=renderEvents(new Date(2099,0,1,10));
+  });
+  assert.equal(await page.getByText('Oficina local fictícia',{exact:true}).count()>0,true);
+  assert.equal(await page.getByText('Oficina online fictícia',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Oficina em outra cidade',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Oficina cancelada fictícia',{exact:true}).count(),0);
+  if(evidence)await page.screenshot({path:join(evidence,'local-'+viewport.width+'.png'),fullPage:true});
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

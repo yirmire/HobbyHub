@@ -57,19 +57,30 @@ test('Daily composer context only accepts editorial prompts, not supplied arbitr
  assert.equal(run('postComposer.dailyPrompt'),'');
 });
 
-test('Local uses declared city and existing in-person agenda only; unknown city is optional',async()=>{
+test('Local reads only the current private city on demand, not the public profile',async()=>{
  const run=context();
- run("state.user={uid:'me'};state.profile={hobbies:['Arte'],location:'Brasil'};state.tab='home';setTab=tab=>state.tab=tab;");
- assert.equal(run('homeLocalCity()'),'');
- assert.doesNotMatch(run('renderHomeDiscovery()'),/data-action="home-local-events"/);
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte'],location:'Brasil'};state.tab='home';setTab=tab=>state.tab=tab;showToast=()=>{};state.cityReads=0;state.testCity='';firebase={doc:(db,...parts)=>parts.join('/'),getDoc:async path=>{state.cityReads++;state.cityPath=path;return {data:()=>({location:state.testCity})};}};");
+ assert.match(run('renderHomeDiscovery()'),/data-action="home-local-events"/);
+ assert.equal(run('state.cityReads'),0);
  await run("onAction({dataset:{action:'home-local-events'}})");
  assert.equal(run('state.tab'),'home');
- run("state.profile.location='Nova Friburgo, RJ';state.eventHobby='old';state.eventSearch='old';");
- assert.match(run('renderHomeDiscovery()'),/Nova Friburgo, RJ/);
+ run("state.testCity='Nova Friburgo, RJ';state.eventHobby='old';state.eventSearch='old';");
  await run("onAction({dataset:{action:'home-local-events'}})");
  assert.equal(run('state.tab'),'events');assert.equal(run('state.eventFilter'),'upcoming');
- assert.equal(run('state.eventFormat'),'in-person');assert.equal(run('state.eventCityFilter'),'mine');
+ assert.equal(run('state.eventFormat'),'in-person');assert.equal(run('state.eventCityFilter'),'city:nova friburgo');
  assert.equal(run('state.eventHobby'),'');assert.equal(run('state.eventSearch'),'');
+ assert.match(run('state.cityPath'),/adolescentProtection\/me\/preferences\/city$/);
+ assert.equal(run('state.profile.location'),'Brasil');
+});
+test('Local discards stale city response on account switch and does not expose a read failure',async()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={location:'Brasil'};state.tab='home';showToast=()=>{};setTab=tab=>state.tab=tab;firebase={doc:()=>null,getDoc:()=>new Promise(resolve=>{state.resolveCity=resolve;})};");
+ const pending=run("onAction({dataset:{action:'home-local-events'}})");
+ run("state.user={uid:'other'};state.resolveCity({data:()=>({location:'Nova Friburgo'})});");
+ await pending;assert.equal(run('state.tab'),'home');assert.equal(run('state.eventCityFilter'),'');
+ run("firebase.getDoc=async()=>{throw Error('denied');};");
+ await run("onAction({dataset:{action:'home-local-events'}})");
+ assert.equal(run('state.tab'),'home');
 });
 
 test('discovery agenda hides cancellations, blocked organizers and muted groups; personal agenda preserves records',()=>{

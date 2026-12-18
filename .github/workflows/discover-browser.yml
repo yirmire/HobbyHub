@@ -24,4 +24,12 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/hh-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
           node "$RUNNER_TEMP/hh-browser/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Testar interface sintética sem Firebase
-        run: HH_PLAYWRIGHT_PATH="$RUNNER_TEMP/hh-browser/node_modules/playwright" node tests/discover-browser.mjs
+        run: HH_PLAYWRIGHT_PATH="$RUNNER_TEMP/hh-browser/node_modules/playwright" HH_EVIDENCE_DIR="$RUNNER_TEMP/hh-evidence" node tests/discover-browser.mjs
+      - name: Anexar capturas sintéticas
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: discover-homologacao-sintetica
+          path: ${{ runner.temp }}/hh-evidence
+          retention-days: 7
+          if-no-files-found: error
