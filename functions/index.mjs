@@ -12,6 +12,7 @@ import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebas
 import { audioLimit, privateAudioHandler } from './private-audio.mjs';
 import { galleryPilotHandler } from './gallery-pilot.mjs';
 import { createMobilePushSender, deliverNewNowNotices } from './mobile-push.mjs';
+import {createPushTestHandler,createPushTestStore} from './push-test.mjs';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from './hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from './hobbyhub-now-http.mjs';
 import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestHandler, ageTestErrorCode } from './kai-age-test.mjs';
@@ -37,6 +38,8 @@ const nowCommunityOpen = defineBoolean('HOBBYHUB_NOW_COMMUNITY_OPEN', { default:
 const nowAllCommunities = defineBoolean('HOBBYHUB_NOW_ALL_COMMUNITIES', { default: false });
 const nowPushEnabled = defineBoolean('HOBBYHUB_NOW_PUSH_ENABLED', { default: false });
 const nowPushOpen = defineBoolean('HOBBYHUB_NOW_PUSH_OPEN', { default: false });
+const pushTestEnabled=defineBoolean('HOBBYHUB_PUSH_TEST_ENABLED',{default:false});
+const pushTestMembers=defineString('HOBBYHUB_PUSH_TEST_UIDS',{default:''});
 const kaiTestSecret = defineSecret('HOBBYHUB_KAI_TEST_SECRET');
 const kaiTestMembers = defineString('HOBBYHUB_KAI_TEST_UIDS', { default: '' });
 const kaiLiveSecret = defineSecret('HOBBYHUB_KAI_LIVE_SECRET');
@@ -372,6 +375,17 @@ export const hobbyHubNow = onRequest({
     })
     : null
 }), () => true));
+// Diagnostic only; separately deployed after IAM review, disabled by default.
+export const hobbyHubPushTest=onRequest({
+ region,serviceAccount:'hobbyhub-push-test@'+project+'.iam.gserviceaccount.com',
+ cors:['https://www.hobbyhub.app.br'],timeoutSeconds:20,maxInstances:1,concurrency:1,minInstances:0
+},monitorMediaAppCheck('push-test',createPushTestHandler({
+ enabled:()=>pushTestEnabled.value()===true,
+ allowed:uid=>{const members=new Set(pushTestMembers.value().split(',').map(s=>s.trim()).filter(Boolean));return members.size<=5&&members.has(uid);},
+ verify:token=>verifySocialAccess(token),
+ store:createPushTestStore(getFirestore(app),project),
+ send:payload=>getMessaging(app).send(payload)
+}),()=>true));
 const pushOptions = {
   region, serviceAccount: 'hobbyhub-mobile-push@' + project + '.iam.gserviceaccount.com',
   maxInstances: 2, concurrency: 4, timeoutSeconds: 120

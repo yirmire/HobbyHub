@@ -35,7 +35,10 @@ let closureView=null;
 const webPushKey='BMJC113i08Ob4EmECI5GJifz8ifmVnIQmGtAlQqL0UZ2Aw-cdum2yhaMVVIU26TWVbuE8GvSiU2RTJ56jN8dkLs';
 const pushDeviceKey=uid=>'hobbyhub-push-device:'+uid;
 const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',id);
-let automaticPushRenewal;
+let automaticPushRenewal,pushCleanup;
+const pushTestEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubPushTest';
+const pushTestClientEnabled=false; // PUSH_TEST_CLIENT_SWITCH — only after authorized deployment
+const reconnectClientEnabled=false; // RECONNECT_CLIENT_SWITCH — enable only after rules and pilot approval
 let quickInstallEvent=null,quickInstalled=false,quickInstallHelp=false;
 const quickChoiceKey=uid=>pushDeviceKey(uid)+':choice';
 function quickRead(key){try{return localStorage.getItem(key)||'';}catch{return '';}}
@@ -87,12 +90,13 @@ function renderQuickDeviceSettings(){
  const labels={registered:'Aparelho registrado; a entrega ainda depende do sistema e da conexão.',blocked:'Permissão bloqueada no navegador. Abra as configurações do site para permitir notificações.',permission:'Permissão ainda não concedida. Toque em Ativar avisos.',unregistered:'Permissão concedida, mas aparelho ainda não registrado. Ative para concluir.',unsupported:'Notificações indisponíveis neste contexto. No iPhone, abra a HobbyHub instalada na tela inicial.',disabled:'Avisos desativados neste aparelho por sua escolha.','disabled-pending':'Desativação solicitada, mas o registro ainda existe. Conecte-se e tente desativar novamente.'};
  return `<section class="card quick-start-card" aria-label="Avisos neste aparelho"><strong>Avisos neste aparelho</strong><p role="status" class="mini muted">${labels[status]}</p>
  <div class="quick-start-actions">${registered?'<button type="button" class="btn btn-outline btn-small" data-action="disable-mobile-push">Desativar avisos</button>':''}${supportsMobilePush()&&!['registered','disabled-pending','blocked'].includes(status)?'<button type="button" class="btn btn-soft btn-small" data-action="enable-mobile-push">Ativar avisos</button>':''}
- ${status==='registered'?'<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display">Testar aviso local</button>':''}</div>
+ ${status==='registered'?'<button type="button" class="btn btn-soft btn-small" data-action="test-mobile-push-display">Testar aviso local</button>':''}${status==='registered'&&pushTestClientEnabled?'<button type="button" class="btn btn-outline btn-small" data-action="test-mobile-push-remote">Solicitar aviso remoto</button>':''}</div>
  <p class="mini muted">O teste local verifica a exibição no aparelho, não confirma o envio remoto pelo Firebase.</p></section><section class="card quick-start-card"><strong>Instalação no celular</strong>${installQuickControls()}</section>`;
 }
 
 async function enableMobilePush(){
  const user=auth.currentUser;
+ if(pushCleanup)throw Error('Aguarde a conclusão da desativação neste aparelho.');
  if(!pushSessionActive(user)||!supportsMobilePush())throw new Error('Neste navegador, instale o HobbyHub na tela inicial para receber avisos do celular.');
  if(pushPermission()==='denied')throw new Error('Permita notificações nas configurações do navegador.');
  if(pushPermission()!=='granted'&&await Notification.requestPermission()!=='granted')throw new Error('Permita notificações nas configurações do navegador.');
@@ -139,11 +143,32 @@ async function testMobilePushDisplay(){
  await worker.showNotification('HobbyHub',{body:'Aviso local de teste.',tag:'hobbyhub-local-push-test',icon:'./icon-192.png'});
  showToast('Confira se o aviso local apareceu na bandeja do aparelho.');
 }
+async function testMobilePushRemote(){
+ const user=auth?.currentUser;
+ if(!pushTestClientEnabled||!pushSessionActive(user)||pushDeviceStatus(user.uid)!=='registered'||!canRenewPush(user.uid))return;
+ const headers=await mediaRequestHeaders(user,{'content-type':'application/json'});
+ if(!headers['X-Firebase-AppCheck'])throw Error('Não foi possível verificar o aplicativo. Reabra e tente novamente.');
+ if(!pushSessionActive(user)||!canRenewPush(user.uid)||pushPermission()!=='granted')return;
+ const response=await fetch(pushTestEndpoint,{method:'POST',headers,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),body:JSON.stringify({deviceId:currentPushDevice(user.uid)})});
+ if(!pushSessionActive(user))return;
+ if(response.status===429)throw Error('Limite de teste atingido. Tente novamente mais tarde.');
+ if(!response.ok)throw Error('Teste remoto indisponível. Confira as permissões ou fale com o suporte.');
+ const result=await response.json();
+ if(result?.status!=='accepted')throw Error('O Firebase não confirmou o encaminhamento.');
+ showToast('Firebase aceitou o envio. Confira se o aviso chega ao aparelho; isso não confirma a entrega.');
+}
+function reconcilePushOptOut(uid){
+ const user=auth?.currentUser;
+ if(!pushSessionActive(user)||user.uid!==uid||navigator.onLine===false||pushChoice(uid)!=='off'||!currentPushDevice(uid)||pushCleanup)return;
+ const operation={uid};
+ pushCleanup=operation;
+ operation.promise=disableMobilePush(uid).catch(()=>{}).finally(()=>{if(pushCleanup===operation)pushCleanup=undefined;if(pushSessionActive(user))render();});
+}
 async function disableMobilePush(uid,{rememberChoice=true}={}){
- if(!uid)return;
+ if(!uid||auth?.currentUser?.uid!==uid)return;
  if(rememberChoice&&!quickWrite(quickChoiceKey(uid),'off'))throw new Error('Não foi possível salvar a desativação neste aparelho.');
  if(automaticPushRenewal?.uid===uid)await automaticPushRenewal.promise.catch(()=>{});
- if(!currentPushDevice(uid))return;
+ if(auth?.currentUser?.uid!==uid||!currentPushDevice(uid))return;
  if(navigator.onLine===false)throw new Error('Conecte-se à internet para concluir a desativação dos avisos neste aparelho.');
  const id=currentPushDevice(uid);
  if(!id)return;
@@ -159,6 +184,7 @@ async function disableMobilePush(uid,{rememberChoice=true}={}){
  localStorage.removeItem(pushDeviceKey(uid)+':renewed');
 }
 function renewMobilePush(uid){
+ if(pushChoice(uid)==='off'){reconcilePushOptOut(uid);return;}
  const id=currentPushDevice(uid),user=auth?.currentUser;
  if(!pushSessionActive(user)||user.uid!==uid||!canRenewPush(uid)||!supportsMobilePush()||pushPermission()!=='granted'||automaticPushRenewal)return;
  try{
@@ -265,7 +291,7 @@ const state = {
   chatMode:'community', chatTarget:null, communityReply:null, communityHistoryAnchor:null, communitySearch:null, communitySavedPanel:null, communitySavedCloud:null, communitySavedMigration:null, communityReadSync:null, communityAttentionLimit:25, mobileChatOpen:false, mobileChatOptions:false, directMessageMenu:null, mobileChatListScroll:0, directSearch:null, directLinksLimit:0, directEventLimit:0, allSavedDirect:null, directSavedLimit:0, directSavedIds:null, directSavedUnsub:null, directHistoryAnchor:null, directReply:null, eventChatShares:new Map(), directMessageEditor:null, directReactionPicker:null, selectedPost:null, postEditor:null, commentEditor:null, commentReplyId:null, expandedCommentReplies:new Set(), selectedGroup:null, composingGroup:null, viewUser:null,
   modal:null, modalReturnFocus:null, authMode:'login', busy:false, openingDirect:false, updatingFollow:false, updatingBlock:false, updatingGroup:false, alerts:[], quizMood:null,
   reportTarget:null,
-  groupsLoaded:false,
+  groupsLoaded:false, homeBlocksLoaded:false,
   eventGroupId:null, eventTemplate:null, selectedEvent:null, eventsLoaded:false, eventConflict:null,
   eventReads:new Map(), eventReadsLoaded:false,
   personalHistory:{records:new Map(),loading:false,error:false},
@@ -480,6 +506,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ homeLocalRequest=null;
  enrollmentPilotRun=null;
  clearInterval(nowNoticeTimer);
  clearInterval(ageEntryTimer);ageEntryRefresh=undefined;
@@ -953,7 +980,7 @@ function startSession() {
   subscribe(col('members',me(),'savedEvents'),snapshot=>{state.savedEventDates=new Map(snapshot.docs.map(doc=>[doc.id,doc.data().savedAt]));},'eventos salvos');
   subscribe(col('members',me(),'following'),(s)=>{state.followingIds=s.docs.map((d)=>d.id);},'pessoas seguidas');
   subscribe(col('members',me(),'blocked'),snapshot=>{
-    state.blockedIds=snapshot.docs.map(doc=>doc.id);
+    state.blockedIds=snapshot.docs.map(doc=>doc.id);state.homeBlocksLoaded=true;
     void refreshWeeklyAnswers();
   },'pessoas bloqueadas');
   subscribe(col('members',me(),'moderation'),snapshot=>{
@@ -1037,7 +1064,7 @@ async function init() {
       unsubscribeAll();state.alerts=[];state.user=user;state.profile=null;state.ageEntryState=null;state.ageEntryRequired=false;state.ageTransitionStatus=null;state.ageProfileSetup=null;
       state.posts=[];state.groups=[];state.events=[];state.members=[];state.messages=[];state.directMessages=[];
       state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directHistoryAnchor=null;state.directReply=null;state.directReactionPicker=null;
-      state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
+      state.threads=[];state.savedIds=[];state.savedEventDates.clear();state.followingIds=[];state.blockedIds=[];state.homeBlocksLoaded=false;state.receivedTestimonials=[];state.visibleTestimonials=[];state.sentTestimonial=null;state.testimonialStatus='';state.selectedPost=null;state.postEditor=null;state.commentEditor=null;state.commentReplyId=null;state.chatMode='community';state.chatTarget=null;state.modal=null;
       state.profileView='posts';state.personProfileView='posts';
       state.expandedCommentReplies.clear();
       state.savedView='saved';state.savedGroup='';state.savedPostOrder='recent';state.savedPostDates.clear();
@@ -1681,6 +1708,11 @@ function renderMobilePushCategories(){
    data-action="toggle-mobile-push-category" data-id="${id}" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>${esc(label)} · ${enabled?'Ligado':'Desligado'}</button>`;
  }).join('');
 }
+function renderReconnectPreference(){
+ const enabled=state.notificationSettings.pushReconnect===true;
+ if(!reconnectClientEnabled&&!enabled)return '';
+ return `<section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Lembretes voluntários: até duas vezes por semana. Sem monitoramento de inatividade. Você pode desligar a qualquer momento.</p><button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${enabled}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${enabled?'Ligado':'Desligado'}</button>${!reconnectClientEnabled?'<p class="mini muted">Piloto indisponível. Você ainda pode desativar sua preferência.</p>':''}</section>`;
+}
 function renderNotificationSettings(){
  const groupNames=new Map(state.groups.map(group=>[group.id,group.name]));
  const muted=[...state.mutedCommunityIds].map(id=>({id,name:String(groupNames.get(id)||'Comunidade indisponível')}));
@@ -1693,9 +1725,7 @@ function renderNotificationSettings(){
  <section class="form-stack mobile-push-categories" aria-label="Categorias de avisos no celular"><h3>Avisos no celular por categoria</h3>
  <p class="muted">Estas escolhas valem para a bandeja em todos os aparelhos da sua conta. O sino do HobbyHub mantém suas próprias preferências.</p>
  ${renderMobilePushCategories()}</section>
- <section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Receba até dois lembretes semanais com ideias para retomar seus hobbies. A escolha vale para sua conta, mas os avisos só chegarão aos aparelhos autorizados quando o piloto estiver disponível.</p>
- <button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${state.notificationSettings.pushReconnect===true}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${state.notificationSettings.pushReconnect===true?'Ligado':'Desligado'}</button>
- <p class="mini muted">Opcional, sem monitorar quanto tempo você ficou fora. Desative quando quiser.</p></section>
+ ${renderReconnectPreference()}
  ${state.notificationSettingsLoaded?'':'<p class="tip" role="status">Carregando preferências…</p>'}
  ${Object.entries(notificationCategories).map(([id,label])=>{
    const enabled=state.notificationSettings[id]!==false;
@@ -2093,6 +2123,73 @@ function renderEmailPreparationNotice(){
  <div class="toggle-row email-preparation-actions"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email" ${state.changingEmailVerification?'disabled':''}>Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email" ${state.changingEmailVerification?'disabled':''}>Já confirmei</button><button type="button" class="text-action" data-action="dismiss-email-preparation">Agora não</button></div>
  </section>`;
 }
+// Local, explainable discovery: only already-loaded community metadata.
+function homeDiscoverSuggestions(){
+ const uid=me(),profile=state.profile;
+ if(!uid||!profile||!state.groupsLoaded||!state.homeBlocksLoaded)return [];
+ const interests=new Set((Array.isArray(profile.hobbies)?profile.hobbies:[]).filter(h=>typeof h==='string').map(norm).filter(Boolean));
+ const blocked=new Set(state.blockedIds);
+ const seen=new Set();
+ return state.groups.filter(group=>{
+   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||seen.has(group.id))return false;
+   seen.add(group.id);return interests.has(norm(group.hobby));
+ }).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.id.localeCompare(b.id)).slice(0,3);
+}
+const dailyConversationPrompts=Object.freeze([
+ 'Qual hobby você gostaria de experimentar pela primeira vez?',
+ 'O que você aprendeu recentemente fazendo algo que ama?',
+ 'Qual atividade ajuda você a desacelerar?',
+ 'Que dica daria a alguém começando seu hobby?',
+ 'Qual projeto criativo você gostaria de realizar?',
+ 'Que experiência você gostaria de compartilhar com outras pessoas?',
+ 'Qual pequeno progresso no seu hobby merece ser celebrado?',
+ 'Que livro, música ou atividade despertou sua curiosidade?',
+ 'Que habilidade você gostaria de ensinar a alguém?',
+ 'Qual hobby você gostaria de retomar?',
+ 'O que torna uma boa companhia para praticar seu hobby?',
+ 'Qual descoberta você fez esta semana?',
+ 'Que atividade você faria em uma tarde livre?',
+ 'Qual hobby mais surpreendeu você?'
+]);
+function dailyConversationPrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ return dailyConversationPrompts[((day%dailyConversationPrompts.length)+dailyConversationPrompts.length)%dailyConversationPrompts.length];
+}
+let homeLocalRequest=null;
+function homeLocalCityKey(value){
+ const label=typeof value==='string'?value.trim():'';
+ const key=cityKey(label);
+ return label&&validProfileCity(label)&&key&&!['brasil','online','a combinar','a definir','nao informado','nao informada','remoto','virtual'].includes(key)?key:'';
+}
+async function openHomeLocalAgenda(){
+ const user=state.user,uid=me();
+ if(!uid||!state.profile||state.tab!=='home'||state.modal||homeLocalRequest)return;
+ const request={user};homeLocalRequest=request;
+ const current=()=>homeLocalRequest===request&&state.user===user&&me()===uid&&state.tab==='home'&&!state.modal;
+ try{
+   const snapshot=await firebase.getDoc(privateProfileCityRef(uid));
+   if(!current())return;
+   const city=homeLocalCityKey(snapshot.data()?.location);
+   if(!city){showToast('Informe sua cidade em Editar perfil para usar a agenda local.',true);return;}
+   state.eventFilter='upcoming';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='in-person';state.eventCityFilter='city:'+city;state.eventFiltersOpen=true;state.eventAgendaView='list';setTab('events');
+ }catch{if(current())showToast('Não foi possível consultar sua cidade. Tente novamente.',true);}
+ finally{if(homeLocalRequest===request)homeLocalRequest=null;}
+}
+function renderHomeDiscovery(){
+ if(!me()||!state.profile)return '';
+ const suggestions=homeDiscoverSuggestions();
+ const hasInterests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
+ return `<section class="home-discover-section" aria-labelledby="home-discover-title">
+ <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2><button type="button" class="text-action" data-action="home-discover">Explorar comunidades ${icon('arrow')}</button></div>
+ <div class="home-discover-grid">
+ <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="daily-compose">Responder à ideia do dia</button></article>
+ <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
+ ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
+ </article></div>
+ <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
+ <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
+}
+
 function renderHome() {
  const feed=filteredPosts();
  return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
@@ -2105,6 +2202,7 @@ function renderHome() {
  </div>
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
+ ${renderHomeDiscovery()}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
@@ -2270,7 +2368,7 @@ function groupConversationEmpty(group,joined){
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
  const current=`${localDateKey(date)} ${date.toTimeString().slice(0,5)}`;
- const next=state.events.filter(event=>event.groupId===group.id&&!event.cancelled&&event.date&&eventScheduleKey(event)>=current)
+ const next=state.events.filter(event=>event.groupId===group.id&&eventDiscoverable(event)&&event.date&&eventScheduleKey(event)>=current)
    .sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b)))[0];
  const schedule=next?viewerEventSchedule(next):null;
  const summary=groupPreviewPostText(post);
@@ -3095,6 +3193,10 @@ function renderSavedEventSearches(){
  </form>`:'<p class="mini muted">Selecione filtros na agenda para salvar uma busca.</p>'}
  </div>`);
 }
+// Discovery only: do not hide cancellations from members' personal history.
+function eventDiscoverable(event){
+ return event.cancelled!==true&&!state.blockedIds.includes(event.createdBy)&&!state.mutedCommunityIds.has(event.groupId);
+}
 function renderEvents(now=new Date()) {
  const day=localDateKey(now);
  const time=now.toTimeString().slice(0,5);
@@ -3110,14 +3212,15 @@ function renderEvents(now=new Date()) {
  const query=norm(state.eventSearch);
  const communities=new Map(state.groups.map(group=>[group.id,group]));
  const interests=new Set((state.profile?.hobbies||[]).map(hobby=>norm(hobby).trim()).filter(Boolean));
- const hobbies=[...new Set(state.events.map(event=>event.hobby).filter(hobby=>typeof hobby==='string'&&hobby))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const eventGroups=[...new Set(state.events.map(event=>event.groupId))].map(id=>communities.get(id)).filter(Boolean)
+ const agendaSource=['upcoming','recommended'].includes(eventFilter)?state.events.filter(eventDiscoverable):state.events;
+ const hobbies=[...new Set(agendaSource.map(event=>event.hobby).filter(hobby=>typeof hobby==='string'&&hobby))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const eventGroups=[...new Set(agendaSource.map(event=>event.groupId))].map(id=>communities.get(id)).filter(Boolean)
    .sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt-BR'));
  const cityFilter=state.eventCityFilter;
  const search={...currentEventSearch(),query};
  const city=cityFilter==='mine'?cityKey(myLocation()):cityFilter.slice(5);
  const cityOptions=new Map();
- for(const event of state.events){
+ for(const event of agendaSource){
    if(eventFormat(event)==='online')continue;
    const label=String(event.city||communities.get(event.groupId)?.location||'').trim();
    const key=cityKey(label);
@@ -3127,7 +3230,7 @@ function renderEvents(now=new Date()) {
  const sortedCities=[...cityOptions].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
  const filterCount=[state.eventHobby,state.eventCommunity,state.eventFormat,cityFilter].filter(Boolean).length;
  const filtering=Boolean(query||filterCount);
- const events=state.events.filter(event=>{
+ const events=agendaSource.filter(event=>{
    const schedule=viewerEventSchedule(event);
    const group=communities.get(event.groupId);
    if(!eventMatchesSearch(event,search,group))return false;
@@ -5835,9 +5938,10 @@ function renderModal() {
  </div>`);
  return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
  ${target}
+ ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">Ideia do dia</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
- <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
+ <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':postComposer?.dailyPrompt&&!state.composingGroup&&!recap?'aria-describedby="daily-compose-context"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
  ${renderPostGalleryFields()}
  ${sharedMediaFields({},false)}
  <div class="field-grid"><div class="field"><label>Seu interesse</label>${topicSelect(state.composingGroup?group?.hobby:(state.topic==='Todos'?'Arte':state.topic))}</div><div class="field"><label>Formato</label><select class="select" name="format"><option value="text">Post simples</option><option value="highlight">Post em destaque</option></select></div></div>
@@ -6133,10 +6237,10 @@ function savePostDraft(form){
    if(JSON.stringify(previous)!==JSON.stringify(next))localStorage.setItem(key,JSON.stringify({...next,updatedAt:now()}));
  }catch{}
 }
-function openPostComposer(){
+function openPostComposer(dailyPrompt=''){
  const key=postDraftKey();
  state.pendingPostDraft=readPostDraft(key)?key:null;
- openModal('compose');
+ openModal('compose',dailyPrompt);
 }
 function restoreDrafts(){
  document.querySelectorAll('form[data-draft]').forEach(f=>{
@@ -6292,12 +6396,13 @@ function closeModal(){
  state.composingRecapId=null;
  clearContentLink();
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
-function openModal(name){
+function openModal(name,dailyPrompt=''){
  state.drafts.clear();
- postComposer=name==='compose'?{files:{}}:null;
+ postComposer=name==='compose'?{files:{},dailyPrompt:dailyConversationPrompts.includes(dailyPrompt)?dailyPrompt:''}:null;
  state.modal=name;render();
 }
 function setTab(tab){
+ homeLocalRequest=null;
  if(tab!=='messages'){state.communitySearch=null;state.communitySavedPanel=null;state.mobileChatOpen=false;state.mobileChatOptions=false;state.directMessageMenu=null;state.mobileChatListScroll=0;closeAllSavedDirectMessages();state.directSavedLimit=0;state.directSearch=null;state.directLinksLimit=0;state.directEventLimit=0;state.directReactionPicker=null;}
  if(tab!=='saved')state.savedSelection=null;
  clearContentLink();state.welcomePending=false;state.tab=tab;state.modal=null;state.drafts.clear();render();
@@ -6834,6 +6939,12 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
+  case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
+  case 'home-local-events':await openHomeLocalAgenda();return;
+  case 'home-recommended-events':
+    if(me()&&state.profile&&state.tab==='home'){
+      state.eventFilter='recommended';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='';state.eventCityFilter='';state.eventFiltersOpen=false;state.eventAgendaView='list';setTab('events');
+    }return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;
   case 'feed':state.feed=btn.dataset.value;render();return;
@@ -7048,6 +7159,9 @@ async function onAction(btn) {
     render();
     return;
   case 'retry-event-room':await loadEventRoom(true);return;
+  case 'daily-compose':
+    if(!me()||!state.profile||state.tab!=='home')return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(dailyConversationPrompt());return;
   case 'compose':state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer();return;
   case 'continue-post-draft':
   case 'discard-post-draft':{
@@ -7403,11 +7517,13 @@ async function onAction(btn) {
   case 'toggle-reconnect':await attempt(async()=>{
     const user=state.user,uid=me();
     if(!uid||!pushSessionActive(user)||!state.notificationSettingsLoaded||state.modal!=='notification-settings')return;
+    const enable=state.notificationSettings.pushReconnect!==true;
+    if(enable&&!reconnectClientEnabled)return;
     const target=ref('members',uid,'notificationSettings','main');
     await firebase.runTransaction(db,async transaction=>{
-      const settings=(await transaction.get(target)).data()||{};
+      await transaction.get(target);
       if(!pushSessionActive(user)||state.modal!=='notification-settings')return;
-      transaction.set(target,{pushReconnect:settings.pushReconnect!==true},{merge:true});
+      transaction.set(target,{pushReconnect:enable},{merge:true});
     });
   });return;
   case 'toggle-mobile-push-category':await attempt(async()=>{
@@ -7424,6 +7540,7 @@ async function onAction(btn) {
     });
   });return;
   case 'test-mobile-push-display':await attempt(testMobilePushDisplay);return;
+  case 'test-mobile-push-remote':await attempt(testMobilePushRemote);return;
   case 'disable-mobile-push':await attempt(async()=>{
     await disableMobilePush(me());showToast('Avisos neste aparelho desativados.');
   });return;
@@ -8449,6 +8566,7 @@ document.addEventListener('change',(event)=>{
 window.addEventListener('hashchange',openLinkedContent);
 window.addEventListener('pagehide',clearVoiceDraft);
 window.addEventListener('online',()=>{
+ if(me())renewMobilePush(me());
  void syncNotificationReads();
  void migrateCommunitySaved(me());
  scheduleCommunityReadingSync();

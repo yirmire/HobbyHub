@@ -36,3 +36,12 @@ test('Firestore admission requires explicit opt-in and current adult grant',asyn
  assert.equal(await ports.eligible('fixture-1'),false);settings={pushReconnect:true};assert.equal(await ports.eligible('fixture-1'),true);
  closed=true;assert.equal(await ports.eligible('fixture-1'),false);closed=false;protectedAge=true;assert.equal(await ports.eligible('fixture-1'),false);protectedAge=false;grant=null;assert.equal(await ports.eligible('fixture-1'),false);
 });
+
+test('window ending during last device read suppresses send',async()=>{
+ const f=fixture(),read=f.ports.devices;let count=0;f.ports.devices=async uid=>{const result=await read(uid);if(++count===2)f.setNow(tue+30*60000);return result;};
+ await f.run();assert.equal(f.sent.length,0);
+});
+test('invalid expanded pilot after claim is rejected',async()=>{
+ const f=fixture(),claim=f.ports.claim;f.ports.claim=async(...args)=>{const result=await claim(...args);f.setUids(['fixture-1',...Array.from({length:20},(_,i)=>'extra-'+i)]);return result;};
+ await f.run();assert.equal(f.sent.length,0);
+});
