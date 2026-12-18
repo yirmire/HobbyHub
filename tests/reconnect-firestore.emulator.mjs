@@ -48,7 +48,7 @@ try{
  enabled=true;await run();assert.equal(sent.length,0);
  await pilot.set({...validConfig,expiresAt:Timestamp.fromMillis(now)});
  await run();assert.equal(sent.length,0);
- await pilot.set(validConfig);
+ await pilot.set({enabled:true,audience:'opted-in'});
  await client('GET',pilot.path,a.idToken,null,403);
  await client('PATCH',pilot.path,a.idToken,{enabled:{booleanValue:false}},403);
  assert.equal(await ports.eligible(a.uid),true);assert.equal(await ports.eligible(b.uid),false);

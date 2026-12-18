@@ -19,3 +19,9 @@ O envio convencional com o app fechado foi confirmado em aparelho real. A branch
 A função exige o interruptor HOBBYHUB_RECONNECT_ENABLED e um documento administrativo privado em artifacts/hubbyhub-98c71/reconnectConfig/rollout. Os campos são enabled (booleano), uids (até 20 identificadores de contas convidadas) e expiresAt (timestamp futuro). O teste mantém a função e a interface desligadas por padrão. Cada execução revalida a configuração e as preferências, a autorização adulta vigente, a conta ativa e os aparelhos antes do envio. Os logs registram apenas contagens. A configuração e os registros de tentativa são inacessíveis ao cliente.
 
 Antes do piloto real, preparar a identidade dedicada hobbyhub-reconnect com as permissões necessárias para leitura de Authentication e Firestore, transações de tentativas e FCM. Confirmar a publicação das regras da preferência, a retenção das tentativas com purgeAt e a rota de revogação. Cadastrar somente os convidados que aceitaram participar. Ativar a preferência por escolha individual e conferir o aceite FCM e a entrega antes de ampliar. A validade curta da prova de maioridade limita quais convidados podem receber cada rodada.
+
+## Abertura da preferência para todos os membros
+
+A interface oferece a opção em Configurar avisos, com estado inicial desligado. O modo administrativo audience=opted-in usa apenas documentos de preferências com pushReconnect=true, em páginas de até 100 registros. O motor valida o caminho de cada documento e reconsulta a preferência, a prova adulta vigente, a conta e os dispositivos antes do envio. Mantém a deduplicação por data, as duas janelas semanais e a expiração das tentativas após 14 dias.
+
+O cronograma da aferição geral é independente. A habilitação dos lembretes exige o interruptor HOBBYHUB_RECONNECT_ENABLED e a configuração privada enabled=true. A desativação de qualquer um dos controles interrompe novas tentativas.

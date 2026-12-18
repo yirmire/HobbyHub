@@ -45,3 +45,14 @@ test('invalid expanded pilot after claim is rejected',async()=>{
  const f=fixture(),claim=f.ports.claim;f.ports.claim=async(...args)=>{const result=await claim(...args);f.setUids(['fixture-1',...Array.from({length:20},(_,i)=>'extra-'+i)]);return result;};
  await f.run();assert.equal(f.sent.length,0);
 });
+
+test('open reminders use consent discovery beyond the pilot cap and revalidate each recipient',async()=>{
+ const f=fixture();
+ const members=Array.from({length:25},(_,i)=>'member-'+i);
+ f.ports.config=async()=>({enabled:true,audience:'opted-in'});
+ f.ports.optedIn=async function*(){yield* members;};
+ f.ports.eligible=async uid=>uid!=='member-3';
+ assert.equal((await f.run()).sent,24);
+ assert.equal((await f.run()).sent,0);
+ assert.equal(f.claims.size,24);
+});

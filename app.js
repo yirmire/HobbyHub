@@ -38,7 +38,7 @@ const pushDeviceRef=id=>firebase.doc(db,'artifacts',PROJECT,'mobilePushDevices',
 let automaticPushRenewal,pushCleanup,pushRegistrationState;
 const pushTestEndpoint='https://southamerica-east1-hubbyhub-98c71.cloudfunctions.net/hobbyHubPushTest';
 const pushTestClientEnabled=false; // PUSH_TEST_CLIENT_SWITCH — only after authorized deployment
-const reconnectClientEnabled=false; // RECONNECT_CLIENT_SWITCH — enable only after rules and pilot approval
+const reconnectClientEnabled=true; // RECONNECT_CLIENT_SWITCH
 let quickInstallEvent=null,quickInstalled=false,quickInstallHelp=false;
 const quickChoiceKey=uid=>pushDeviceKey(uid)+':choice';
 function quickRead(key){try{return localStorage.getItem(key)||'';}catch{return '';}}
@@ -1738,7 +1738,7 @@ function renderMobilePushCategories(){
 function renderReconnectPreference(){
  const enabled=state.notificationSettings.pushReconnect===true;
  if(!reconnectClientEnabled&&!enabled)return '';
- return `<section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Lembretes voluntários: até duas vezes por semana. Sem monitoramento de inatividade. Você pode desligar a qualquer momento.</p><button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${enabled}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${enabled?'Ligado':'Desligado'}</button>${!reconnectClientEnabled?'<p class="mini muted">Piloto indisponível. Você ainda pode desativar sua preferência.</p>':''}</section>`;
+ return `<section class="card quick-start-card" aria-label="HobbyHub Reconnect"><strong>HobbyHub Reconnect</strong><p class="mini muted">Receba até dois lembretes por semana com a maioridade confirmada. Você pode desligar a qualquer momento. Seu tempo de inatividade não é monitorado.</p><button type="button" class="btn btn-outline btn-small" role="switch" aria-label="Lembretes de retorno" aria-checked="${enabled}" data-action="toggle-reconnect" ${!state.notificationSettingsLoaded||state.busy?'disabled':''}>Lembretes de retorno · ${enabled?'Ligado':'Desligado'}</button>${!reconnectClientEnabled?'<p class="mini muted">Piloto indisponível. Você ainda pode desativar sua preferência.</p>':''}</section>`;
 }
 function renderNotificationSettings(){
  const groupNames=new Map(state.groups.map(group=>[group.id,group.name]));

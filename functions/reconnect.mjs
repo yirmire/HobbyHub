@@ -1,9 +1,8 @@
-// Candidate delivery engine. Not exported from index.mjs and not scheduled.
-// No reads or sends occur unless the operator explicitly enables a bounded pilot.
+// Scheduled reminders are limited to consenting adults.
 import {createHash} from 'node:crypto';
 import {validMirroredGrant} from './age-access-policy.mjs';
 const ID=/^[A-Za-z0-9_-]{1,128}$/;
-const DAY=86400000,MAX_MEMBERS=20,MAX_DEVICES=5;
+const DAY=86400000,MAX_PILOT_MEMBERS=20,MAX_DEVICES=5,PAGE_SIZE=100;
 const local=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const messages={
  Tue:'Que tal reservar um momento para um hobby que você ama?',
@@ -18,7 +17,9 @@ export function reconnectSlot(now){
  }catch{return null;}
 }
 function validConfig(config){
- return config?.enabled===true&&Array.isArray(config.uids)&&config.uids.length<=MAX_MEMBERS&&config.uids.every(uid=>typeof uid==='string'&&ID.test(uid));
+ if(config?.enabled!==true)return false;
+ if(config.audience==='opted-in')return Object.keys(config).sort().join(',')==='audience,enabled';
+ return config.audience===undefined&&Array.isArray(config.uids)&&config.uids.length<=MAX_PILOT_MEMBERS&&config.uids.every(uid=>typeof uid==='string'&&ID.test(uid));
 }
 export function createReconnectRunner({ports,clock=Date.now}){
  for(const key of ['config','eligible','claim','devices','send'])if(typeof ports?.[key]!=='function')throw Error('Missing Reconnect port');
@@ -28,7 +29,10 @@ export function createReconnectRunner({ports,clock=Date.now}){
   if(!slot)return summary;
   const config=await ports.config();
   if(!validConfig(config))return summary;
-  for(const uid of new Set(config.uids)){
+  const general=config.audience==='opted-in';
+  const members=general?ports.optedIn(slot.id):new Set(config.uids);
+  for await(const uid of members){
+   if(reconnectSlot(clock())?.id!==slot.id)break;
    try{
     // No retries. Fresh checks before the claim and again immediately before send.
     if(reconnectSlot(clock())?.id!==slot.id||!await ports.eligible(uid)){summary.skipped++;continue;}
@@ -37,7 +41,8 @@ export function createReconnectRunner({ports,clock=Date.now}){
     const tokens=[...new Set(devices.filter(token=>typeof token==='string'&&token.length>=32&&token.length<=4096))];
     if(!tokens.length||!await ports.claim(uid,slot.id,clock())){summary.skipped++;continue;}
     const latest=await ports.config();
-    if(!validConfig(latest)||!latest.uids.includes(uid)||reconnectSlot(clock())?.id!==slot.id||!await ports.eligible(uid)){summary.skipped++;continue;}
+    const stillInvited=general?latest?.audience==='opted-in':latest?.uids?.includes(uid);
+    if(!validConfig(latest)||!stillInvited||reconnectSlot(clock())?.id!==slot.id||!await ports.eligible(uid)){summary.skipped++;continue;}
     const current=await ports.devices(uid);
     const valid=Array.isArray(current)&&current.length<=MAX_DEVICES?tokens.filter(token=>current.includes(token)):[];
     if(!valid.length||reconnectSlot(clock())?.id!==slot.id){summary.skipped++;continue;}
@@ -58,6 +63,22 @@ export function reconnectFirestorePorts({db,projectId,accountFor,config,send,clo
  const document=path=>db.doc('artifacts/'+projectId+'/'+path);
  return {
   config,send,
+  async *optedIn(slot){
+   const prefix='artifacts/'+projectId+'/public/data/members/';
+   const query=db.collectionGroup('notificationSettings').where('pushReconnect','==',true).select().limit(PAGE_SIZE);
+   let cursor;
+   while(reconnectSlot(clock())?.id===slot){
+    const page=await (cursor?query.startAfter(cursor):query).get();
+    for(const doc of page.docs){
+     const path=doc.ref.path;
+     if(!path.startsWith(prefix))continue;
+     const [uid,collection,key,...rest]=path.slice(prefix.length).split('/');
+     if(ID.test(uid)&&collection==='notificationSettings'&&key==='main'&&!rest.length)yield uid;
+    }
+    if(page.docs.length<PAGE_SIZE)return;
+    cursor=page.docs.at(-1);
+   }
+  },
   async eligible(uid){
    if(!ID.test(uid))return false;
    const [settings,grant,closed,protectedAge]=await db.getAll(...['public/data/members/'+uid+'/notificationSettings/main','ageAccessGrants/'+uid,'closedAccounts/'+uid,'adolescentProtection/'+uid].map(path=>document(path)));
@@ -96,8 +117,10 @@ export function createReconnectScheduleHandler({
       if(enabled() !== true) return null;
       const snapshot = await db.doc('artifacts/' + projectId + '/reconnectConfig/rollout').get();
       const config = snapshot.data();
-      const expiresAt = config?.expiresAt?.toMillis?.();
-      if(!validConfig(config) || !Number.isSafeInteger(expiresAt) || expiresAt <= clock()) return null;
+      if(!validConfig(config)) return null;
+      if(config.audience==='opted-in')return config;
+      const expiresAt = config.expiresAt?.toMillis?.();
+      if(!Number.isSafeInteger(expiresAt) || expiresAt <= clock()) return null;
       return config;
     }
   });
