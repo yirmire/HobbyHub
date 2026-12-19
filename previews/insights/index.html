@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>HobbyHub Insights — Prévia 0.3</title>
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<header class="top"><div class="brand"><img src="../../brand/logo.svg" alt="HobbyHub" width="150"><span>Insights</span></div><span class="version">Prévia 0.3</span></header>
+<main id="main">
+<section class="intro" aria-labelledby="page-title">
+<p class="eyebrow">Inteligência de produto</p>
+<h1 id="page-title">Conexões que importam.</h1>
+<p>Entenda como uma comunidade descobre, participa e retorna à HobbyHub.</p>
+<div class="notice"><strong>Ambiente demonstrativo.</strong> Todos os números são fictícios. Não há conexão ao Firebase, coleta ou acesso administrativo real.</div>
+</section>
+<section class="controls" aria-label="Configurações da demonstração">
+<div><label for="scenario">Cenário de demonstração</label><select id="scenario" disabled><option value="balanced">Comunidade em crescimento</option><option value="low">Baixa participação</option><option value="small">Amostra reduzida</option><option value="empty">Sem dados</option></select></div>
+<div class="period"><strong>Período simulado</strong><span>11–17 dez. 2026 · Brasília</span></div>
+</section>
+<section aria-labelledby="metrics-title"><div class="section-head"><h2 id="metrics-title">Visão geral</h2><p id="summary" role="status">Carregando demonstração…</p></div><div id="metrics" class="metrics"></div><noscript>Ative JavaScript para calcular as métricas fictícias.</noscript></section>
+<section class="interpretation"><h2>Como interpretar</h2><p>As taxas usam denominadores distintos: ativação e retenção representam coortes específicas; as métricas semanais representam membros elegíveis na janela. Não constituem um funil sequencial.</p><p>Resultados de grupos pequenos ou células pequenas são ocultados. Ausência de dados não significa zero. A supressão é uma proteção inicial, não garantia de anonimização.</p></section>
+<footer>HobbyHub · Prévia local de desenvolvimento · Sem dados reais</footer>
+</main>
+<script type="module" src="preview.mjs"></script>
+</body></html>
