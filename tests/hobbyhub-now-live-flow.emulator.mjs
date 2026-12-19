@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { hobbyHubNowNotices, hobbyHubNowPilot } from '../functions/hobbyhub-now-pilot.mjs';
 import { hobbyHubNowHandler } from '../functions/hobbyhub-now-http.mjs';
+import {createNowAdultAdmission} from '../functions/hobbyhub-now-admission.mjs';
 
 const { GCLOUD_PROJECT: projectId, FIRESTORE_EMULATOR_HOST: firestoreHost, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
 assert.match(projectId ?? '', /^demo-/);
 assert.match(firestoreHost ?? '', /^127\.0\.0\.1:\d+$/);
 assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/);
-const require = createRequire(import.meta.url);
+const require = createRequire(new URL('../functions/package.json',import.meta.url));
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
@@ -40,17 +41,19 @@ try {
   const otherGroupId = 'segunda-comunidade';
   await db.doc(base + '/public/data/groups/' + otherGroupId).set({ name:'Segunda comunidade', members:[first.localId] });
   const now = Date.parse('2026-12-04T14:00:00Z');
+  for(const uid of allowed){await auth.updateUser(uid,{emailVerified:true});await db.doc(base+'/ageAccessGrants/'+uid).set({issuer:'kai-live',ageBand:'18+',checkedAt:now-1000,validUntil:now-1000+86400000});}
+  const admitted=createNowAdultAdmission({accessDb:db,projectId,allowed:uid=>allowed.has(uid),accountFor:uid=>auth.getUser(uid),clock:()=>now});
   const service = hobbyHubNowPilot(pilotDb, {
-    projectId, groupId, accessDb: db, clock: () => now, increment: value => FieldValue.increment(value)
+    projectId, groupId, accessDb: db, clock: () => now, admitted, increment: value => FieldValue.increment(value)
   });
-  const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now });
+  const otherService = hobbyHubNowPilot(pilotDb, { projectId, groupId:otherGroupId, accessDb:db, clock:() => now, admitted });
   const handler = hobbyHubNowHandler({
     verify: async token => {
       const account = await auth.verifyIdToken(token);
       return allowed.has(account.uid) ? account : null;
     },
     serviceFor: group => group === groupId ? service : group === otherGroupId ? otherService : null,
-    noticesFor: uid => hobbyHubNowNotices(pilotDb, projectId, uid, now)
+    noticesFor: uid => hobbyHubNowNotices(pilotDb, projectId, uid, now, group=>group===groupId?service:null)
   });
   const request = async (account, action, args = {}) => {
     const response = { set() { return this; }, status(value) { this.code = value; return this; }, json(value) { this.body = value; } };
@@ -93,6 +96,14 @@ try {
   // The CLI loads rules for the default emulator database only. Named database rules are verified on deployment.
   const directRead = await fetch(storePath + '(default)/documents/' + privatePath, { headers:{authorization:'Bearer ' + first.idToken} });
   assert.equal(directRead.status, 403);
+  const secondGrant=db.doc(base+'/ageAccessGrants/'+second.localId);
+  await secondGrant.delete();
+  assert.equal((await request(first,'status',{matchId:match.id})).body.state,'unavailable');
+  assert.deepEqual((await request(first,'notices')).body,[]);
+  await secondGrant.set({issuer:'kai-live',ageBand:'18+',checkedAt:now-1000,validUntil:now-1000+86400000});
+  await db.doc(base+'/public/data/members/'+second.localId+'/blocked/'+first.localId).set({});
+  assert.deepEqual((await request(first,'notices')).body,[]);
+  await db.doc(base+'/public/data/members/'+second.localId+'/blocked/'+first.localId).delete();
   await db.doc(base + '/closedAccounts/' + second.localId).set({});
   assert.equal((await request(first, 'status', { matchId:match.id })).body.state, 'unavailable');
   assert.equal((await request(second, 'suggest')).code, 404);
