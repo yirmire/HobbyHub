@@ -1932,6 +1932,7 @@ function renderAgeOperations(){
  ${d?`<p class="mini">Consulta em ${esc(new Date(d.asOf).toLocaleString('pt-BR'))} · valores de registros, não o total de membros.</p>
  <div class="age-ops-grid">${metric('Registros Live',d.total)}${metric('Último estado: adulto confirmado',d.verified)}${metric('Provas dentro do prazo registrado',d.valid)}${metric('Provas com prazo vencido',d.expired)}${metric('Pendentes',d.pending)}${metric('Não confirmados',d.notConfirmed)}${metric('Inscrições de adaptação',d.enrolled)}</div>
  <p class="tip">Contagens podem se sobrepor; uma prova vigente no registro não garante acesso social. Não confirmado não significa menor de idade. Falhas técnicas não estão incluídas como reprovação.${d.capped?' Algumas contagens atingiram o limite da consulta.':''}</p>`:''}
+ ${renderLaunchMonitoring(d?.launch,metric,Boolean(d))}
  ${renderAgeAdaptationPlan()}
  <h3>Previsão de custos Kai</h3><p class="muted">Informe a quantidade de IDs Live distintos no mês UTC, conforme o painel Kai. Não usamos o total de registros acima como faturamento.</p>
  <label class="field">Sessões distintas no mês<input class="input" type="number" min="0" max="100000000" step="1" data-age-cost-sessions placeholder="Ex.: 100"></label>
@@ -1940,6 +1941,29 @@ function renderAgeOperations(){
  <div class="form-stack"><a class="text-action" href="https://portal.k-id.com/" target="_blank" rel="noopener noreferrer">Conferir uso e faturamento na Kai</a><a class="text-action" href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Conferir despesas do Firebase</a></div>
  <h3>Atendimento e revisão</h3><p class="muted">Oriente quem enfrenta falhas ou discorda do resultado. Não peça documento, selfie, senha ou código por e-mail. Nenhuma decisão etária pode ser aprovada neste painel.</p>
  <a class="text-action" href="https://console.cloud.google.com/logs/query?project=hubbyhub-98c71" target="_blank" rel="noopener noreferrer">Consultar erros técnicos (Google Cloud)</a><a class="text-action" href="./seguranca-etaria.html">Central de segurança etária</a><a class="text-action" href="mailto:hobbyhubsuporte@gmail.com?subject=Revis%C3%A3o%20da%20aferi%C3%A7%C3%A3o%20de%20idade">Abrir e-mail de suporte</a>
+ </section>`;
+}
+function renderLaunchMonitoring(launch,metric,loaded){
+ const date=at=>esc(new Date(at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}));
+ const {kai,reconnect}=launch||{};
+ const status={
+  scheduled:'Envio agendado.',
+  waiting:'Aguardando o resultado do envio.',
+  unreported:'Nenhum resumo da execução encontrado para a janela.',
+  unavailable:'Resumo do envio temporariamente indisponível.'
+ };
+ return `<section class="form-stack" aria-label="Acompanhamento do lançamento">
+ <h3>Primeira semana da confirmação voluntária</h3>
+ ${kai?`<p class="mini muted">De ${date(kai.start)} até ${date(kai.end)}, horário de Brasília.</p>
+ <div class="age-ops-grid">${metric('Registros com última atividade na semana',kai.activity)}${metric('Registros com confirmação 18+ na semana',kai.confirmed)}</div>
+ <p class="mini muted">São contados os últimos registros disponíveis no servidor. Aberturas da tela antes de uma resposta da k-ID não entram na contagem.</p>
+ ${kai.errors?`<div class="age-ops-grid">${metric('Falhas técnicas na autenticação',kai.errors.auth)}${metric('Falhas técnicas ao receber resultado',kai.errors.claim)}${metric('Falhas técnicas ao consultar resultado',kai.errors.status)}</div>`:'<p class="mini muted">Contagem de falhas técnicas indisponível.</p>'}`
+ :`<p class="mini muted">${loaded?'Resumo da primeira semana indisponível nesta consulta.':'Consulte os indicadores para ver o período e os totais.'}</p>`}
+ <h3>Primeiro envio do Reconnect</h3>
+ ${reconnect?`<p class="mini muted">${date(reconnect.at)} · horário de Brasília.</p>
+ ${reconnect.state==='reported'?`<div class="age-ops-grid">${metric('Contas com tentativa de envio',reconnect.attempted)}${metric('Contas com envio aceito pelo Firebase',reconnect.sent)}${metric('Contas puladas na execução',reconnect.skipped)}${metric('Falhas no processamento',reconnect.failed)}</div>
+ <p class="mini muted">Um envio aceito pelo Firebase ainda pode não aparecer no aparelho.</p>`:`<p>${status[reconnect.state]||status.unavailable}</p>`}`
+ :'<p class="mini muted">Agendado para 22 de dezembro, às 18h de Brasília.</p>'}
  </section>`;
 }
 function updateAgeCost(target){

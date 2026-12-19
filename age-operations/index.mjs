@@ -1,17 +1,22 @@
-import {initializeApp} from 'firebase-admin/app';
+import {applicationDefault,initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getAppCheck} from 'firebase-admin/app-check';
 import {getFirestore} from 'firebase-admin/firestore';
 import {defineString} from 'firebase-functions/params';
 import {onRequest} from 'firebase-functions/v2/https';
 import {createAgeOperationsSnapshot,ageOperationsHandler} from './service.mjs';
+import {createLaunchMonitor,createLaunchLogReader} from './launch-monitor.mjs';
 
 const project='hubbyhub-98c71';
 const appId='1:97040838158:web:47070af0ff42a9817fd65f';
-const app=initializeApp({projectId:project});
+const credential=applicationDefault();
+const app=initializeApp({projectId:project,credential});
 const operator=defineString('HOBBYHUB_AGE_OPERATIONS_UID',{default:''});
 const webKey='AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q';
-const snapshot=createAgeOperationsSnapshot(getFirestore(app,'hobbyhub-age-live'),getFirestore(app,'hobbyhub-age-enrollment'));
+const live=getFirestore(app,'hobbyhub-age-live');
+const readLogs=createLaunchLogReader('projects/'+project+'/locations/global/buckets/_Default/views/',
+ async()=> (await credential.getAccessToken()).access_token);
+const snapshot=createAgeOperationsSnapshot(live,getFirestore(app,'hobbyhub-age-enrollment'),{launch:createLaunchMonitor(live,readLogs)});
 const handler=ageOperationsHandler({snapshot,async authorize(token,appToken){
  const user=await getAuth(app).verifyIdToken(token).catch(()=>null);
  if(!operator.value()||user?.uid!==operator.value()||user.email_verified!==true)return false;
