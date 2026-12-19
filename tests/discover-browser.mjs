@@ -92,6 +92,22 @@ try{
   assert.equal(await page.getByText('Oficina em outra cidade',{exact:true}).count(),0);
   assert.equal(await page.getByText('Oficina cancelada fictícia',{exact:true}).count(),0);
   if(evidence)await page.screenshot({path:join(evidence,'local-'+viewport.width+'.png'),fullPage:true});
+  await page.evaluate(()=>{
+   state.tab='groups';state.groups=[{id:'fixture-week',name:'Clube de Arte',hobby:'Arte',members:[me()],createdBy:me()}];
+   state.homeBlocksLoaded=true;state.eventsLoaded=true;state.selectedGroup='fixture-week';state.modal='group-detail';
+   state.events=[];document.getElementById('app').innerHTML=renderModal();
+  });
+  const weekly=page.getByRole('region',{name:'Sua semana na comunidade'});
+  await weekly.waitFor();
+  assert.match(await weekly.innerText(),/Inspiração da semana/);
+  assert.match(await weekly.innerText(),/Nenhum encontro disponível/);
+  await weekly.getByText('Guia para organizar a semana',{exact:true}).click();
+  assert.equal(await weekly.getByRole('button',{name:'Organizar encontro'}).isVisible(),true);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'community-week-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

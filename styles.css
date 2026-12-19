@@ -477,3 +477,14 @@ body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-sec
 /* Change foreground and background together on theme switch. */
 .home-discover-section .btn{transition:transform .15s}
 @media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}
+
+/* Communities 2.0 weekly hub: existing card tokens, no rank or progress score. */
+.community-week{margin:14px 0;padding:16px;display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.community-week h3{font-size:18px;margin:0}.community-week h4{font-size:15px;margin:0 0 8px}.community-week p{margin:0;line-height:1.5}
+.community-week-prompt{padding:14px;background:var(--purple2);border-radius:14px;display:grid;gap:8px}
+.community-week-actions{display:flex;gap:8px;flex-wrap:wrap}.community-week .btn{min-height:44px;max-width:100%;white-space:normal;transition:transform .15s}
+.community-week .btn-outline{background:var(--panel);color:#5633c6;border-color:#8e76e1}.community-week .btn-soft{background:#ede7ff;color:#4525a7}
+body.dark .community-week .btn-outline{background:var(--panel);color:#d8cdff;border-color:#a28aff}body.dark .community-week .btn-soft{background:#39325d;color:#f0eaff}
+.community-week-events{display:grid;gap:8px;margin-bottom:8px}.community-week-events>div{padding:10px 0;border-bottom:1px solid var(--line)}
+.community-week-guide{border-top:1px solid var(--line);padding-top:12px}.community-week-guide summary{cursor:pointer;font-weight:700;min-height:32px}.community-week-guide p{margin:8px 0}
+@media(max-width:400px){.community-week-actions .btn{width:100%}}

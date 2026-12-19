@@ -2416,6 +2416,44 @@ function groupConversationEmpty(group,joined){
  ${me()?`<button type="button" class="btn btn-primary btn-small" data-action="${joined?'group-post':'join-group'}" data-id="${esc(group.id)}" ${!joined&&state.updatingGroup?'disabled':''}>${joined?'Criar publicação':'Participar da comunidade'}</button>`:''}
  </section>`;
 }
+// Editorial weekly activities; no tracking, automatic publishing or new database reads.
+const communityWeeklyPrompts=Object.freeze([
+ 'Compartilhe algo que você aprendeu praticando seu hobby.',
+ 'Mostre um projeto, uma ideia ou uma inspiração que você gostaria de experimentar.',
+ 'Qual dica você daria a alguém que está começando neste hobby?',
+ 'Conte uma pequena descoberta ou conquista que fez esta semana.',
+ 'Que atividade você gostaria de organizar com a comunidade?',
+ 'Compartilhe uma pergunta que gostaria de conversar com o grupo.',
+ 'Recomende uma atividade simples para experimentar neste fim de semana.',
+ 'O que você mais gosta de fazer quando tem um tempo livre?'
+]);
+function communityWeekPrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ const week=Math.floor((day+3)/7); // Monday, Brasília civil date
+ return communityWeeklyPrompts[((week%communityWeeklyPrompts.length)+communityWeeklyPrompts.length)%communityWeeklyPrompts.length];
+}
+function communityWeekEvents(group,date=new Date()){
+ const start=localDateKey(date),time=date.toTimeString().slice(0,5),end=new Date(date);
+ end.setDate(end.getDate()+6);
+ const last=localDateKey(end);
+ return state.events.filter(event=>{
+   if(event.groupId!==group.id||!eventDiscoverable(event)||!event.date)return false;
+   const schedule=viewerEventSchedule(event);
+   return schedule.date>=start&&schedule.date<=last&&(schedule.date!==start||!schedule.time||schedule.time>=time);
+ }).sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b))||String(a.id).localeCompare(String(b.id))).slice(0,3);
+}
+function renderCommunityWeek(group,date=new Date()){
+ if(!me()||!state.profile||!group?.members?.includes(me())||!state.homeBlocksLoaded||state.mutedCommunityIds.has(group.id))return '';
+ const id=esc(group.id),events=communityWeekEvents(group,date);
+ const question=state.posts.find(post=>post.groupId===group.id&&post.id===group.weeklyQuestionPostId&&!state.blockedIds.includes(post.userId));
+ const moderator=canManageGroup(group);
+ return `<section class="card community-week" aria-labelledby="community-week-title"><span class="eyebrow">HOBBYHUB COMMUNITIES</span><h3 id="community-week-title">Sua semana na comunidade</h3>
+ <p class="mini">Participe no seu ritmo. Escolha uma atividade que faça sentido para você.</p>
+ <div class="community-week-prompt"><strong>Inspiração da semana</strong><p>${esc(communityWeekPrompt(date.getTime()))}</p><button type="button" class="btn btn-soft btn-small" data-action="group-post" data-id="${id}">Compartilhar com o grupo</button></div>
+ <div class="community-week-actions">${question?`<button type="button" class="btn btn-outline btn-small" data-action="comments" data-id="${esc(question.id)}">Responder à pergunta da semana</button>`:''}<button type="button" class="btn btn-outline btn-small" data-action="group-polls" data-id="${id}">Ver enquetes</button><button type="button" class="btn btn-outline btn-small" data-action="introduce-group" data-id="${id}">Apresentar-me</button></div>
+ <div><h4>Próximos 7 dias</h4>${events.length?`<div class="community-week-events">${events.map(event=>{const schedule=viewerEventSchedule(event);return `<div><button type="button" class="text-action" data-action="view-event" data-id="${esc(event.id)}">${esc(event.title)}</button><p class="mini">${esc(dateLabel(schedule.date))} ${esc(eventTimeLabel(event,schedule))}</p></div>`;}).join('')}</div>`:state.eventsLoaded?'<p class="mini">Nenhum encontro disponível nos próximos 7 dias.</p>':'<p class="mini" role="status">Agenda ainda indisponível.</p>'}<button type="button" class="text-action" data-action="browse-group-activities" data-id="${id}">Ver todas as atividades</button></div>
+ ${moderator?`<details class="community-week-guide"><summary>Guia para organizar a semana</summary><p class="mini">Convide os membros para conversar, escolha uma pergunta para destacar, faça uma enquete e organize um encontro se houver interesse. Não há metas obrigatórias.</p><div class="community-week-actions"><button type="button" class="btn btn-outline btn-small" data-action="group-post" data-id="${id}">Criar uma conversa</button><button type="button" class="btn btn-outline btn-small" data-action="group-event" data-id="${id}">Organizar encontro</button></div></details>`:''}</section>`;
+}
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
  const current=`${localDateKey(date)} ${date.toTimeString().slice(0,5)}`;
@@ -6065,6 +6103,7 @@ function renderModal() {
  <div class="group-detail-links"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
  ${!joined&&!welcoming?`<button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>+ Participar</button>`:''}
  <button class="text-action" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button></div>
+ ${joined?renderCommunityWeek(group):''}
  <section aria-labelledby="group-conversations">
  <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2></div>
  ${pinned?renderGroupPost(pinned,true):''}
