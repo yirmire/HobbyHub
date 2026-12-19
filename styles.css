@@ -477,3 +477,9 @@ body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-sec
 /* Change foreground and background together on theme switch. */
 .home-discover-section .btn{transition:transform .15s}
 @media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}
+
+/* Founders: informational only, in the existing design language. */
+.founders-home{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;margin:12px 0;min-width:0;background:var(--purple2);border:1px solid var(--line);overflow-wrap:anywhere}
+.founders-home>div{min-width:0}.founders-home h3{font-size:17px;margin:7px 0 4px}.founders-home p{margin:0}.founders-home .btn{flex-shrink:0;min-height:44px;background:var(--panel);max-width:100%}
+.founders-info h2{margin:0}.founders-benefits{padding:14px;border-radius:14px;background:var(--purple2);overflow-wrap:anywhere}.founders-benefits h3{font-size:16px;margin:0 0 8px}.founders-benefits ul{padding-left:20px;margin:0;line-height:1.6}.founders-info .btn{min-height:44px}
+@media(max-width:480px){.founders-home{flex-wrap:wrap}.founders-home .btn{width:100%}}

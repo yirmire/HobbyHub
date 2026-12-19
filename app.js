@@ -2202,6 +2202,15 @@ async function openHomeLocalAgenda(){
  }catch{if(current())showToast('Não foi possível consultar sua cidade. Tente novamente.',true);}
  finally{if(homeLocalRequest===request)homeLocalRequest=null;}
 }
+// Informational program preview: no badge, count, enrolment or new data collection.
+function renderFoundersInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Founders',`<div class="form-stack founders-info"><span class="eyebrow">MEMBROS FUNDADORES</span><h2>Faça parte da história.</h2><p>Estamos preparando um programa de reconhecimento para até 50 membros fundadores convidados. A seleção e a concessão do reconhecimento ainda serão validadas pela equipe.</p><section class="founders-benefits" aria-label="Proposta do programa"><h3>O que estamos preparando</h3><ul><li>Reconhecimento opcional no perfil.</li><li>Convites voluntários para testar novidades.</li><li>Um espaço para compartilhar ideias e construir a comunidade.</li></ul></section><p class="mini">Não há inscrição automática, recompensa financeira, participação societária ou privilégios de moderação. Você pode usar a HobbyHub normalmente sem participar.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma ideia à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
+}
+function renderFoundersHome(){
+ if(!me()||!state.profile)return '';
+ return '<article class="card founders-home"><div><span class="eyebrow">HOBBYHUB FOUNDERS</span><h3>Uma comunidade construída por pessoas.</h3><p class="mini">Conheça a proposta para os membros fundadores e ajude a construir a HobbyHub.</p></div><button type="button" class="btn btn-outline btn-small" data-action="founders-info">Conhecer o programa</button></article>';
+}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
  const suggestions=homeDiscoverSuggestions();
@@ -2230,6 +2239,7 @@ function renderHome() {
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  ${renderHomeDiscovery()}
+ ${renderFoundersHome()}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
@@ -5714,6 +5724,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='founders-info')return renderFoundersInfo();
  if(state.modal==='hobbyhub-now')return renderNowPilot();
  if(state.modal==='hobbyhub-now-communities'){
    const joined=state.groups.filter(group=>group.members?.includes(me())).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
@@ -7768,6 +7779,7 @@ async function onAction(btn) {
   case 'resume-feedback-review':await resumeFeedbackReview(id);return;
   case 'read-feedback-supplements':await markFeedbackSupplementsRead();return;
   case 'load-product-feedback':await loadProductFeedback();return;
+  case 'founders-info':if(me()&&state.profile&&state.tab==='home')openModal('founders-info');return;
   case 'send-feedback':if(me())openModal('product-feedback');return;
   case 'quiz':state.quizMood=null;openModal('quiz');return;
   case 'quiz-mood':state.quizMood=btn.dataset.value;render();return;
