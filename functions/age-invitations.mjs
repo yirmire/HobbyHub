@@ -20,3 +20,14 @@ export function createLiveInvitationGate(db,{enrolled,now=()=>Date.now()}){
     return validAdultInvitation(invite,now());
   };
 }
+
+export function createVoluntaryAgeGate(db){
+  if(db?.databaseId!=='hobbyhub-age-live')throw new Error('Invalid voluntary age source');
+  const rollout=db.collection('artifacts').doc(project).collection('ageAssuranceConfig').doc('voluntary');
+  return async uid=>{
+    if(typeof uid!=='string'||!uidPattern.test(uid))return false;
+    const config=(await rollout.get()).data();
+    return Boolean(config&&Object.keys(config).sort().join(',')==='enabled,mode'&&
+      config.enabled===true&&config.mode==='adult-live-voluntary');
+  };
+}
