@@ -1912,12 +1912,12 @@ function renderAgeAdaptationPlan(){
  <span class="mini muted">Planejamento · nenhuma data está ativada por esta tela.</span>
  <ol class="age-ops-timeline">
  <li><time datetime="2026-12-13">Dezembro de 2026</time><strong>Preparação e revisão</strong><span>Inventário de contas, custos, privacidade e validação do piloto.</span></li>
- <li><time datetime="2027-01-11T09:00:00-03:00">11/01/2027 · 9h</time><strong>Aviso antecipado</strong><span>Reforçar o comunicado e abrir a etapa voluntária, após a validação final.</span></li>
+ <li><time datetime="2027-01-11T09:00:00-03:00">11/01/2027 · 9h</time><strong>Aviso antecipado</strong><span>Reforçar o comunicado e orientar sobre os prazos de adaptação.</span></li>
  <li><time datetime="2027-01-25T09:00:00-03:00">25/01/2027 · 9h</time><strong>Novos cadastros</strong><span>Proposta de exigir a confirmação antes do acesso social, preservando o prazo dos membros existentes.</span></li>
  <li><time datetime="2027-02-24T09:00:00-03:00">24/02/2027 · 9h</time><strong>Fim da adaptação</strong><span>Proposta de aplicar a exigência aos membros existentes; suporte e revisão permanecem acessíveis.</span></li>
  </ol>
  <p class="tip">Horário de Brasília. As etapas dependem de testes reais, cobertura do inventário, revisão e decisão de lançamento. O cronograma desta tela não modifica permissões.</p>
- <p class="tip">Comunicado antecipado publicado em 13/12/2026. A abertura voluntária e as datas de exigência permanecem condicionadas à validação final.</p><a class="text-action" href="./seguranca-etaria.html#transition-title">Ler comunicado publicado</a>
+ <p class="tip">Comunicado antecipado publicado em 13/12/2026. A confirmação voluntária está disponível. As datas de exigência seguem o calendário previsto e dependem da validação final.</p><a class="text-action" href="./seguranca-etaria.html#transition-title">Ler comunicado publicado</a>
  <a class="text-action" href="./?entrada-18=1">Testar entrada 18+ do piloto existente</a>
  <a class="text-action" href="./idade-inscricao-previa.html">Revisar prévia do novo cadastro</a>
  </section>`;
@@ -4004,7 +4004,7 @@ function renderProfile() {
  <p>${esc(p.bio||'Um mundo de hobbies para descobrir.')}</p>
  ${profileInterests(p)}
  <div class="toggle-row profile-actions"><button class="btn btn-primary btn-small" data-action="edit-profile">${icon('edit')} Editar perfil</button><button class="circle-btn" data-action="logout" title="Sair da conta" aria-label="Sair">${icon('logout')}</button></div>
- <div class="quick-start-actions"><button type="button" class="btn btn-outline btn-small" data-action="notification-settings">Configurar avisos e instalação</button></div>
+ <div class="quick-start-actions"><button type="button" class="btn btn-outline btn-small" data-action="notification-settings">Configurar avisos e instalação</button>${state.user?.emailVerified?'<a class="btn btn-outline btn-small" href="./kai-live.html">Confirmar maioridade</a>':''}</div>
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}

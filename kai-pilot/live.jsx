@@ -14,7 +14,7 @@ const labels={
   not_started:'Nenhuma confirmação real registrada nesta conta.',
   pending:'Aguardando a confirmação da k-ID.',
   not_confirmed:'A maioridade não foi confirmada. Você pode tentar um método disponível ou solicitar revisão pelo suporte.',
-  verified_adult_live:'Maioridade confirmada pelo servidor no piloto Live.',
+  verified_adult_live:'Maioridade confirmada pelo servidor do HobbyHub.',
   retry:'Não foi possível confirmar agora. Atualize a confirmação.'
 };
 let auth,check;
@@ -28,7 +28,7 @@ async function request(user,body){
     body:JSON.stringify(body),signal:AbortSignal.timeout(45000)
   });
   if(auth.currentUser!==user)throw new Error('Sua conta foi alterada.');
-  if(response.status===401||response.status===403)throw new Error('Piloto Live indisponível para esta conta ou navegador.');
+  if(response.status===401||response.status===403)throw new Error('Verificação indisponível para esta conta ou navegador.');
   if(!response.ok)throw new Error('Não foi possível confirmar com o servidor. Tente novamente.');
   const result=await response.json();
   if(!Object.hasOwn(labels,result.state))throw new Error('Resposta indisponível.');
@@ -71,7 +71,7 @@ function Pilot({user,initial}){
           <KidAgeGatePass><p>Etapa da k-ID concluída. O HobbyHub confirma o resultado separadamente.</p></KidAgeGatePass>
           <KidAgeGatePending><p>Aferição pendente.</p></KidAgeGatePending>
           <KidAgeGateFail><p>Não foi possível concluir a aferição.</p></KidAgeGateFail>
-          <KidAgeGateProhibited><p>O piloto é exclusivo para pessoas adultas.</p></KidAgeGateProhibited>
+          <KidAgeGateProhibited><p>A confirmação está disponível para pessoas com 18 anos ou mais.</p></KidAgeGateProhibited>
           <KidAgeGateError><p>Falha na conexão com a k-ID. Você pode sair e atualizar a confirmação.</p></KidAgeGateError>
         </KidAgeGate>
       </KidSessionProvider>
@@ -83,15 +83,15 @@ function Pilot({user,initial}){
 const root=createRoot(document.getElementById('kai-root'));
 function show(message,retry=false){root.render(<><p role="status">{message}</p>{retry&&<button className="pilot-button" onClick={()=>location.reload()}>Tentar novamente</button>}</>);}
 try{
-  if(location.origin!==site||!publishableKey.startsWith('kgp_live_'))throw new Error('Abra o piloto no domínio oficial.');
+  if(location.origin!==site||!publishableKey.startsWith('kgp_live_'))throw new Error('Abra a confirmação de maioridade no site oficial.');
   const app=initializeApp({apiKey:'AIzaSyD2evGU9oz4NvGIH4NllIfaVipFltt8f0Q',authDomain:'hubbyhub-98c71.firebaseapp.com',projectId:'hubbyhub-98c71',storageBucket:'hubbyhub-98c71.firebasestorage.app',messagingSenderId:'97040838158',appId:'1:97040838158:web:47070af0ff42a9817fd65f'});
   check=initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(document.querySelector('meta[name="firebase-app-check-site-key"]').content),isTokenAutoRefreshEnabled:true});
   auth=getAuth(app);auth.languageCode='pt-BR';
   let generation=0;
   onAuthStateChanged(auth,async user=>{
     const current=++generation;
-    if(!user?.emailVerified){show('Entre primeiro no HobbyHub com a conta verificada autorizada.');return;}
-    show('Verificando acesso ao piloto…');
+    if(!user?.emailVerified){show('Entre primeiro no HobbyHub com seu e-mail confirmado.');return;}
+    show('Verificando sua conta…');
     try{
       const initial=await request(user,{action:'status'});
       if(current===generation&&auth.currentUser===user)root.render(<Pilot key={user.uid} user={user} initial={initial}/>);

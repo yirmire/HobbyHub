@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLiveInvitationGate,validAdultInvitation} from '../functions/age-invitations.mjs';
+import {createLiveInvitationGate,createVoluntaryAgeGate,validAdultInvitation} from '../functions/age-invitations.mjs';
 import {kaiAgeLiveHandler} from '../functions/kai-age-live.mjs';
 const now=Date.UTC(2026,11,12), week=7*86400000;
 const invite={scope:'adult-live-pilot',state:'invited',createdAt:now,expiresAt:now+week};
@@ -21,4 +21,22 @@ test('asynchronous invitation denial cannot bypass the Live handler',async()=>{
   const res={set(){return this;},status(code){this.code=code;return this;},json(body){this.body=body;return this;}};
   await handler({method:'POST',body:{action:'status'},get:()=> 'Bearer fixture'},res);
   assert.equal(res.code,403);assert.equal(calls,0);
+});
+
+test('voluntary rollout requires an explicit server-owned configuration',async()=>{
+  let value,reads=0;
+  const db={databaseId:'hobbyhub-age-live',collection:()=>({doc:()=>({collection:()=>({doc:()=>({get:async()=>{
+    reads++;
+    return {data:()=>value};
+  }})})})})};
+  assert.throws(()=>createVoluntaryAgeGate({...db,databaseId:'(default)'}));
+  const gate=createVoluntaryAgeGate(db);
+  assert.equal(await gate('bad/path'),false);
+  assert.equal(reads,0);
+  for(const config of [undefined,{enabled:true},{enabled:true,mode:'adult-live-voluntary',required:true},{enabled:false,mode:'adult-live-voluntary'}]){
+    value=config;
+    assert.equal(await gate('member'),false);
+  }
+  value={enabled:true,mode:'adult-live-voluntary'};
+  assert.equal(await gate('member'),true);
 });

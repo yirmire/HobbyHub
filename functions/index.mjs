@@ -21,7 +21,7 @@ import { createKaiTestApi, createAgeTestStore, createAgeTestService, kaiAgeTestH
 import { createKaiLiveApi, createLiveAgeStore, createLiveAgeService, kaiAgeLiveHandler } from './kai-age-live.mjs';
 import {createSocialAccessVerifier} from './age-access-policy.mjs';
 import {createAgeGrantSynchronizer} from './age-access-sync.mjs';
-import {createLiveInvitationGate} from './age-invitations.mjs';
+import {createLiveInvitationGate,createVoluntaryAgeGate} from './age-invitations.mjs';
 import {accountFromSelfLookup,createLiveEnrollmentStore,createLiveEnrollmentService,liveEnrollmentHandler} from './age-enrollment-live.mjs';
 import {createEnrollmentVerificationGate,combineVerificationEligibility,createEnrollmentRequestGate} from './age-enrollment-bridge.mjs';
 
@@ -265,8 +265,10 @@ const pilotLiveAge=createLiveInvitationGate(getFirestore(app,'hobbyhub-age-live'
 const pendingEnrollmentAge=createEnrollmentVerificationGate(getFirestore(app,'hobbyhub-age-enrollment'),{
   enabled:()=>ageEnrollmentKaiEnabled.value()
 });
-const permittedLiveAge=combineVerificationEligibility(pilotLiveAge,pendingEnrollmentAge);
-const permittedLiveRequest=createEnrollmentRequestGate(pilotLiveAge,pendingEnrollmentAge,async(uid,token)=>{
+const voluntaryLiveAge=createVoluntaryAgeGate(getFirestore(app,'hobbyhub-age-live'));
+const enrollmentOrVoluntaryAge=combineVerificationEligibility(pendingEnrollmentAge,voluntaryLiveAge);
+const permittedLiveAge=combineVerificationEligibility(pilotLiveAge,enrollmentOrVoluntaryAge);
+const permittedLiveRequest=createEnrollmentRequestGate(pilotLiveAge,enrollmentOrVoluntaryAge,async(uid,token)=>{
   const check=await asMember('accountClosureRequests/'+uid,token);
   return check.status===200||check.status===404;
 });
