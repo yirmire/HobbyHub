@@ -37,7 +37,7 @@ try{
    registerMobilePushDevice=async user=>{localStorage.setItem(pushDeviceKey(user.uid),'fixture-device');return true;};
    firebase={doc:()=>null,deleteDoc:async()=>{state.testDeletes++;}};
    showToast=()=>{};
-   render=()=>{document.getElementById('app').innerHTML=renderHome()+(state.modal==='notification-settings'?renderQuickDeviceSettings():'');};
+   render=()=>{document.getElementById('app').innerHTML=renderHome()+(state.modal==='notification-settings'?renderQuickDeviceSettings():renderModal());};
    render();
   });
   const card=page.getByRole('region',{name:'Acesso rápido à HobbyHub'});
@@ -47,6 +47,20 @@ try{
   assert.equal(await discovery.getByRole('button',{name:'Responder à ideia do dia'}).count(),1);
   assert.equal(await discovery.getByRole('button',{name:'Ver agenda local'}).count(),1);
   assert.equal(await page.evaluate(()=>state.testPrompts),0);
+  const founders=page.getByRole('button',{name:'Conhecer o programa'});
+  await founders.focus();await page.keyboard.press('Enter');
+  const program=page.getByRole('dialog',{name:'HobbyHub Founders'});
+  await program.waitFor();
+  assert.match(await program.innerText(),/até 50/);
+  assert.match(await program.innerText(),/Não há inscrição automática/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  if(evidence)await page.screenshot({path:join(evidence,'founders-'+viewport.width+'.png'),fullPage:true});
+  await program.getByRole('button',{name:'Enviar uma ideia à equipe'}).click();
+  const feedback=page.getByRole('dialog',{name:'Enviar feedback'});
+  await feedback.waitFor();
+  assert.equal(await feedback.locator('textarea').inputValue(),'');
+  await page.evaluate(()=>{state.modal=null;render();}); // no submission; isolate next scenario
+
   await card.getByRole('button',{name:'Como instalar no celular'}).click();
   assert.match(await card.innerText(),/Android:/);assert.match(await card.innerText(),/iPhone:/);
   for(const dark of [false,true]){
