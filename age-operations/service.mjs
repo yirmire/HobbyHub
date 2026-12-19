@@ -1,3 +1,5 @@
+import {publicLaunchSummary} from './launch-monitor.mjs';
+
 const cap=100001;
 const states=['verified_adult_live','pending','not_confirmed'];
 const project='hubbyhub-98c71';
@@ -8,7 +10,7 @@ async function count(query){
  if(!validCount(result))throw Error('Invalid count');
  return result;
 }
-export function createAgeOperationsSnapshot(live,enrollment,{now=()=>Date.now()}={}){
+export function createAgeOperationsSnapshot(live,enrollment,{now=()=>Date.now(),launch}={}){
  if(live.databaseId!=='hobbyhub-age-live'||enrollment.databaseId!=='hobbyhub-age-enrollment')throw Error('Invalid database');
  let pending,cached;
  return async()=>{
@@ -18,13 +20,13 @@ export function createAgeOperationsSnapshot(live,enrollment,{now=()=>Date.now()}
   pending=(async()=>{
    const records=live.collection('artifacts').doc(project).collection('ageAssuranceLive');
    const entries=enrollment.collection('artifacts').doc(project).collection('ageEnrollments');
-   const [total,verified,pendingCount,notConfirmed,valid,expired,enrolled]=await Promise.all([
+   const [total,verified,pendingCount,notConfirmed,valid,expired,enrolled,launchSummary]=await Promise.all([
     count(records),...states.map(s=>count(records.where('state','==',s))),
     count(records.where('grant.validUntil','>',at)),count(records.where('grant.validUntil','<=',at)),
-    count(entries)
+    count(entries),launch?.(at).catch(()=>null)
    ]);
    const values={total,verified,pending:pendingCount,notConfirmed,valid,expired,enrolled};
-   cached=Object.freeze({asOf:at,...values,capped:Object.values(values).some(n=>n===cap)});
+   cached=Object.freeze({asOf:at,...values,capped:Object.values(values).some(n=>n===cap),...(launch?{launch:launchSummary}:{})});
    return cached;
   })();
   try{return await pending;}finally{pending=undefined;}
@@ -51,7 +53,9 @@ export function ageOperationsHandler({authorize,snapshot}){
    // Explicit allowlist: never serialize a record or an arbitrary object.
    const {asOf,total,verified,pending,notConfirmed,valid,expired,enrolled,capped}=s;
    if(!Number.isSafeInteger(asOf)||asOf<0||![total,verified,pending,notConfirmed,valid,expired,enrolled].every(validCount)||typeof capped!=='boolean')return fail(503);
-   return res.status(200).json({asOf,total,verified,pending,notConfirmed,valid,expired,enrolled,capped});
+   return res.status(200).json({asOf,total,verified,pending,notConfirmed,valid,expired,enrolled,capped,
+    ...(Object.hasOwn(s,'launch')?{launch:publicLaunchSummary(s.launch)}:{})
+   });
   }catch{return fail(503);}
  };
 }

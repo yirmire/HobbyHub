@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createAgeOperationsSnapshot,ageOperationsHandler} from '../age-operations/service.mjs';
+import {createLaunchMonitor,firstReconnectAt,publicLaunchSummary} from '../age-operations/launch-monitor.mjs';
 function db(databaseId,queries){
  return {databaseId,collection:()=>({doc:()=>({collection:name=>{
   const query=(filter=[])=>({where:(...f)=>query(f),limit:n=>{assert.equal(n,100001);return {count:()=>({get:async()=>{queries.push([name,filter]);return {data:()=>({count:filter.length?1:2})}}})}}});
@@ -38,4 +39,34 @@ test('invalid or failed aggregates never appear as zero or leak errors',async()=
   const r=await call(ageOperationsHandler({authorize:async()=>true,snapshot}),request());
   assert.equal(r.status,503);assert.deepEqual(r.body,{error:'unavailable'});
  }
+});
+
+test('launch monitoring bounds the week and reports only counts for the first Reconnect run',async()=>{
+ const start=Date.parse('2026-12-18T21:23:22-03:00');
+ const ranges=[];
+ const records={where:(key,from,start)=>({where:(sameKey,to,end)=>{
+  assert.equal(sameKey,key);
+  ranges.push([key,from,start,to,end]);
+  return {limit:()=>({count:()=>({get:async()=>({data:()=>({count:key==='checkedAt'?4:2})})})})};
+ }})};
+ const config={doc:()=>({get:async()=>({createTime:{toMillis:()=>start}})})};
+ const live={collection:()=>({doc:()=>({collection:name=>name==='ageAssuranceConfig'?config:records})})};
+ const calls=[];
+ const monitor=createLaunchMonitor(live,async(kind,from,to)=>{
+  calls.push([kind,from,to]);
+  return kind==='kai'?[{jsonPayload:{event:'kai_live_error',phase:'claim',uid:'hidden'}}]:
+   [{textPayload:'hobbyhub-reconnect-result { attempted: 3, sent: 2, skipped: 5, failed: 1 }'}];
+ });
+ assert.equal((await monitor(firstReconnectAt-1)).reconnect.state,'scheduled');
+ assert.equal(calls.length,1);
+ const data=await monitor(start+9*86400000);
+ assert.deepEqual(data.kai,{start,end:start+7*86400000,activity:4,confirmed:2,errors:{auth:0,claim:1,status:0}});
+ assert.deepEqual(data.reconnect,{at:firstReconnectAt,state:'reported',attempted:3,sent:2,skipped:5,failed:1});
+ assert.deepEqual(ranges.at(-1),['grant.checkedAt','>=',start,'<',start+7*86400000]);
+ assert.deepEqual(calls.at(-1),['reconnect',firstReconnectAt,firstReconnectAt+32*60000]);
+ data.kai.email='hidden';data.reconnect.deviceToken='hidden';
+ assert.doesNotMatch(JSON.stringify(publicLaunchSummary(data)),/hidden|deviceToken|email/);
+ const noTelemetry=await createLaunchMonitor(live,async()=>{throw Error('Logs unavailable');})(firstReconnectAt+1);
+ assert.equal(noTelemetry.kai.errors,null);
+ assert.equal(noTelemetry.reconnect.state,'unavailable');
 });
