@@ -4495,6 +4495,7 @@ test('Explorar combines hobby and city filters', () => {
       {uid:'d',name:'Pessoa de outro hobby',hobbies:['Leitura'],location:'Nova Friburgo'}
     ];
     state.exploreCity='nova friburgo';state.exploreHobby='fotografia';
+    state.homeBlocksLoaded=true; // fixture represents the loaded block-list snapshot
     renderExplore()
   `, context);
   assert.match(markup, /Persona compatível/);
