@@ -92,6 +92,25 @@ try{
   assert.equal(await page.getByText('Oficina em outra cidade',{exact:true}).count(),0);
   assert.equal(await page.getByText('Oficina cancelada fictícia',{exact:true}).count(),0);
   if(evidence)await page.screenshot({path:join(evidence,'local-'+viewport.width+'.png'),fullPage:true});
+  await page.evaluate(()=>{
+   state.tab='explore';state.exploreView='people';state.search='';state.exploreCity='';state.exploreHobby='';
+   state.members=[{uid:'blocked',name:'Pessoa bloqueada fictícia',hobbies:['Arte']},{uid:'visible',name:'Pessoa visível fictícia',hobbies:['Arte']}];
+   state.modal=null;render=()=>{document.getElementById('app').innerHTML=renderExplore()+renderModal();};render();
+  });
+  const match=page.getByRole('region',{name:'HobbyHub Match'});
+  await match.waitFor();
+  assert.equal(await page.getByText('Pessoa bloqueada fictícia',{exact:true}).count(),0);
+  await match.getByRole('button',{name:'Conhecer o Match'}).focus();await page.keyboard.press('Enter');
+  const preview=page.getByRole('dialog',{name:'HobbyHub Match'});
+  await preview.waitFor();assert.match(await preview.innerText(),/Ainda não disponível/);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'match-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await preview.getByRole('button',{name:'Enviar uma sugestão à equipe'}).click();
+  const feedback=page.getByRole('dialog',{name:'Enviar feedback'});
+  await feedback.waitFor();assert.equal(await feedback.locator('textarea').inputValue(),'');
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

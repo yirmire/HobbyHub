@@ -477,3 +477,8 @@ body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-sec
 /* Change foreground and background together on theme switch. */
 .home-discover-section .btn{transition:transform .15s}
 @media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}
+
+/* Match preview; no ranking, inferred location or live profile examples. */
+.match-intro{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px;margin:12px 0;background:var(--purple2);border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.match-intro>div{min-width:0}.match-intro h3{margin:7px 0 4px;font-size:17px}.match-intro p{margin:0}.match-intro .btn{min-height:44px;flex-shrink:0;max-width:100%;background:var(--panel);color:#5633c6;border-color:#8e76e1;white-space:normal;transition:transform .15s}
+body.dark .match-intro .btn{color:#d8cdff;border-color:#a28aff}.match-info h2{margin:0}.match-info .btn{min-height:44px}.match-example{background:var(--purple2);padding:14px;border-radius:14px;overflow-wrap:anywhere}.match-example p{margin:6px 0}
+@media(max-width:480px){.match-intro{flex-wrap:wrap}.match-intro .btn{width:100%}}
