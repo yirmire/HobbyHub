@@ -2121,6 +2121,38 @@ function renderTodayEvents(date=new Date()){
  ${eventDirectionsLink(event)}${renderHomeEventRoom(event)}</div>
  </article>`).join('')}</section>`;
 }
+function weeklyCommunityActivity(now=new Date()){
+ const current=now.getTime();
+ const end=new Date(now);
+ end.setDate(end.getDate()+7);
+ const uid=me();
+ if(!uid)return null;
+ const joined=new Map(state.groups.filter(group=>group.members?.includes(uid)).map(group=>[group.id,group]));
+ return state.events.flatMap(event=>{
+   const group=joined.get(event.groupId);
+   if(!group||!eventDiscoverable(event)||!hasCalendarSchedule(event))return [];
+   const start=eventTimeInstant(event);
+   return start>current&&start<end.getTime()?[{event,group,start}]:[];
+ }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id))[0]||null;
+}
+function renderWeeklyActivity(now=new Date()){
+ if(!state.groupsLoaded||!state.eventsLoaded)return '';
+ const activity=weeklyCommunityActivity(now);
+ if(!activity){
+   const canUseNow=state.user?.emailVerified===true&&state.groups.some(group=>group.members?.includes(me())&&!state.mutedCommunityIds.has(group.id));
+   return `<section class="card weekly-activity" aria-labelledby="weekly-activity-title">
+   <div><h2 id="weekly-activity-title">Atividade da semana</h2><p class="mini muted">Nenhum encontro com horário marcado nas suas comunidades para os próximos sete dias.</p></div>
+   <button type="button" class="btn btn-outline btn-small" data-action="${canUseNow?'now-home':'upcoming-events'}">${canUseNow?'Combinar pelo Now':'Ver próximos eventos'}</button></section>`;
+ }
+ const {event,group,start}=activity;
+ const schedule=viewerEventSchedule(event);
+ const label=event.attendees?.includes(me())?'Ver minha presença':event.waitlist?.includes(me())?'Ver lista de espera':'Participar do evento';
+ return `<section class="card weekly-activity" aria-labelledby="weekly-activity-title">
+ <div><h2 id="weekly-activity-title">Atividade da semana</h2>
+ <p class="weekly-activity-name">${esc(event.title)}</p>
+ <p class="mini muted">${esc(group.name)} · <time datetime="${new Date(start).toISOString()}">${esc(dateLabel(schedule.date))} · ${esc(eventTimeLabel(event,schedule))}</time>${event.timeZone?' (seu horário)':''}</p></div>
+ <button type="button" class="btn btn-primary btn-small" data-action="view-event" data-id="${esc(event.id)}">${label}</button></section>`;
+}
 let enrollmentPilotRun=null;
 function renderEnrollmentPilot(){
  if(!ageEntryPilot||!state.ageEntryRequired||!state.user?.emailVerified)return '';
@@ -2243,7 +2275,7 @@ function renderHomeDiscovery(){
 
 function renderHome() {
  const feed=filteredPosts();
- return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderEventReminders()}<section class="home-illustrated">
+ return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderWeeklyActivity()}${renderEventReminders()}<section class="home-illustrated">
  <div class="home-illustrated-copy"><h2>Compartilhe o que você ama fazer.</h2><p>Encontre companhia para seu próximo hobby.</p><button class="btn btn-outline btn-small" data-action="explore" data-value="communities">Explorar comunidades ${icon('arrow')}</button></div>
  <img src="./brand/HH-PASSIONS-01.webp" alt="Pessoas compartilham música, fotografia e pintura." width="1448" height="1086" decoding="async">
  </section>
@@ -7157,7 +7189,7 @@ async function onAction(btn) {
   case 'refresh-event-history':await loadPersonalHistory();return;
   case 'upcoming-events':
     state.eventFilter='upcoming';
-    if(state.tab==='saved')setTab('events');else render();
+    if(state.tab!=='events')setTab('events');else render();
     return;
   case 'saved-event-searches':openModal('saved-event-searches');return;
   case 'view-saved-event-search-news':
