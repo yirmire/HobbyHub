@@ -1796,7 +1796,7 @@ function titleBar() {
  return `<div class="page-head"><div><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="page-actions">${state.tab==='explore'?'':`<label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label>`}<button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
 }
 function renderRight() {
- const people=state.members.filter(p=>p.uid!==me()&&!state.followingIds.includes(p.uid)).slice(0,3);
+ const people=state.homeBlocksLoaded?state.members.filter(p=>p.uid!==me()&&!state.blockedIds.includes(p.uid)&&!state.followingIds.includes(p.uid)).slice(0,3):[];
  const groups=state.groups.filter(g=>!(g.members||[]).includes(me())).slice(0,2);
  return `<aside class="rightbar"><div class="card right-card"><div class="right-title"><h3>Pessoas para conhecer</h3><button data-action="explore">Ver todas</button></div>
  ${people.length?people.map(p=>`<div class="suggestion">${avatar(p)}<div style="min-width:0;flex:1"><div class="label">${esc(short(p.name,18))}</div><div class="sublabel">${esc(short(p.location,22))}</div></div><button class="btn btn-soft btn-small" data-action="follow" data-id="${esc(p.uid)}">${icon('plus')}</button></div>`).join(''):'<p class="tip">Convide seus amigos para fazer parte da primeira turma.</p>'}</div>
@@ -2259,6 +2259,15 @@ function renderHome() {
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
  ${feed.length?feed.map(postCard).join(''):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
 }
+// Match is an informational entry point until the independent adult opt-in pilot is approved.
+function renderMatchIntro(){
+ if(!me()||!state.profile)return '';
+ return '<section class="card match-intro" aria-label="HobbyHub Match"><div><span class="eyebrow">HOBBYHUB MATCH · EM PREPARAÇÃO</span><h3>Interesses em comum, novas amizades.</h3><p class="mini">Estamos preparando uma descoberta de pessoas por hobbies, com participação voluntária e proteção de privacidade.</p></div><button type="button" class="btn btn-outline btn-small" data-action="match-info">Conhecer o Match</button></section>';
+}
+function renderMatchInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Match',`<div class="form-stack match-info"><span class="eyebrow">PRÉVIA DO CONCEITO</span><h2>Uma conversa pode começar por um hobby.</h2><p>O Match será uma forma de conhecer pessoas que também escolheram participar e selecionaram interesses em comum. Não é um aplicativo de namoro.</p><div class="match-example"><strong>Exemplo ilustrativo</strong><p>Interesses compartilhados: Arte e Fotografia.</p><small>Uma sugestão explica o hobby em comum, sem porcentagens de compatibilidade, localização precisa ou avaliação pessoal.</small></div><p class="mini">Ainda não disponível: o piloto proposto exige contas adultas confirmadas, consentimento dos participantes e verificação de bloqueios. Nenhum perfil foi selecionado e nenhum dado foi enviado.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma sugestão à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
+}
 function personCard(p) {
  const followed=state.followingIds.includes(p.uid);
  const shared=(p.hobbies||[]).find(h=>(state.profile?.hobbies||[]).some(mine=>norm(mine)===norm(h)));
@@ -2330,13 +2339,14 @@ function renderExplore() {
  </div>`;
  if(state.exploreView==='posts')return header+renderPublicationSearch();
  if(state.exploreView==='communities')return header+renderExploreCommunities(q);
- const candidates=state.members.filter(p=>p.uid&&p.uid!==me());
+ const candidates=state.members.filter(p=>p.uid&&p.uid!==me()&&!state.blockedIds.includes(p.uid));
  const hobbies=new Map(candidates.flatMap(p=>(Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string'&&norm(h)).map(h=>[norm(h),h])));
  const cities=new Map(candidates.filter(p=>typeof p.location==='string'&&cityKey(p.location)).map(p=>[cityKey(p.location),p.location]));
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
  return `${header}
+ ${!q&&!state.exploreCity&&!state.exploreHobby?renderMatchIntro():''}
  ${renderExploreFilters([['explore-hobby','Hobby','Todos os hobbies',hobbies],['explore-city','Cidade','Todas as cidades',cities]])}
  <div class="section-head"><h2>Pessoas</h2><span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span></div>
  ${people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
@@ -5738,6 +5748,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='match-info')return renderMatchInfo();
  if(state.modal==='hobbyhub-now')return renderNowPilot();
  if(state.modal==='hobbyhub-now-communities'){
    const joined=state.groups.filter(group=>group.members?.includes(me())).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
@@ -7792,6 +7803,7 @@ async function onAction(btn) {
   case 'resume-feedback-review':await resumeFeedbackReview(id);return;
   case 'read-feedback-supplements':await markFeedbackSupplementsRead();return;
   case 'load-product-feedback':await loadProductFeedback();return;
+  case 'match-info':if(me()&&state.profile&&state.tab==='explore'&&state.exploreView==='people')openModal('match-info');return;
   case 'send-feedback':if(me())openModal('product-feedback');return;
   case 'quiz':state.quizMood=null;openModal('quiz');return;
   case 'quiz-mood':state.quizMood=btn.dataset.value;render();return;
