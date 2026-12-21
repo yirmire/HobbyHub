@@ -195,6 +195,29 @@ try{
   await creatorDialog.getByRole('button',{name:'Continuar escrevendo'}).click();
   assert.match(await creatorDialog.locator('#daily-compose-context').innerText(),/Inspiração do criador/i);
   assert.equal(await creatorDialog.locator('#post-content').inputValue(),'Rascunho do criador');
+  await page.evaluate(()=>{
+   state.tab='home';state.modal=null;state.selectedEvent=null;state.groupsLoaded=true;state.homeBlocksLoaded=true;state.eventsLoaded=true;state.groupNewsReadsLoaded=true;
+   state.groups=[{id:'weekly-own',name:'Grupo semanal fictício',members:[me()],hobby:'Arte'}];
+   state.events=[{id:'weekly-next',groupId:'weekly-own',title:'Encontro semanal fictício',date:localDateKey(new Date(Date.now()+86400000)),time:'12:00'}];
+   state.posts=[{id:'weekly-news',groupId:'weekly-own',userId:'another',createdAt:Date.now()-1000,content:'Novidade fictícia'}];
+   state.groupNewsReads.clear();openEventDetail=id=>{state.selectedEvent=id;};
+   render=()=>{document.getElementById('app').innerHTML=renderHomeDiscovery()+renderModal();restoreDrafts();};render();
+  });
+  await page.getByRole('button',{name:'Resumo da semana'}).focus();await page.keyboard.press('Enter');
+  const digest=page.getByRole('dialog',{name:'HobbyHub Weekly'});
+  await digest.waitFor();assert.match(await digest.innerText(),/1 publicação recente não vista/);
+  await digest.getByRole('button',{name:'Abrir encontro: Encontro semanal fictício'}).click();
+  assert.equal(await page.evaluate(()=>state.selectedEvent),'weekly-next');
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'weekly-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await digest.getByRole('button',{name:'Escrever sobre o desafio'}).click();
+  const weeklyDialog=page.getByRole('dialog');
+  await weeklyDialog.getByRole('button',{name:'Continuar escrevendo'}).click();
+  assert.match(await weeklyDialog.locator('#daily-compose-context').innerText(),/Desafio da semana/i);
+  assert.equal(await weeklyDialog.locator('#post-content').inputValue(),'Rascunho do criador');
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');
