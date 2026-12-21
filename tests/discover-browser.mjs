@@ -176,6 +176,25 @@ try{
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
    if(evidence)await page.screenshot({path:join(evidence,'spotlight-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
   }
+  await page.evaluate(()=>{
+   state.tab='profile';state.modal=null;state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;
+   localStorage.setItem(postDraftKey(),JSON.stringify({content:'Rascunho do criador',hobby:'Arte',format:'text',updatedAt:Date.now()}));
+   render=()=>{document.getElementById('app').innerHTML=renderCreatorsEntry()+renderModal();restoreDrafts();};render();
+  });
+  const creators=page.getByRole('region',{name:'Seu espaço de criação'});
+  await creators.getByRole('button',{name:'Abrir espaço do criador'}).focus();await page.keyboard.press('Enter');
+  const studio=page.getByRole('dialog',{name:'HobbyHub Creators'});
+  await studio.locator('summary').click();assert.match(await studio.innerText(),/não agenda publicações/);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'creators-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await studio.getByRole('button',{name:'Criar: Ensine algo'}).click();
+  const creatorDialog=page.getByRole('dialog');
+  await creatorDialog.getByRole('button',{name:'Continuar escrevendo'}).click();
+  assert.match(await creatorDialog.locator('#daily-compose-context').innerText(),/Inspiração do criador/i);
+  assert.equal(await creatorDialog.locator('#post-content').inputValue(),'Rascunho do criador');
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

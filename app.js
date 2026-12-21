@@ -4191,6 +4191,21 @@ function renderAchievements(){
  const indicators=achievementIndicators();if(state.tab!=='profile'||!indicators.length)return '';
  return `<section class="card profile-achievements" aria-labelledby="achievements-title"><span class="eyebrow">HOBBYHUB ACHIEVEMENTS</span><h3 id="achievements-title">Sua jornada na HobbyHub</h3><p class="mini">Uma reflexão privada sobre sua participação. Os indicadores usam apenas os dados disponíveis nesta sessão, podem mudar e não são selos concedidos.</p><details><summary>Ver meus indicadores</summary><div class="achievement-list">${indicators.map(item=>`<article class="achievement-row"><div><strong>${esc(item.title)}</strong><p class="mini">${esc(item.description)}</p></div><span class="achievement-status">${esc(item.status)}</span></article>`).join('')}</div><p class="mini">Pioneiro, Criativo, Inspirador e Colaborador são propostas em estudo. Não há pontuação, ranking ou reconhecimento público nesta versão.</p></details></section>`;
 }
+// Editorial prompts for manual creation. No scheduling, metrics or new storage.
+const creatorIdeas=Object.freeze([
+ Object.freeze({id:'tutorial',title:'Ensine algo',description:'Uma dica prática, passo a passo ou explicação.',prompt:'O que você gostaria de ensinar? Explique o primeiro passo, uma dica e o que alguém pode experimentar.'}),
+ Object.freeze({id:'project',title:'Mostre seu processo',description:'Um projeto, tentativa, bastidor ou resultado.',prompt:'Conte o que está criando, como começou e o que aprendeu durante o processo.'}),
+ Object.freeze({id:'question',title:'Abra uma conversa',description:'Uma pergunta ou troca de experiências.',prompt:'Apresente uma dúvida sobre seu hobby e convide outras pessoas a compartilhar suas experiências.'})
+]);
+function creatorPrompt(value){return creatorIdeas.find(item=>item.prompt===value);}
+function renderCreatorsEntry(){
+ if(!me()||!state.profile||state.tab!=='profile')return '';
+ return '<section class="card creators-entry" aria-labelledby="creators-title"><div><span class="eyebrow">HOBBYHUB CREATORS</span><h3 id="creators-title">Seu espaço de criação</h3><p class="mini">Ideias e um plano flexível para compartilhar o que você ama.</p></div><button type="button" class="btn btn-outline btn-small" data-action="creators-open">Abrir espaço do criador</button></section>';
+}
+function renderCreators(){
+ if(!me()||!state.profile||state.tab!=='profile')return '';
+ return modalWrap('HobbyHub Creators',`<div class="form-stack creators-studio"><span class="eyebrow">ESPAÇO DO CRIADOR</span><h3>O que você quer criar?</h3><p>Escolha uma inspiração. Você escreve, revisa e decide se quer publicar.</p><div class="creators-ideas">${creatorIdeas.map(item=>`<article class="card creator-idea"><h4>${esc(item.title)}</h4><p class="mini">${esc(item.description)}</p><button type="button" class="btn btn-outline btn-small" data-action="creator-compose" data-value="${esc(item.id)}">Criar: ${esc(item.title)}</button></article>`).join('')}</div><details class="creator-plan"><summary>Plano flexível de conteúdo</summary><p>Experimente, se desejar: uma dica, um bastidor e uma pergunta em dias de sua escolha. Você não precisa cumprir uma frequência.</p><h4>Antes de publicar</h4><ul><li>Use suas próprias palavras e atribua fontes.</li><li>Proteja dados pessoais e peça autorização antes de mostrar outras pessoas.</li><li>Descreva imagens e revise a clareza do texto.</li></ul><p class="mini">Este guia não agenda publicações nem registra seu progresso.</p></details></div>`);
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
@@ -4203,6 +4218,7 @@ function renderProfile() {
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
+ ${renderCreatorsEntry()}
  ${renderAchievements()}
  ${profileNavigation(view,'own')}
  <section id="own-profile-content" aria-label="${profileViews[view]}">${view==='media'?`<div class="card profile-content-card">${renderProfileMedia(p)||'<p class="tip">Nenhuma foto ou vídeo no perfil.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar mídia do perfil</button></div>`:view==='testimonials'?`
@@ -5910,6 +5926,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='creators-studio')return renderCreators();
  if(state.modal==='founders-info')return renderFoundersInfo();
  if(state.modal==='match-info')return renderMatchInfo();
  if(state.modal==='hobbyhub-now')return renderNowPilot();
@@ -6163,7 +6180,7 @@ function renderModal() {
  </div>`);
  return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
  ${target}
- ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">${weeklyChallenges.includes(postComposer.dailyPrompt)?'Desafio da semana':'Ideia do dia'}</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
+ ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">${creatorPrompt(postComposer.dailyPrompt)?'Inspiração do criador':weeklyChallenges.includes(postComposer.dailyPrompt)?'Desafio da semana':'Ideia do dia'}</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
  <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':postComposer?.dailyPrompt&&!state.composingGroup&&!recap?'aria-describedby="daily-compose-context"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
@@ -6624,7 +6641,7 @@ function closeModal(){
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
 function openModal(name,dailyPrompt=''){
  state.drafts.clear();
- postComposer=name==='compose'?{files:{},dailyPrompt:(dailyConversationPrompts.includes(dailyPrompt)||weeklyChallenges.includes(dailyPrompt))?dailyPrompt:''}:null;
+ postComposer=name==='compose'?{files:{},dailyPrompt:(dailyConversationPrompts.includes(dailyPrompt)||weeklyChallenges.includes(dailyPrompt)||creatorPrompt(dailyPrompt))?dailyPrompt:''}:null;
  state.modal=name;render();
 }
 function setTab(tab){
@@ -7394,6 +7411,15 @@ async function onAction(btn) {
     else if(mission.key==='discover'){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}
     else if(mission.key==='read'){state.search='';redirectToExplore('posts');}
     return;
+  }
+  case 'creators-open':
+    if(me()&&state.profile&&state.tab==='profile'&&!state.modal)openModal('creators-studio');
+    return;
+  case 'creator-compose':{
+    if(!me()||!state.profile||state.tab!=='profile'||state.modal!=='creators-studio')return;
+    const idea=creatorIdeas.find(item=>item.id===btn.dataset.value);
+    if(!idea)return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(idea.prompt);return;
   }
   case 'challenge-compose':
     if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
