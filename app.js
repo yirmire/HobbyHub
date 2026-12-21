@@ -2238,6 +2238,26 @@ function dailyConversationPrompt(at=now()){
  const day=Math.floor((at-3*3600000)/86400000);
  return dailyConversationPrompts[((day%dailyConversationPrompts.length)+dailyConversationPrompts.length)%dailyConversationPrompts.length];
 }
+// Editorial challenges rotate by Brasília civil week. No enrollment, points or extra writes.
+const weeklyChallenges=Object.freeze([
+ 'Experimente uma técnica nova no seu hobby e conte como foi.',
+ 'Crie algo simples com materiais ou recursos que você já tem.',
+ 'Revisite um projeto antigo e compartilhe uma descoberta.',
+ 'Reserve um momento para praticar seu hobby e reflita sobre a experiência.',
+ 'Compartilhe uma dica que teria ajudado você quando começou.',
+ 'Encontre uma inspiração e descreva o que gostaria de experimentar.',
+ 'Aprenda um pequeno detalhe novo e explique com suas palavras.',
+ 'Mostre um processo criativo ou conte sobre algo que você aprendeu.'
+]);
+function weeklyChallengePrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ const week=Math.floor((day+3)/7);
+ return weeklyChallenges[((week%weeklyChallenges.length)+weeklyChallenges.length)%weeklyChallenges.length];
+}
+function renderWeeklyChallenge(){
+ if(!me()||!state.profile)return '';
+ return `<article class="card home-challenge-card" aria-labelledby="home-challenge-title"><div><span class="eyebrow">HOBBYHUB CHALLENGES</span><h3 id="home-challenge-title">Desafio criativo da semana</h3><p>${esc(weeklyChallengePrompt())}</p><p class="mini muted">Participe no seu ritmo. Se quiser, compartilhe uma publicação; não há ranking, prêmio ou obrigação.</p></div><button type="button" class="btn btn-soft btn-small" data-action="challenge-compose">Compartilhar experiência</button></article>`;
+}
 let homeLocalRequest=null;
 function homeLocalCityKey(value){
  const label=typeof value==='string'?value.trim():'';
@@ -2278,6 +2298,7 @@ function renderHomeDiscovery(){
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
  ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
+ ${renderWeeklyChallenge()}
  <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
  <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
 }
@@ -6082,7 +6103,7 @@ function renderModal() {
  </div>`);
  return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
  ${target}
- ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">Ideia do dia</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
+ ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">${weeklyChallenges.includes(postComposer.dailyPrompt)?'Desafio da semana':'Ideia do dia'}</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
  <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':postComposer?.dailyPrompt&&!state.composingGroup&&!recap?'aria-describedby="daily-compose-context"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
@@ -6543,7 +6564,7 @@ function closeModal(){
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
 function openModal(name,dailyPrompt=''){
  state.drafts.clear();
- postComposer=name==='compose'?{files:{},dailyPrompt:dailyConversationPrompts.includes(dailyPrompt)?dailyPrompt:''}:null;
+ postComposer=name==='compose'?{files:{},dailyPrompt:(dailyConversationPrompts.includes(dailyPrompt)||weeklyChallenges.includes(dailyPrompt))?dailyPrompt:''}:null;
  state.modal=name;render();
 }
 function setTab(tab){
@@ -7304,6 +7325,9 @@ async function onAction(btn) {
     render();
     return;
   case 'retry-event-room':await loadEventRoom(true);return;
+  case 'challenge-compose':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(weeklyChallengePrompt());return;
   case 'daily-compose':
     if(!me()||!state.profile||state.tab!=='home')return;
     state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(dailyConversationPrompt());return;
