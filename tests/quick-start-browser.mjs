@@ -44,6 +44,8 @@ try{
   await card.waitFor();
   const discovery=page.getByRole('region',{name:'Descubra algo novo'});
   await discovery.waitFor();
+  assert.equal(await discovery.getByRole('button',{name:'Responder à ideia do dia'}).count(),0);
+  await discovery.getByRole('button',{name:'Mais opções de descoberta'}).click();
   assert.equal(await discovery.getByRole('button',{name:'Responder à ideia do dia'}).count(),1);
   assert.equal(await discovery.getByRole('button',{name:'Ver agenda local'}).count(),1);
   assert.equal(await page.evaluate(()=>state.testPrompts),0);

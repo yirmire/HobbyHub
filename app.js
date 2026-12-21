@@ -533,6 +533,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ homeDiscoveryOwner='';
  homeLocalRequest=null;
  enrollmentPilotRun=null;
  clearInterval(nowNoticeTimer);
@@ -2329,21 +2330,31 @@ function renderWeeklyDigest(date=new Date()){
  <section class="card weekly-digest-item"><h4>Desafio criativo da semana</h4><p>${esc(digest.challenge)}</p><button type="button" class="btn btn-soft btn-small" data-action="weekly-challenge">Escrever sobre o desafio</button></section>
  <p class="mini muted">Participação opcional. Abrir este resumo não marca novidades como vistas e não envia notificações.</p></div>`);
 }
+// The optional discovery panel is in memory only and belongs to the current account.
+let homeDiscoveryOwner='';
+function homeDiscoveryExpanded(){return Boolean(me()&&homeDiscoveryOwner===me());}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
+ const expanded=homeDiscoveryExpanded();
+ return `<section class="card home-discover-section home-discovery-hub" aria-labelledby="home-discover-title">
+ <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2></div>
+ <p class="mini muted">Encontre comunidades, ideias e atividades no seu ritmo.</p>
+ <div class="home-discovery-shortcuts"><button type="button" class="btn btn-outline btn-small" data-action="home-discover">Explorar comunidades</button><button type="button" class="btn btn-outline btn-small" data-action="weekly-digest">Resumo da semana</button><button type="button" class="btn btn-soft btn-small" data-action="home-discovery-toggle" aria-expanded="${expanded}" aria-controls="home-discovery-details">${expanded?'Recolher opções':'Mais opções de descoberta'}</button></div>
+ <div id="home-discovery-details" ${expanded?'':'hidden'}>${expanded?renderHomeDiscoveryDetails():''}</div></section>`;
+}
+function renderHomeDiscoveryDetails(){
  const suggestions=homeDiscoverSuggestions();
  const hasInterests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
- return `<section class="home-discover-section" aria-labelledby="home-discover-title">
- <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2><button type="button" class="text-action" data-action="home-discover">Explorar comunidades ${icon('arrow')}</button></div>
- <div class="home-discover-grid">
+ return `<div class="home-discover-grid">
  <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="daily-compose">Responder à ideia do dia</button></article>
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
  ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
  ${renderWeeklyChallenge()}
  ${renderMissions()}
- <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="weekly-digest">Resumo da semana</button><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
- <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
+ <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
+ <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article>
+ ${renderFoundersHome()}`;
 }
 
 function renderHome() {
@@ -2359,7 +2370,6 @@ function renderHome() {
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  ${renderHomeDiscovery()}
- ${renderFoundersHome()}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
@@ -7212,6 +7222,9 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
+  case 'home-discovery-toggle':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    homeDiscoveryOwner=homeDiscoveryExpanded()?'':me();render();return;
   case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
   case 'home-local-events':await openHomeLocalAgenda();return;
   case 'home-recommended-events':

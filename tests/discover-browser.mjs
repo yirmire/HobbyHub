@@ -42,6 +42,18 @@ try{
   });
   const section=page.getByRole('region',{name:'Descubra algo novo'});
   await section.waitFor();
+  const expand=section.getByRole('button',{name:'Mais opções de descoberta'});
+  assert.equal(await expand.getAttribute('aria-expanded'),'false');
+  assert.equal(await section.getByRole('button',{name:'Resumo da semana'}).isVisible(),true);
+  assert.equal(await section.getByRole('button',{name:'Responder à ideia do dia'}).count(),0);
+  await expand.focus();await page.keyboard.press('Enter');
+  const collapse=section.getByRole('button',{name:'Recolher opções'});
+  assert.equal(await collapse.getAttribute('aria-expanded'),'true');
+  await page.evaluate(()=>render());
+  assert.equal(await collapse.getAttribute('aria-expanded'),'true');
+  await collapse.click();assert.equal(await expand.getAttribute('aria-expanded'),'false');
+  assert.equal(await section.getByRole('button',{name:'Ver agenda local'}).count(),0);
+  await expand.click();
   assert.equal(await section.getByText('Grupo bloqueado').count(),0);
   assert.equal(await section.getByRole('button',{name:'Ver prévia de Clube de arte fictício com um nome longo'}).count(),1);
   assert.equal(await section.getByRole('button',{name:'Ver agenda local'}).count(),1);
