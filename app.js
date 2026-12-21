@@ -2258,6 +2258,19 @@ function renderWeeklyChallenge(){
  if(!me()||!state.profile)return '';
  return `<article class="card home-challenge-card" aria-labelledby="home-challenge-title"><div><span class="eyebrow">HOBBYHUB CHALLENGES</span><h3 id="home-challenge-title">Desafio criativo da semana</h3><p>${esc(weeklyChallengePrompt())}</p><p class="mini muted">Participe no seu ritmo. Se quiser, compartilhe uma publicação; não há ranking, prêmio ou obrigação.</p></div><button type="button" class="btn btn-soft btn-small" data-action="challenge-compose">Compartilhar experiência</button></article>`;
 }
+// Optional next steps derived only from existing session state; no completion tracking.
+function missionSuggestions(){
+ const uid=me();
+ if(!uid||!state.profile)return [];
+ const interests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
+ const group=state.groupsLoaded&&state.homeBlocksLoaded?state.groups.filter(g=>g&&typeof g.id==='string'&&g.id&&Array.isArray(g.members)&&g.members.includes(uid)&&!state.mutedCommunityIds.has(g.id)&&!state.blockedIds.includes(g.createdBy)).sort((a,b)=>a.id.localeCompare(b.id))[0]:null;
+ const first=group?{key:'community',target:group.id,title:'Converse com sua comunidade',description:'Abra um grupo do qual você já faz parte e participe quando quiser.',label:'Abrir meu grupo'}:!interests?{key:'interests',title:'Descubra seus interesses',description:'Escolha os hobbies que deseja incluir no seu perfil.',label:'Escolher hobbies'}:{key:'discover',title:'Conheça uma comunidade',description:'Explore grupos e encontre um espaço que combine com você.',label:'Descobrir grupos'};
+ return [first,{key:'read',title:'Inspire-se com outras pessoas',description:'Leia publicações e, se desejar, compartilhe uma ideia ou comentário.',label:'Explorar publicações'}];
+}
+function renderMissions(){
+ const missions=missionSuggestions();if(!missions.length)return '';
+ return `<article class="card home-missions-card" aria-labelledby="home-missions-title"><span class="eyebrow">HOBBYHUB MISSIONS</span><h3 id="home-missions-title">Pequenos passos, novas conexões</h3><p class="mini muted">Sugestões opcionais para aproveitar a HobbyHub. Não registramos a conclusão destas atividades.</p><details><summary>Ver sugestões de participação</summary><div class="home-missions-list">${missions.map(m=>`<div class="home-mission-row"><div><strong>${esc(m.title)}</strong><p class="mini muted">${esc(m.description)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="mission-open" data-value="${esc(m.key)}" data-id="${esc(m.target||'')}">${esc(m.label)}</button></div>`).join('')}</div></details></article>`;
+}
 let homeLocalRequest=null;
 function homeLocalCityKey(value){
  const label=typeof value==='string'?value.trim():'';
@@ -2299,6 +2312,7 @@ function renderHomeDiscovery(){
  ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
  ${renderWeeklyChallenge()}
+ ${renderMissions()}
  <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
  <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
 }
@@ -7325,6 +7339,16 @@ async function onAction(btn) {
     render();
     return;
   case 'retry-event-room':await loadEventRoom(true);return;
+  case 'mission-open':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    const mission=missionSuggestions().find(m=>m.key===btn.dataset.value&&(m.target||'')===(id||''));
+    if(!mission)return;
+    if(mission.key==='community'){state.selectedGroup=mission.target;openModal('group-detail');}
+    else if(mission.key==='interests'){await onAction({dataset:{action:'edit-profile'}});}
+    else if(mission.key==='discover'){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}
+    else if(mission.key==='read'){state.search='';redirectToExplore('posts');}
+    return;
+  }
   case 'challenge-compose':
     if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
     state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(weeklyChallengePrompt());return;

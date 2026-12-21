@@ -1,0 +1,5 @@
+# HobbyHub Missions 1.0 — candidato
+
+Base: Challenges #239, head 7578655f. Duas sugestões opcionais em Discover: grupo próprio elegível (apenas após snapshots de grupos/bloqueios), edição de interesses ou descoberta; e leitura de publicações. Não revela nomes de grupos no card nem faz inferências sobre atividade. A escolha é recalculada ao acionar; encaminha para telas existentes, sem entrar em grupos, postar ou enviar mensagens automaticamente. Sem armazenamento de progresso, ranking, pontos, prazo, notificação, nova coleta ou leitura adicional para renderizar. Editar interesses usa o fluxo existente; nenhuma ação de escrita implícita. Não substitui autorização do servidor.
+
+UI compacta em disclosure nativo, foco e responsividade. Testes de sessão, snapshots, bloqueio, silêncio, alvo inválido e navegação Chromium. Cache shell 63. PR empilhado; aguardar #237/#239, CI, reconciliação de base e homologação autenticada. Nenhum merge/deploy. Avaliar feedback antes de projetar conquistas persistentes.
