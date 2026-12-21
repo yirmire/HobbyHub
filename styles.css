@@ -513,3 +513,6 @@ body.dark .match-intro .btn{color:#d8cdff;border-color:#a28aff}.match-info h2{ma
 /* Challenges: existing accessible Discover button palette and responsive layout. */
 .home-challenge-card{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px;margin-top:12px;border-inline-start:4px solid var(--purple);overflow-wrap:anywhere}
 .home-challenge-card>div{flex:1 1 230px;min-width:0}.home-challenge-card h3{font-size:17px;line-height:1.35;margin:8px 0}.home-challenge-card p{line-height:1.55;margin:5px 0}.home-challenge-card .btn{max-width:100%}
+
+/* Missions: compact native disclosure, existing contrast and button tokens. */
+.home-missions-card{padding:16px 18px;margin-top:12px;min-width:0;overflow-wrap:anywhere}.home-missions-card h3{font-size:17px;line-height:1.35;margin:8px 0}.home-missions-card p{margin:5px 0;line-height:1.55}.home-missions-card summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--home-accent);font-weight:600}.home-missions-card summary:focus-visible{outline:3px solid var(--home-accent);outline-offset:3px}.home-missions-list{display:grid;gap:10px}.home-mission-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:10px}.home-mission-row>div{flex:1 1 190px;min-width:0}.home-mission-row .btn{max-width:100%}

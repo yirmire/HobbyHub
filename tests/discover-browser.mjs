@@ -90,6 +90,12 @@ try{
   assert.match(await dialog.locator('#daily-compose-context').innerText(),/Desafio da semana/i);
   assert.equal(await dialog.locator('#post-content').inputValue(),'Rascunho preservado');
   await dialog.getByRole('button',{name:'Cancelar'}).click();
+  const missions=section.getByRole('article',{name:'Pequenos passos, novas conexões'});
+  await missions.locator('summary').focus();await page.keyboard.press('Enter');
+  assert.equal(await missions.getByRole('button',{name:'Abrir meu grupo'}).isVisible(),true);
+  await missions.getByRole('button',{name:'Explorar publicações'}).click();
+  assert.deepEqual(await page.evaluate(()=>[state.tab,state.exploreView]),['explore','posts']);
+  await page.evaluate(()=>{state.tab='home';render();});
   await page.getByRole('button',{name:'Ver agenda local'}).click();
   await page.waitForFunction(()=>state.tab==='events');
   assert.deepEqual(await page.evaluate(()=>[state.tab,state.eventFilter,state.eventFormat,state.eventCityFilter]),['events','upcoming','in-person','city:nova friburgo']);
