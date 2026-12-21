@@ -4146,6 +4146,26 @@ function profileInterests(person,viewer){
  return [[shared,'Interesses em comum'],[others,shared.length?'Outros interesses':'Interesses']].map(([list,label])=>list.length?`
  <section class="profile-interests"><h3>${label}</h3><div class="interest-row ${label==='Interesses em comum'?'shared-interests':''}">${list.map(hobby=>`<span class="pill">${emoji(hobby)} ${esc(hobby)}</span>`).join('')}</div></section>`:'').join('');
 }
+// Private reflection on current session data. Not an awarded or server-verified badge.
+function achievementIndicators(){
+ const uid=me(),p=state.profile;
+ if(!uid||!p)return [];
+ const groupReady=state.groupsLoaded&&state.homeBlocksLoaded;
+ const eventReady=state.eventsLoaded&&state.homeBlocksLoaded;
+ const interest=Array.isArray(p.hobbies)&&p.hobbies.some(h=>typeof h==='string'&&norm(h));
+ const member=groupReady&&state.groups.some(g=>g&&Array.isArray(g.members)&&g.members.includes(uid)&&!state.mutedCommunityIds.has(g.id)&&!state.blockedIds.includes(g.createdBy));
+ const host=eventReady&&state.events.some(e=>e&&e.createdBy===uid&&e.cancelled!==true&&eventDiscoverable(e));
+ const status=(ready,found)=>!ready?'Indisponível nesta sessão':found?'Identificado nesta sessão':'Não identificado nesta sessão';
+ return [
+   {title:'Explorador',description:'Interesses escolhidos no perfil.',status:status(Array.isArray(p.hobbies),interest)},
+   {title:'Conector',description:'Participação em uma comunidade disponível.',status:status(groupReady,member)},
+   {title:'Anfitrião',description:'Encontro próprio não cancelado na agenda disponível.',status:status(eventReady,host)}
+ ];
+}
+function renderAchievements(){
+ const indicators=achievementIndicators();if(state.tab!=='profile'||!indicators.length)return '';
+ return `<section class="card profile-achievements" aria-labelledby="achievements-title"><span class="eyebrow">HOBBYHUB ACHIEVEMENTS</span><h3 id="achievements-title">Sua jornada na HobbyHub</h3><p class="mini">Uma reflexão privada sobre sua participação. Os indicadores usam apenas os dados disponíveis nesta sessão, podem mudar e não são selos concedidos.</p><details><summary>Ver meus indicadores</summary><div class="achievement-list">${indicators.map(item=>`<article class="achievement-row"><div><strong>${esc(item.title)}</strong><p class="mini">${esc(item.description)}</p></div><span class="achievement-status">${esc(item.status)}</span></article>`).join('')}</div><p class="mini">Pioneiro, Criativo, Inspirador e Colaborador são propostas em estudo. Não há pontuação, ranking ou reconhecimento público nesta versão.</p></details></section>`;
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
@@ -4158,6 +4178,7 @@ function renderProfile() {
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
+ ${renderAchievements()}
  ${profileNavigation(view,'own')}
  <section id="own-profile-content" aria-label="${profileViews[view]}">${view==='media'?`<div class="card profile-content-card">${renderProfileMedia(p)||'<p class="tip">Nenhuma foto ou vídeo no perfil.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar mídia do perfil</button></div>`:view==='testimonials'?`
  <div class="section-head" id="received-testimonials" tabindex="-1"><h2>Depoimentos recebidos</h2></div>

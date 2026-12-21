@@ -148,6 +148,20 @@ try{
   await preview.getByRole('button',{name:'Enviar uma sugestão à equipe'}).click();
   const feedback=page.getByRole('dialog',{name:'Enviar feedback'});
   await feedback.waitFor();assert.equal(await feedback.locator('textarea').inputValue(),'');
+  await page.evaluate(()=>{
+   state.tab='profile';state.modal=null;state.groupsLoaded=true;state.eventsLoaded=false;state.homeBlocksLoaded=true;
+   document.getElementById('app').innerHTML=renderAchievements();
+  });
+  const journey=page.getByRole('region',{name:'Sua jornada na HobbyHub'});
+  await journey.locator('summary').focus();await page.keyboard.press('Enter');
+  assert.equal(await journey.getByText('Identificado nesta sessão',{exact:true}).count(),2);
+  assert.equal(await journey.getByText('Indisponível nesta sessão',{exact:true}).count(),1);
+  assert.match(await journey.innerText(),/não são selos concedidos/);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'achievements-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');
