@@ -45,10 +45,10 @@ try{
   assert.equal(await section.getByText('Grupo bloqueado').count(),0);
   assert.equal(await section.getByRole('button',{name:'Ver prévia de Clube de arte fictício com um nome longo'}).count(),1);
   assert.equal(await section.getByRole('button',{name:'Ver agenda local'}).count(),1);
-  const weekly=page.getByRole('region',{name:'Atividade da semana'});
-  await weekly.getByRole('button',{name:'Participar do evento'}).click();
+  const homeWeekly=page.getByRole('region',{name:'Atividade da semana'});
+  await homeWeekly.getByRole('button',{name:'Participar do evento'}).click();
   assert.equal(await page.evaluate(()=>state.selectedEvent),'weekly');
-  assert.match(await weekly.locator('time').innerText(),/18:00/);
+  assert.match(await homeWeekly.locator('time').innerText(),/18:00/);
   for(const dark of [false,true]){
    await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
