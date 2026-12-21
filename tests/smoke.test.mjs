@@ -21,7 +21,7 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
 test('the weekly home activity opens a real event from a joined community or offers a Now shortcut',async()=>{
   const context=appContext({},undefined,3000);
   const run=code=>vm.runInContext(code,context);
-  run(`state.user={uid:'viewer',emailVerified:true};auth={currentUser:state.user};
+  run(`state.user={uid:'viewer',emailVerified:true};auth={currentUser:state.user};state.profile={name:'Fixture'};
     state.groups=[
       {id:'joined',name:'Leitura & Cia',members:['viewer']},
       {id:'elsewhere',name:'Outra comunidade',members:['someone']},
@@ -42,6 +42,8 @@ test('the weekly home activity opens a real event from a joined community or off
   const card=()=>run('renderWeeklyActivity(new Date(2026,11,20,12))');
   assert.equal(card(),'');
   run('state.groupsLoaded=true;state.eventsLoaded=true;');
+  assert.equal(card(),''); // never show events before own block list is loaded
+  run('state.homeBlocksLoaded=true;');
   const html=card();
   assert.match(html,/Clube de &lt;livros&gt;/);
   assert.match(html,/Leitura &amp; Cia/);
@@ -4537,6 +4539,7 @@ test('Explorar combines hobby and city filters', () => {
       {uid:'d',name:'Pessoa de outro hobby',hobbies:['Leitura'],location:'Nova Friburgo'}
     ];
     state.exploreCity='nova friburgo';state.exploreHobby='fotografia';
+    state.homeBlocksLoaded=true; // fixture represents the loaded block-list snapshot
     renderExplore()
   `, context);
   assert.match(markup, /Persona compatível/);

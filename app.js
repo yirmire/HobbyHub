@@ -1796,7 +1796,7 @@ function titleBar() {
  return `<div class="page-head"><div><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="page-actions">${state.tab==='explore'?'':`<label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label>`}<button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
 }
 function renderRight() {
- const people=state.members.filter(p=>p.uid!==me()&&!state.followingIds.includes(p.uid)).slice(0,3);
+ const people=state.homeBlocksLoaded?state.members.filter(p=>p.uid!==me()&&!state.blockedIds.includes(p.uid)&&!state.followingIds.includes(p.uid)).slice(0,3):[];
  const groups=state.groups.filter(g=>!(g.members||[]).includes(me())).slice(0,2);
  return `<aside class="rightbar"><div class="card right-card"><div class="right-title"><h3>Pessoas para conhecer</h3><button data-action="explore">Ver todas</button></div>
  ${people.length?people.map(p=>`<div class="suggestion">${avatar(p)}<div style="min-width:0;flex:1"><div class="label">${esc(short(p.name,18))}</div><div class="sublabel">${esc(short(p.location,22))}</div></div><button class="btn btn-soft btn-small" data-action="follow" data-id="${esc(p.uid)}">${icon('plus')}</button></div>`).join(''):'<p class="tip">Convide seus amigos para fazer parte da primeira turma.</p>'}</div>
@@ -2136,7 +2136,7 @@ function weeklyCommunityActivity(now=new Date()){
  }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id))[0]||null;
 }
 function renderWeeklyActivity(now=new Date()){
- if(!state.groupsLoaded||!state.eventsLoaded)return '';
+ if(!me()||!state.profile||!state.homeBlocksLoaded||!state.groupsLoaded||!state.eventsLoaded)return '';
  const activity=weeklyCommunityActivity(now);
  if(!activity){
    const canUseNow=state.user?.emailVerified===true&&state.groups.some(group=>group.members?.includes(me())&&!state.mutedCommunityIds.has(group.id));
@@ -2258,6 +2258,15 @@ async function openHomeLocalAgenda(){
  }catch{if(current())showToast('Não foi possível consultar sua cidade. Tente novamente.',true);}
  finally{if(homeLocalRequest===request)homeLocalRequest=null;}
 }
+// Informational program preview: no badge, count, enrolment or new data collection.
+function renderFoundersInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Founders',`<div class="form-stack founders-info"><span class="eyebrow">MEMBROS FUNDADORES</span><h2>Faça parte da história.</h2><p>Estamos preparando um programa de reconhecimento para até 50 membros fundadores convidados. A seleção e a concessão do reconhecimento ainda serão validadas pela equipe.</p><section class="founders-benefits" aria-label="Proposta do programa"><h3>O que estamos preparando</h3><ul><li>Reconhecimento opcional no perfil.</li><li>Convites voluntários para testar novidades.</li><li>Um espaço para compartilhar ideias e construir a comunidade.</li></ul></section><p class="mini">Não há inscrição automática, recompensa financeira, participação societária ou privilégios de moderação. Você pode usar a HobbyHub normalmente sem participar.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma ideia à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
+}
+function renderFoundersHome(){
+ if(!me()||!state.profile)return '';
+ return '<article class="card founders-home"><div><span class="eyebrow">HOBBYHUB FOUNDERS</span><h3>Uma comunidade construída por pessoas.</h3><p class="mini">Conheça a proposta para os membros fundadores e ajude a construir a HobbyHub.</p></div><button type="button" class="btn btn-outline btn-small" data-action="founders-info">Conhecer o programa</button></article>';
+}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
  const suggestions=homeDiscoverSuggestions();
@@ -2286,10 +2295,20 @@ function renderHome() {
  <div class="section-head"><h2>Explore seus interesses</h2><button class="text-action" data-action="quiz">Me surpreenda ${icon('spark')}</button></div>
  ${topicButtons(state.topic)}
  ${renderHomeDiscovery()}
+ ${renderFoundersHome()}
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
  ${feed.length?feed.map(postCard).join(''):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
+}
+// Match is an informational entry point until the independent adult opt-in pilot is approved.
+function renderMatchIntro(){
+ if(!me()||!state.profile)return '';
+ return '<section class="card match-intro" aria-label="HobbyHub Match"><div><span class="eyebrow">HOBBYHUB MATCH · EM PREPARAÇÃO</span><h3>Interesses em comum, novas amizades.</h3><p class="mini">Estamos preparando uma descoberta de pessoas por hobbies, com participação voluntária e proteção de privacidade.</p></div><button type="button" class="btn btn-outline btn-small" data-action="match-info">Conhecer o Match</button></section>';
+}
+function renderMatchInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Match',`<div class="form-stack match-info"><span class="eyebrow">PRÉVIA DO CONCEITO</span><h2>Uma conversa pode começar por um hobby.</h2><p>O Match será uma forma de conhecer pessoas que também escolheram participar e selecionaram interesses em comum. Não é um aplicativo de namoro.</p><div class="match-example"><strong>Exemplo ilustrativo</strong><p>Interesses compartilhados: Arte e Fotografia.</p><small>Uma sugestão explica o hobby em comum, sem porcentagens de compatibilidade, localização precisa ou avaliação pessoal.</small></div><p class="mini">Ainda não disponível: o piloto proposto exige contas adultas confirmadas, consentimento dos participantes e verificação de bloqueios. Nenhum perfil foi selecionado e o Match não coletou novos dados.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma sugestão à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
 }
 function personCard(p) {
  const followed=state.followingIds.includes(p.uid);
@@ -2362,16 +2381,18 @@ function renderExplore() {
  </div>`;
  if(state.exploreView==='posts')return header+renderPublicationSearch();
  if(state.exploreView==='communities')return header+renderExploreCommunities(q);
- const candidates=state.members.filter(p=>p.uid&&p.uid!==me());
+ const candidates=state.homeBlocksLoaded?state.members.filter(p=>p.uid&&p.uid!==me()&&!state.blockedIds.includes(p.uid)):[];
  const hobbies=new Map(candidates.flatMap(p=>(Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string'&&norm(h)).map(h=>[norm(h),h])));
  const cities=new Map(candidates.filter(p=>typeof p.location==='string'&&cityKey(p.location)).map(p=>[cityKey(p.location),p.location]));
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
  return `${header}
+ ${!q&&!state.exploreCity&&!state.exploreHobby?renderMatchIntro():''}
  ${renderExploreFilters([['explore-hobby','Hobby','Todos os hobbies',hobbies],['explore-city','Cidade','Todas as cidades',cities]])}
- <div class="section-head"><h2>Pessoas</h2><span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span></div>
- ${people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
+ <div class="section-head"><h2>Pessoas</h2>${state.homeBlocksLoaded?`<span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span>`:''}</div>
+ ${!state.homeBlocksLoaded?'<p class="tip" role="status">Lista de pessoas temporariamente indisponível enquanto suas preferências de bloqueio são verificadas.</p>':''}
+ ${!state.homeBlocksLoaded?'':people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
 }
 function renderExploreCommunities(query){
  const interests=new Map(state.groups.filter(group=>typeof group.hobby==='string'&&norm(group.hobby)).map(group=>[norm(group.hobby),group.hobby]));
@@ -2447,6 +2468,44 @@ function groupConversationEmpty(group,joined){
  <p>${joined?'Compartilhe algo sobre o hobby ou faça uma pergunta para a comunidade.':'Participe da comunidade para publicar e conversar com os membros.'}</p>
  ${me()?`<button type="button" class="btn btn-primary btn-small" data-action="${joined?'group-post':'join-group'}" data-id="${esc(group.id)}" ${!joined&&state.updatingGroup?'disabled':''}>${joined?'Criar publicação':'Participar da comunidade'}</button>`:''}
  </section>`;
+}
+// Editorial weekly activities; no tracking, automatic publishing or new database reads.
+const communityWeeklyPrompts=Object.freeze([
+ 'Compartilhe algo que você aprendeu praticando seu hobby.',
+ 'Mostre um projeto, uma ideia ou uma inspiração que você gostaria de experimentar.',
+ 'Qual dica você daria a alguém que está começando neste hobby?',
+ 'Conte uma pequena descoberta ou conquista que fez esta semana.',
+ 'Que atividade você gostaria de organizar com a comunidade?',
+ 'Compartilhe uma pergunta que gostaria de conversar com o grupo.',
+ 'Recomende uma atividade simples para experimentar neste fim de semana.',
+ 'O que você mais gosta de fazer quando tem um tempo livre?'
+]);
+function communityWeekPrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ const week=Math.floor((day+3)/7); // Monday, Brasília civil date
+ return communityWeeklyPrompts[((week%communityWeeklyPrompts.length)+communityWeeklyPrompts.length)%communityWeeklyPrompts.length];
+}
+function communityWeekEvents(group,date=new Date()){
+ const start=localDateKey(date),time=date.toTimeString().slice(0,5),end=new Date(date);
+ end.setDate(end.getDate()+6);
+ const last=localDateKey(end);
+ return state.events.filter(event=>{
+   if(event.groupId!==group.id||!eventDiscoverable(event)||!event.date)return false;
+   const schedule=viewerEventSchedule(event);
+   return schedule.date>=start&&schedule.date<=last&&(schedule.date!==start||!schedule.time||schedule.time>=time);
+ }).sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b))||String(a.id).localeCompare(String(b.id))).slice(0,3);
+}
+function renderCommunityWeek(group,date=new Date()){
+ if(!me()||!state.profile||!group?.members?.includes(me())||!state.homeBlocksLoaded||state.mutedCommunityIds.has(group.id))return '';
+ const id=esc(group.id),events=communityWeekEvents(group,date);
+ const question=state.posts.find(post=>post.groupId===group.id&&post.id===group.weeklyQuestionPostId&&!state.blockedIds.includes(post.userId));
+ const moderator=canManageGroup(group);
+ return `<section class="card community-week" aria-labelledby="community-week-title"><span class="eyebrow">HOBBYHUB COMMUNITIES</span><h3 id="community-week-title">Sua semana na comunidade</h3>
+ <p class="mini">Participe no seu ritmo. Escolha uma atividade que faça sentido para você.</p>
+ <div class="community-week-prompt"><strong>Inspiração da semana</strong><p>${esc(communityWeekPrompt(date.getTime()))}</p><button type="button" class="btn btn-soft btn-small" data-action="group-post" data-id="${id}">Compartilhar com o grupo</button></div>
+ <div class="community-week-actions">${question?`<button type="button" class="btn btn-outline btn-small" data-action="comments" data-id="${esc(question.id)}">Responder à pergunta da semana</button>`:''}<button type="button" class="btn btn-outline btn-small" data-action="group-polls" data-id="${id}">Ver enquetes</button><button type="button" class="btn btn-outline btn-small" data-action="introduce-group" data-id="${id}">Apresentar-me</button></div>
+ <div><h4>Próximos 7 dias</h4>${events.length?`<div class="community-week-events">${events.map(event=>{const schedule=viewerEventSchedule(event);return `<div><button type="button" class="text-action" data-action="view-event" data-id="${esc(event.id)}">${esc(event.title)}</button><p class="mini">${esc(dateLabel(schedule.date))} ${esc(eventTimeLabel(event,schedule))}</p></div>`;}).join('')}</div>`:state.eventsLoaded?'<p class="mini">Nenhum encontro disponível nos próximos 7 dias.</p>':'<p class="mini" role="status">Agenda ainda indisponível.</p>'}<button type="button" class="text-action" data-action="browse-group-activities" data-id="${id}">Ver todas as atividades</button></div>
+ ${moderator?`<details class="community-week-guide"><summary>Guia para organizar a semana</summary><p class="mini">Convide os membros para conversar, escolha uma pergunta para destacar, faça uma enquete e organize um encontro se houver interesse. Não há metas obrigatórias.</p><div class="community-week-actions"><button type="button" class="btn btn-outline btn-small" data-action="group-post" data-id="${id}">Criar uma conversa</button><button type="button" class="btn btn-outline btn-small" data-action="group-event" data-id="${id}">Organizar encontro</button></div></details>`:''}</section>`;
 }
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
@@ -5770,6 +5829,8 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='founders-info')return renderFoundersInfo();
+ if(state.modal==='match-info')return renderMatchInfo();
  if(state.modal==='hobbyhub-now')return renderNowPilot();
  if(state.modal==='hobbyhub-now-communities'){
    const joined=state.groups.filter(group=>group.members?.includes(me())).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
@@ -6097,6 +6158,7 @@ function renderModal() {
  <div class="group-detail-links"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
  ${!joined&&!welcoming?`<button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>+ Participar</button>`:''}
  <button class="text-action" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button></div>
+ ${joined?renderCommunityWeek(group):''}
  <section aria-labelledby="group-conversations">
  <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2></div>
  ${pinned?renderGroupPost(pinned,true):''}
@@ -7824,6 +7886,8 @@ async function onAction(btn) {
   case 'resume-feedback-review':await resumeFeedbackReview(id);return;
   case 'read-feedback-supplements':await markFeedbackSupplementsRead();return;
   case 'load-product-feedback':await loadProductFeedback();return;
+  case 'match-info':if(me()&&state.profile&&state.tab==='explore'&&state.exploreView==='people')openModal('match-info');return;
+  case 'founders-info':if(me()&&state.profile&&state.tab==='home')openModal('founders-info');return;
   case 'send-feedback':if(me())openModal('product-feedback');return;
   case 'quiz':state.quizMood=null;openModal('quiz');return;
   case 'quiz-mood':state.quizMood=btn.dataset.value;render();return;
