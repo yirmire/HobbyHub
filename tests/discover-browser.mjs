@@ -162,6 +162,20 @@ try{
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
    if(evidence)await page.screenshot({path:join(evidence,'achievements-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
   }
+  await page.evaluate(()=>{
+   state.tab='explore';state.exploreView='posts';state.modal=null;state.search='';state.postSearchHobby='';state.postSearchGroup='';state.homeBlocksLoaded=true;
+   state.posts=[{id:'spot',userId:'new-creator',userName:'Criador fictício',hobby:'Arte',content:'Projeto criativo fictício',createdAt:Date.now()-1000},{id:'private',userId:'other',hobby:'Arte',content:'Não mostrar',createdAt:Date.now()-1000,groupId:'fixture-week'}];
+   openComments=id=>{state.selectedPost=id;};document.getElementById('app').innerHTML=renderSpotlight();
+  });
+  const spotlight=page.getByRole('region',{name:'Ideias para descobrir'});
+  await spotlight.waitFor();assert.equal(await spotlight.getByText('Não mostrar').count(),0);
+  await spotlight.getByRole('button',{name:'Abrir sugestão de Criador fictício'}).focus();await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>state.selectedPost),'spot');
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'spotlight-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

@@ -17,5 +17,5 @@ test('Engage components coexist without real pilot endpoints',()=>{
  for(const path of ['functions/index.mjs','app.js']){
   assert.doesNotMatch(read(path),/createFoundersStore|createMatchDemo|demo-hobbyhub-match|demo-hobbyhub-founders/);
  }
- assert.match(read('sw.js'),/hobbyhub-shell-v2-64/);
+ assert.match(read('sw.js'),/hobbyhub-shell-v2-65/);
 });
