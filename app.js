@@ -2384,12 +2384,37 @@ function renderExploreFilters(filters){
  return `<div class="explore-filters"><div class="field-grid">${fields.join('')}</div>
  ${selectedFilters.length?`<div class="explore-active-filters" role="group" aria-label="Filtros ativos">${selectedFilters.join('')}</div>`:''}</div>`;
 }
+// Local discovery, never a moderation decision or an editorial endorsement.
+function spotlightSuggestions(at=now()){
+ const uid=me(),p=state.profile;
+ if(!uid||!p||!state.homeBlocksLoaded||state.tab!=='explore'||state.exploreView!=='posts'||norm(state.search)||state.postSearchHobby||state.postSearchGroup)return [];
+ const interests=new Set((Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string').map(norm).filter(Boolean));
+ const blocked=new Set(state.blockedIds);
+ const candidates=state.posts.filter(post=>post&&typeof post.id==='string'&&post.id&&typeof post.userId==='string'&&post.userId&&post.userId!==uid&&!blocked.has(post.userId)
+   &&!Object.hasOwn(post,'groupId')&&!Object.hasOwn(post,'eventRecapId')&&!Object.hasOwn(post,'groupIntroduction')
+   &&typeof post.hobby==='string'&&norm(post.hobby)&&typeof post.content==='string'&&post.content.trim()
+   &&Number.isFinite(post.createdAt)&&post.createdAt<=at&&post.createdAt>=at-14*86400000)
+   .map(post=>({post,shared:interests.has(norm(post.hobby))}))
+   .sort((a,b)=>Number(b.shared)-Number(a.shared)||b.post.createdAt-a.post.createdAt||a.post.id.localeCompare(b.post.id));
+ const authors=new Set(),ids=new Set(),selected=[];
+ for(const item of candidates){
+   if(authors.has(item.post.userId)||ids.has(item.post.id))continue;
+   authors.add(item.post.userId);ids.add(item.post.id);selected.push(item);
+   if(selected.length===3)break;
+ }
+ return selected;
+}
+function renderSpotlight(){
+ const items=spotlightSuggestions();if(!items.length)return '';
+ return `<section class="card spotlight-section" aria-labelledby="spotlight-title"><span class="eyebrow">HOBBYHUB SPOTLIGHT</span><h3 id="spotlight-title">Ideias para descobrir</h3><p class="mini muted">Sugestões automáticas de publicações recentes do feed geral, priorizando seus hobbies e autores diferentes. Não são uma seleção revisada pela equipe.</p><div class="spotlight-grid">${items.map(({post,shared})=>`<article class="spotlight-item"><span class="mini spotlight-reason">${shared?'Hobby em comum':'Publicação recente'}</span><strong>${esc(short(post.hobby,60))}</strong><p class="mini">${esc(short(post.content.trim(),140))}</p><p class="mini muted">Por ${esc(short(authorName(post),60))}</p><button type="button" class="btn btn-outline btn-small" data-action="spotlight-open" data-id="${esc(post.id)}" aria-label="Abrir sugestão de ${esc(short(authorName(post),60))}">Abrir publicação</button></article>`).join('')}</div></section>`;
+}
 function renderPublicationSearch(){
  const hobbies=new Map(state.posts.filter(post=>typeof post.hobby==='string'&&norm(post.hobby)).map(post=>[norm(post.hobby),post.hobby]));
  const groups=new Map(state.groups.map(group=>[group.id,String(group.name||'Comunidade')]));
  const posts=searchPublications(state.search,state.postSearchHobby,state.postSearchGroup);
  const shown=posts.slice(0,state.postSearchLimit);
  return `${renderExploreFilters([['post-search-hobby','Hobby','Todos os hobbies',hobbies],['post-search-group','Comunidade','Comunidades e feed geral',groups]])}
+ ${renderSpotlight()}
  <div class="section-head"><h2>Publicações</h2><span role="status" class="pill">${posts.length} ${posts.length===1?'resultado':'resultados'}</span></div>
  ${shown.length?shown.map(postCard).join(''):empty('🔎','Nenhuma publicação encontrada','Tente outras palavras ou ajuste os filtros.')}
  ${posts.length>shown.length?'<button id="post-search-more" class="btn btn-outline" data-action="more-post-results">Mostrar mais publicações</button>':''}`;
@@ -8321,6 +8346,9 @@ async function onAction(btn) {
   case 'open-pilot-city-review':await attempt(openPilotCityReview,'changingPilotRoom');return;
   case 'approve-pilot-city':await attempt(()=>approvePilotCity(id,btn.dataset.value),'changingPilotRoom');return;
   case 'chat-community':showCommunityChat(btn.dataset.value==='global'?'global':'community',true);return;
+  case 'spotlight-open':
+    if(!state.modal&&spotlightSuggestions().some(item=>item.post.id===id))openComments(id);
+    return;
   case 'comments':openComments(id);return;
   case 'my-comment-activity':
     if(me()){

@@ -1,0 +1,5 @@
+# HobbyHub Spotlight 1.0 — descoberta local
+
+Base: Achievements #241, head 28045dd2. Em Explorar/Publicações sem filtros, exibe até três publicações textuais do feed geral já carregado, até 14 dias, autores distintos, prioridade a hobbies explícitos e depois recência. Sem curtidas, seguidores, perfilamento adicional, inferência de qualidade, seleção humana ou distribuição garantida. Não mostra grupos (inclusive campos de grupo nulos), recaps, apresentações, autor próprio, bloqueados, datas futuras ou textos vazios. Aguarda lista própria de bloqueios e revalida seleção no clique; não substitui verificação bilateral, moderação ou autorização no servidor. Não carrega mídias extras, não armazena impressões, não altera feed nem faz novas consultas ao renderizar. Abertura usa discussão existente.
+
+Testes de critérios, escopo, escape, clique stale e Chromium sintético. Cache 65; PR empilhado, aguardar integração e homologação autenticada. Verificar segurança etária, moderação, opção de não aparecer em futuras seleções editoriais e limites de distribuição antes de ampliar. Nenhum merge/deploy.
