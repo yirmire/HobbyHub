@@ -83,6 +83,13 @@ try{
   assert.equal(await dialog.locator('#post-content').inputValue(),'Rascunho preservado');
   if(evidence)await page.screenshot({path:join(evidence,'daily-'+viewport.width+'.png'),fullPage:true});
   await dialog.getByRole('button',{name:'Cancelar'}).click();
+  const challenge=section.getByRole('article',{name:'Desafio criativo da semana'});
+  await challenge.getByRole('button',{name:'Compartilhar experiência'}).focus();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button',{name:'Continuar escrevendo'}).click();
+  assert.match(await dialog.locator('#daily-compose-context').innerText(),/Desafio da semana/i);
+  assert.equal(await dialog.locator('#post-content').inputValue(),'Rascunho preservado');
+  await dialog.getByRole('button',{name:'Cancelar'}).click();
   await page.getByRole('button',{name:'Ver agenda local'}).click();
   await page.waitForFunction(()=>state.tab==='events');
   assert.deepEqual(await page.evaluate(()=>[state.tab,state.eventFilter,state.eventFormat,state.eventCityFilter]),['events','upcoming','in-person','city:nova friburgo']);
