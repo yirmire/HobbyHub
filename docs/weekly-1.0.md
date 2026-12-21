@@ -1,0 +1,5 @@
+# HobbyHub Weekly 1.0 — resumo sob demanda
+
+Base: Creators #243, head 3b1a259f. Atalho em Descubra algo novo, modal com até três próximos encontros nas comunidades próprias disponíveis, contagem de publicações não vistas dos últimos sete dias conforme estado de leitura existente e desafio criativo atual. Dados indisponíveis não equivalem a zero; não é um relatório completo. Compartilha elegibilidade com Atividade da semana, exclui comunidades silenciadas, criadores bloqueados e eventos cancelados. Abertura de evento revalidada. Não marca leitura, não envia notificações, não publica automaticamente, não cria coleta/armazenamento ou consultas adicionais para montar o resumo. Navega para telas existentes somente por ação do usuário. Editor preserva rascunho por conta.
+
+Testes de elegibilidade, estados de carga, escape, clique obsoleto, rascunho e Chromium sintético. Cache 67. PR empilhado sobre #243; consolidar e reconciliar main antes da homologação completa. Nenhum merge/deploy. Notificações ou digest por e-mail exigem projeto separado, consentimento, retenção e custos aprovados.

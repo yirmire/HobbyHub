@@ -2121,25 +2121,31 @@ function renderTodayEvents(date=new Date()){
  ${eventDirectionsLink(event)}${renderHomeEventRoom(event)}</div>
  </article>`).join('')}</section>`;
 }
-function weeklyCommunityActivity(now=new Date()){
+function weeklyEligibleGroups(){
+ const uid=me();
+ if(!uid||!state.profile||!state.groupsLoaded||!state.homeBlocksLoaded)return [];
+ return state.groups.filter(group=>group&&typeof group.id==='string'&&group.id&&group.members?.includes(uid)&&!state.blockedIds.includes(group.createdBy)&&!state.mutedCommunityIds.has(group.id));
+}
+function weeklyCommunityActivities(now=new Date()){
  const current=now.getTime();
  const end=new Date(now);
  end.setDate(end.getDate()+7);
- const uid=me();
- if(!uid)return null;
- const joined=new Map(state.groups.filter(group=>group.members?.includes(uid)).map(group=>[group.id,group]));
+ const joined=new Map(weeklyEligibleGroups().map(group=>[group.id,group]));
  return state.events.flatMap(event=>{
    const group=joined.get(event.groupId);
    if(!group||!eventDiscoverable(event)||!hasCalendarSchedule(event))return [];
    const start=eventTimeInstant(event);
    return start>current&&start<end.getTime()?[{event,group,start}]:[];
- }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id))[0]||null;
+ }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id));
+}
+function weeklyCommunityActivity(now=new Date()){
+ return weeklyCommunityActivities(now)[0]||null;
 }
 function renderWeeklyActivity(now=new Date()){
  if(!me()||!state.profile||!state.homeBlocksLoaded||!state.groupsLoaded||!state.eventsLoaded)return '';
  const activity=weeklyCommunityActivity(now);
  if(!activity){
-   const canUseNow=state.user?.emailVerified===true&&state.groups.some(group=>group.members?.includes(me())&&!state.mutedCommunityIds.has(group.id));
+   const canUseNow=state.user?.emailVerified===true&&weeklyEligibleGroups().length>0;
    return `<section class="card weekly-activity" aria-labelledby="weekly-activity-title">
    <div><h2 id="weekly-activity-title">Atividade da semana</h2><p class="mini muted">Nenhum encontro com horário marcado nas suas comunidades para os próximos sete dias.</p></div>
    <button type="button" class="btn btn-outline btn-small" data-action="${canUseNow?'now-home':'upcoming-events'}">${canUseNow?'Combinar pelo Now':'Ver próximos eventos'}</button></section>`;
@@ -2300,6 +2306,29 @@ function renderFoundersHome(){
  if(!me()||!state.profile)return '';
  return '<article class="card founders-home"><div><span class="eyebrow">HOBBYHUB FOUNDERS</span><h3>Uma comunidade construída por pessoas.</h3><p class="mini">Conheça a proposta para os membros fundadores e ajude a construir a HobbyHub.</p></div><button type="button" class="btn btn-outline btn-small" data-action="founders-info">Conhecer o programa</button></article>';
 }
+// Weekly is an on-demand summary of existing session data, never a scheduled delivery.
+function weeklyDigest(date=new Date()){
+ if(!me()||!state.profile)return null;
+ const ready=state.groupsLoaded&&state.homeBlocksLoaded;
+ const eventsReady=ready&&state.eventsLoaded;
+ const newsReady=ready&&state.groupNewsReadsLoaded;
+ const groups=new Set(weeklyEligibleGroups().map(g=>g.id));
+ const current=date.getTime(),blocked=new Set(state.blockedIds);
+ const news=new Set();
+ if(newsReady)for(const post of state.posts){
+   if(post&&typeof post.id==='string'&&post.id&&groups.has(post.groupId)&&post.createdAt>=current-7*86400000&&isUnseenGroupPost(post,me(),blocked,current))news.add(post.id);
+ }
+ return {events:eventsReady?weeklyCommunityActivities(date).slice(0,3):null,news:newsReady?news.size:null,challenge:weeklyChallengePrompt(current)};
+}
+function renderWeeklyDigest(date=new Date()){
+ if(state.tab!=='home')return '';
+ const digest=weeklyDigest(date);if(!digest)return '';
+ return modalWrap('HobbyHub Weekly',`<div class="form-stack weekly-digest"><span class="eyebrow">SUA SEMANA NA HOBBYHUB</span><h3>Encontros, ideias e novidades</h3><p class="mini muted">Resumo dos dados disponíveis nesta sessão, não uma lista completa. Consulte quando quiser.</p>
+ <section class="card weekly-digest-item"><h4>Próximos sete dias</h4>${digest.events===null?'<p class="mini">Agenda indisponível nesta sessão.</p>':digest.events.length?digest.events.map(({event,group,start})=>`<div class="weekly-digest-row"><div><strong>${esc(event.title)}</strong><p class="mini">${esc(group.name)} · <time datetime="${new Date(start).toISOString()}">${esc(dateLabel(viewerEventSchedule(event).date))} · ${esc(eventTimeLabel(event))}</time></p></div><button type="button" class="btn btn-outline btn-small" data-action="weekly-open-event" data-id="${esc(event.id)}" aria-label="Abrir encontro: ${esc(event.title)}">Ver encontro</button></div>`).join(''):'<p class="mini">Nenhum encontro com horário marcado nas comunidades disponíveis.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="weekly-agenda">Abrir agenda</button></section>
+ <section class="card weekly-digest-item"><h4>Novidades das suas comunidades</h4><p class="mini">${digest.news===null?'Novidades indisponíveis nesta sessão.':digest.news===0?'Nenhuma publicação recente não vista identificada.':digest.news+' '+(digest.news===1?'publicação recente não vista':'publicações recentes não vistas')+' nos últimos sete dias.'}</p><button type="button" class="btn btn-outline btn-small" data-action="weekly-news">Ver novidades</button></section>
+ <section class="card weekly-digest-item"><h4>Desafio criativo da semana</h4><p>${esc(digest.challenge)}</p><button type="button" class="btn btn-soft btn-small" data-action="weekly-challenge">Escrever sobre o desafio</button></section>
+ <p class="mini muted">Participação opcional. Abrir este resumo não marca novidades como vistas e não envia notificações.</p></div>`);
+}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
  const suggestions=homeDiscoverSuggestions();
@@ -2313,7 +2342,7 @@ function renderHomeDiscovery(){
  </article></div>
  ${renderWeeklyChallenge()}
  ${renderMissions()}
- <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
+ <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="weekly-digest">Resumo da semana</button><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
  <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
 }
 
@@ -5926,6 +5955,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='weekly-digest')return renderWeeklyDigest();
  if(state.modal==='creators-studio')return renderCreators();
  if(state.modal==='founders-info')return renderFoundersInfo();
  if(state.modal==='match-info')return renderMatchInfo();
@@ -7410,6 +7440,25 @@ async function onAction(btn) {
     else if(mission.key==='interests'){await onAction({dataset:{action:'edit-profile'}});}
     else if(mission.key==='discover'){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}
     else if(mission.key==='read'){state.search='';redirectToExplore('posts');}
+    return;
+  }
+  case 'weekly-digest':
+    if(me()&&state.profile&&state.tab==='home'&&!state.modal)openModal('weekly-digest');
+    return;
+  case 'weekly-open-event':
+  case 'weekly-agenda':
+  case 'weekly-news':
+  case 'weekly-challenge':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal!=='weekly-digest')return;
+    if(action==='weekly-open-event'){
+      if(weeklyDigest()?.events?.some(item=>item.event.id===id))openEventDetail(id);
+    }else if(action==='weekly-agenda'){
+      state.eventFilter='upcoming';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='';state.eventCityFilter='';state.eventFiltersOpen=false;state.eventAgendaView='list';setTab('events');
+    }else if(action==='weekly-news'){
+      await onAction({dataset:{action:'open-group-news'}});
+    }else{
+      state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(weeklyChallengePrompt());
+    }
     return;
   }
   case 'creators-open':
