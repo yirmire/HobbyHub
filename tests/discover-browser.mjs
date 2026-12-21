@@ -32,8 +32,12 @@ try{
    state.groupsLoaded=true;state.homeBlocksLoaded=true;state.blockedIds=['blocked'];
    state.groups=[{id:'a',name:'Clube de arte fictício com um nome longo',hobby:'Arte',members:[]},{id:'b',name:'Grupo bloqueado',hobby:'Arte',members:[],createdBy:'blocked'}];
    // Use real markup, action handler, composer and local draft logic, but isolate the component.
-   render=()=>{document.getElementById('app').innerHTML=renderHomeDiscovery()+renderModal();restoreDrafts();};
+   state.groups.push({id:'joined',name:'Comunidade de arte',hobby:'Arte',members:['fixture-browser']});
+   state.eventsLoaded=true;
+   state.events=[{id:'weekly',groupId:'joined',title:'Oficina de desenho para quem está começando',date:'2099-01-02',time:'18:00'}];
+   render=()=>{document.getElementById('app').innerHTML=renderWeeklyActivity(new Date(2099,0,1,10))+renderHomeDiscovery()+renderModal();restoreDrafts();};
    setTab=tab=>{state.tab=tab;}; // navigation contract, not full agenda integration
+   openEventDetail=id=>{state.selectedEvent=id;};
    render();
   });
   const section=page.getByRole('region',{name:'Descubra algo novo'});
@@ -41,6 +45,10 @@ try{
   assert.equal(await section.getByText('Grupo bloqueado').count(),0);
   assert.equal(await section.getByRole('button',{name:'Ver prévia de Clube de arte fictício com um nome longo'}).count(),1);
   assert.equal(await section.getByRole('button',{name:'Ver agenda local'}).count(),1);
+  const weekly=page.getByRole('region',{name:'Atividade da semana'});
+  await weekly.getByRole('button',{name:'Participar do evento'}).click();
+  assert.equal(await page.evaluate(()=>state.selectedEvent),'weekly');
+  assert.match(await weekly.locator('time').innerText(),/18:00/);
   for(const dark of [false,true]){
    await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);

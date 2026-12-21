@@ -18,6 +18,50 @@ function appContext(handlers = {}, page = 'https://example.test/HobbyHub/', time
   return context;
 }
 
+test('the weekly home activity opens a real event from a joined community or offers a Now shortcut',async()=>{
+  const context=appContext({},undefined,3000);
+  const run=code=>vm.runInContext(code,context);
+  run(`state.user={uid:'viewer',emailVerified:true};auth={currentUser:state.user};state.profile={name:'Fixture'};
+    state.groups=[
+      {id:'joined',name:'Leitura & Cia',members:['viewer']},
+      {id:'elsewhere',name:'Outra comunidade',members:['someone']},
+      {id:'muted',name:'Comunidade silenciada',members:['viewer']}
+    ];
+    state.mutedCommunityIds=new Set(['muted']);state.blockedIds=['blocked'];
+    state.events=[
+      {id:'valid',groupId:'joined',title:'Clube de <livros>',date:'2026-12-22',time:'18:00',timeZone:'America/Sao_Paulo'},
+      {id:'later',groupId:'joined',title:'Mais tarde',date:'2026-12-23',time:'14:00'},
+      {id:'past',groupId:'joined',date:'2026-12-20',time:'08:00'},
+      {id:'cancelled',groupId:'joined',date:'2026-12-21',time:'12:00',cancelled:true},
+      {id:'no-time',groupId:'joined',date:'2026-12-21'},
+      {id:'blocked',groupId:'joined',date:'2026-12-21',time:'10:00',createdBy:'blocked'},
+      {id:'excluded',groupId:'elsewhere',date:'2026-12-20',time:'16:00'},
+      {id:'muted',groupId:'muted',date:'2026-12-21',time:'12:00'},
+      {id:'after-week',groupId:'joined',date:'2026-12-28',time:'12:00'}
+    ];openEventDetail=id=>{state.selectedEvent=id;};`);
+  const card=()=>run('renderWeeklyActivity(new Date(2026,11,20,12))');
+  assert.equal(card(),'');
+  run('state.groupsLoaded=true;state.eventsLoaded=true;');
+  assert.equal(card(),''); // never show events before own block list is loaded
+  run('state.homeBlocksLoaded=true;');
+  const html=card();
+  assert.match(html,/Clube de &lt;livros&gt;/);
+  assert.match(html,/Leitura &amp; Cia/);
+  assert.match(html,/<time datetime="2026-12-22T21:00:00.000Z">/);
+  assert.match(html,/data-action="view-event" data-id="valid"/);
+  assert.equal((html.match(/data-action="view-event"/g)||[]).length,1);
+  await run("onAction({dataset:{action:'view-event',id:'valid'}})");
+  assert.equal(run('state.selectedEvent'),'valid');
+  run("state.events=state.events.filter(event=>!['valid','later'].includes(event.id));");
+  assert.match(card(),/data-action="now-home"/);
+  run('state.user.emailVerified=false;');
+  assert.match(card(),/data-action="upcoming-events"/);
+  run("state.tab='home';setTab=tab=>{state.tab=tab;};");
+  await run("onAction({dataset:{action:'upcoming-events'}})");
+  assert.equal(run('state.tab'),'events');
+  assert.equal(run('state.eventFilter'),'upcoming');
+});
+
 test('the opt-in Live entry pilot queries server-confirmed age before entering the social interface',async()=>{
   const context=appContext({},'https://www.hobbyhub.app.br/?entrada-18=1');
   const run=code=>vm.runInContext(code,context);
