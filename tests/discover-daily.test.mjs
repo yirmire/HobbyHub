@@ -17,11 +17,19 @@ test('home daily prompt changes at Brasília midnight, not every render',()=>{
  assert.equal(run('dailyConversationPrompt('+before+')'),run('dailyConversationPrompt('+(before-3600000)+')'));
  assert.notEqual(run('dailyConversationPrompt('+before+')'),run('dailyConversationPrompt('+after+')'));
 });
-test('home section is gated, escapes names, and uses existing explicit actions',()=>{
+test('home section is gated, collapsed by default, escapes names, and uses explicit actions',async()=>{
  const run=context();assert.equal(run('renderHomeDiscovery()'),'');
  run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.groupsLoaded=true;state.homeBlocksLoaded=true;state.groups=[{id:'x',name:'<img src=x>',hobby:'Arte',members:[]}]");
+ run("state.tab='home';render=()=>{}");
+ const compact=run('renderHomeDiscovery()');
+ assert.match(compact,/aria-expanded="false"/);assert.match(compact,/data-action="weekly-digest"/);
+ assert.doesNotMatch(compact,/data-action="daily-compose"|data-action="home-local-events"/);
+ await run("onAction({dataset:{action:'home-discovery-toggle'}})");
  let html=run('renderHomeDiscovery()');
- assert.match(html,/data-action="daily-compose"/);assert.match(html,/data-action="view-group"/);assert.match(html,/data-preview="true"/);
+ assert.match(html,/aria-expanded="true"/);
+ assert.match(html,/data-action="daily-compose"/);assert.match(html,/data-action="home-discover-preview"/);assert.match(html,/data-preview="true"/);
+ assert.ok(Buffer.byteLength(compact)<Buffer.byteLength(html),'Compact markup must be smaller than expanded markup');
+ console.log('Discovery markup fixture: '+Buffer.byteLength(compact)+' bytes compact / '+Buffer.byteLength(html)+' bytes expanded (not network or latency)');
  assert.doesNotMatch(html,/<img src=x>/);assert.match(html,/&lt;img src=x&gt;/);
  run('state.profile.hobbies=[]');html=run('renderHomeDiscovery()');assert.match(html,/data-action="edit-profile"/);
 });
@@ -60,6 +68,9 @@ test('Daily composer context only accepts editorial prompts, not supplied arbitr
 test('Local reads only the current private city on demand, not the public profile',async()=>{
  const run=context();
  run("state.user={uid:'me'};state.profile={hobbies:['Arte'],location:'Brasil'};state.tab='home';setTab=tab=>state.tab=tab;showToast=()=>{};state.cityReads=0;state.testCity='';firebase={doc:(db,...parts)=>parts.join('/'),getDoc:async path=>{state.cityReads++;state.cityPath=path;return {data:()=>({location:state.testCity})};}};");
+ assert.doesNotMatch(run('renderHomeDiscovery()'),/data-action="home-local-events"/);
+ run("render=()=>{}");
+ await run("onAction({dataset:{action:'home-discovery-toggle'}})");
  assert.match(run('renderHomeDiscovery()'),/data-action="home-local-events"/);
  assert.equal(run('state.cityReads'),0);
  await run("onAction({dataset:{action:'home-local-events'}})");
@@ -92,4 +103,20 @@ test('discovery agenda hides cancellations, blocked organizers and muted groups;
  }
  const personal=run("state.eventFilter='mine';renderEvents(new Date(2099,0,1,10))");
  assert.match(personal,/Oficina cancelada/);assert.match(personal,/Oficina bloqueada/);
+});
+
+test('Home preview rechecks current selection, session, expansion, blocks and muted groups',async()=>{
+ const run=context();
+ run("state.user={uid:'me'};state.profile={hobbies:['Arte']};state.tab='home';state.groupsLoaded=true;state.homeBlocksLoaded=true;state.groups=[{id:'x',name:'Arte',hobby:'Arte',members:[],createdBy:'host'}];render=()=>{};openModal=name=>{state.modal=name};");
+ await run("onAction({dataset:{action:'home-discover-preview',id:'x'}})");assert.equal(run('state.modal')??null,null);
+ await run("onAction({dataset:{action:'home-discovery-toggle'}})");
+ await run("onAction({dataset:{action:'home-discover-preview',id:'forged'}})");assert.equal(run('state.modal')??null,null);
+ await run("onAction({dataset:{action:'home-discover-preview',id:'x'}})");assert.equal(run('state.modal'),'group-preview');assert.equal(run('state.selectedGroup'),'x');
+ run("state.modal=null;state.selectedGroup=null;state.mutedCommunityIds.add('x')");
+ assert.equal(run('homeDiscoverSuggestions().length'),0);
+ await run("onAction({dataset:{action:'home-discover-preview',id:'x'}})");assert.equal(run('state.selectedGroup'),null);
+ run("state.mutedCommunityIds.clear();state.blockedIds.push('host')");
+ await run("onAction({dataset:{action:'home-discover-preview',id:'x'}})");assert.equal(run('state.selectedGroup'),null);
+ run("state.blockedIds=[];state.homeBlocksLoaded=false");
+ await run("onAction({dataset:{action:'home-discover-preview',id:'x'}})");assert.equal(run('state.selectedGroup'),null);
 });

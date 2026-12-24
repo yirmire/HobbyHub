@@ -2221,7 +2221,7 @@ function homeDiscoverSuggestions(){
  const blocked=new Set(state.blockedIds);
  const seen=new Set();
  return state.groups.filter(group=>{
-   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||seen.has(group.id))return false;
+   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||state.mutedCommunityIds.has(group.id)||seen.has(group.id))return false;
    seen.add(group.id);return interests.has(norm(group.hobby));
  }).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.id.localeCompare(b.id)).slice(0,3);
 }
@@ -2348,7 +2348,7 @@ function renderHomeDiscoveryDetails(){
  return `<div class="home-discover-grid">
  <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="daily-compose">Responder à ideia do dia</button></article>
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
- ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
+ ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="home-discover-preview" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
  ${renderWeeklyChallenge()}
  ${renderMissions()}
@@ -7222,6 +7222,9 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
+  case 'home-discover-preview':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal||!homeDiscoveryExpanded()||!homeDiscoverSuggestions().some(group=>group.id===id))return;
+    state.selectedGroup=id;openModal('group-preview');return;
   case 'home-discovery-toggle':
     if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
     homeDiscoveryOwner=homeDiscoveryExpanded()?'':me();render();return;
