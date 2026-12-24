@@ -533,6 +533,7 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ resetHomeFeedWindow();
  homeDiscoveryOwner='';
  homeLocalRequest=null;
  enrollmentPilotRun=null;
@@ -2064,13 +2065,19 @@ function postCard(post) {
  <button class="post-action" data-action="share-post" data-id="${esc(post.id)}" aria-label="Compartilhar publicação" title="Compartilhar">${icon('send')} <span>Compartilhar</span></button>
  ${owner?'':`<button class="post-action" data-action="report-post" data-id="${esc(post.id)}" aria-label="Denunciar publicação" title="Denunciar">${icon('info')}</button>`}</div></article>`;
 }
+const HOME_FEED_PAGE_SIZE=12;
+const HOME_FEED_MAX=120;
+let homeFeedWindow={key:'',limit:HOME_FEED_PAGE_SIZE};
+function resetHomeFeedWindow(){homeFeedWindow={key:'',limit:HOME_FEED_PAGE_SIZE};}
+function homeFeedScope(){return JSON.stringify([me(),state.feed,state.topic,norm(state.search)]);}
+function homeFeedLimit(){return homeFeedWindow.key===homeFeedScope()?homeFeedWindow.limit:HOME_FEED_PAGE_SIZE;}
 function filteredPosts(posts=state.posts) {
  let found=[...posts];
  if(state.feed==='local'&&state.tab==='home')found=found.filter(p=>locate(p.location));
  if(state.feed==='following'&&state.tab==='home')found=found.filter(p=>state.followingIds.includes(p.userId));
  if(state.topic!=='Todos'&&state.tab==='home')found=found.filter(p=>p.hobby===state.topic);
  const q=norm(state.search);if(q)found=found.filter(p=>norm([p.content,p.hobby,p.location,authorName(p)].join(' ')).includes(q));
- return found.slice(0,120);
+ return found.slice(0,HOME_FEED_MAX);
 }
 function isConfirmedEventOn(event,day){
  return Boolean(me()&&event.cancelled!==true&&event.attendees?.includes(me())&&viewerEventSchedule(event).date===day);
@@ -2357,6 +2364,10 @@ function renderHomeDiscoveryDetails(){
  ${renderFoundersHome()}`;
 }
 
+function renderHomeFeed(feed=filteredPosts()){
+ const shown=feed.slice(0,homeFeedLimit());
+ return `<div id="home-feed-posts" class="home-feed-posts">${shown.map(postCard).join('')}</div>${feed.length? `<div class="home-feed-pagination"><p id="home-feed-status" role="status" tabindex="-1" class="mini muted">Exibindo ${shown.length} de ${feed.length} publicações disponíveis no feed.</p>${shown.length<feed.length?'<button type="button" class="btn btn-outline" data-action="home-feed-more" aria-controls="home-feed-posts">Mostrar mais publicações</button>':''}</div>`:''}`;
+}
 function renderHome() {
  const feed=filteredPosts();
  return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderWeeklyActivity()}${renderEventReminders()}<section class="home-illustrated">
@@ -2373,7 +2384,7 @@ function renderHome() {
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
- ${feed.length?feed.map(postCard).join(''):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
+ ${feed.length?renderHomeFeed(feed):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
 }
 // Match is an informational entry point until the independent adult opt-in pilot is approved.
 function renderMatchIntro(){
@@ -7236,8 +7247,19 @@ async function onAction(btn) {
     }return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;
-  case 'feed':state.feed=btn.dataset.value;render();return;
-  case 'topic':state.topic=btn.dataset.topic;render();return;
+  case 'home-feed-more':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    const feed=filteredPosts(),previous=homeFeedLimit();
+    if(previous>=feed.length)return;
+    homeFeedWindow={key:homeFeedScope(),limit:Math.min(previous+HOME_FEED_PAGE_SIZE,HOME_FEED_MAX)};
+    render();
+    const next=document.getElementById('home-feed-posts')?.children[previous];
+    if(next){next.setAttribute('tabindex','-1');next.focus();}
+    else document.getElementById('home-feed-status')?.focus();
+    return;
+  }
+  case 'feed':if(state.feed!==btn.dataset.value)resetHomeFeedWindow();state.feed=btn.dataset.value;render();return;
+  case 'topic':if(state.topic!==btn.dataset.topic)resetHomeFeedWindow();state.topic=btn.dataset.topic;render();return;
   case 'group-view':state.groupView=['discover','news'].includes(btn.dataset.value)?btn.dataset.value:'mine';state.groupNewsLimit=20;render();return;
   case 'open-group-news':
   case 'open-unseen-group-news':state.groupView='news';state.groupNewsLimit=20;state.groupNewsGroup='';state.groupNewsSearch='';state.groupNewsUnseenOnly=action==='open-unseen-group-news';setTab('groups');return;

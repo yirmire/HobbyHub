@@ -531,3 +531,6 @@ body.dark .match-intro .btn{color:#d8cdff;border-color:#a28aff}.match-info h2{ma
 
 /* Engage 2.0: a compact discovery hub with optional detail, no automatic expansion. */
 .home-discovery-hub{padding:16px 18px;min-width:0;overflow-wrap:anywhere}.home-discovery-hub .section-head{margin:0 0 6px}.home-discovery-hub>.mini{margin:0 0 12px;line-height:1.55}.home-discovery-shortcuts{display:flex;flex-wrap:wrap;gap:8px}.home-discovery-shortcuts .btn{min-height:44px;max-width:100%;white-space:normal}.home-discovery-shortcuts .btn:focus-visible{outline:3px solid var(--purple);outline-offset:3px}#home-discovery-details[hidden]{display:none!important}#home-discovery-details:not([hidden]){margin-top:14px}.home-discovery-hub .founders-home{margin-top:12px}
+
+/* Bounded client-side feed rendering; no change to Firestore queries. */
+.home-feed-posts{min-width:0;display:grid;gap:12px}.home-feed-posts>.post{min-width:0;margin:0;overflow-wrap:anywhere}.home-feed-posts>.post:focus-visible,.home-feed-pagination .btn:focus-visible{outline:3px solid var(--purple);outline-offset:2px}.home-feed-pagination{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0 20px;text-align:center}.home-feed-pagination p{margin:0}.home-feed-pagination .btn{min-height:44px;max-width:100%;white-space:normal}

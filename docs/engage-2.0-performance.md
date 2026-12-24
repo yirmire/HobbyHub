@@ -1,0 +1,5 @@
+# Engage 2.0 — janela de renderização do feed
+
+Base 8fd04fae, cinco workflows aprovados. Feed inicial monta 12 cards; botão explícito acrescenta lotes de 12 até o limite existente de 120 ou fim dos resultados. Mantém ordenação e filtros; reinicia janela em mudança de conta/filtro, limpa no encerramento da sessão. Foco no primeiro card novo para teclado; status de quantidade e botão com aria-controls. Não altera leitura do Firestore, regras, visibilidade, feed geral ou consultas de outras telas. Snapshot continua integral; portanto não há promessa de economia Firebase, redução de tráfego ou aceleração medida. Sem scroll infinito e sem persistência adicional. Testes com fixtures de 150 e 25 publicações, contagem de cards/bytes HTML, foco, responsividade e escopo. Cache 70.
+
+Próxima auditoria: avaliar listeners amplos de posts/membros e dependências de pesquisa, comentários, salvos, grupos, deep links e notificações antes de definir cursores e índices. Medir em dispositivo autenticado sob rede controlada. Revisar regras de acesso e bloqueio bilateral independentemente de paginação. Não mesclar/deploy sem aprovação e homologação real.

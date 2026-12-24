@@ -230,6 +230,20 @@ try{
   await weeklyDialog.getByRole('button',{name:'Continuar escrevendo'}).click();
   assert.match(await weeklyDialog.locator('#daily-compose-context').innerText(),/Desafio da semana/i);
   assert.equal(await weeklyDialog.locator('#post-content').inputValue(),'Rascunho do criador');
+  await page.evaluate(()=>{
+   state.tab='home';state.modal=null;state.feed='all';state.topic='Todos';state.search='';resetHomeFeedWindow();
+   state.posts=Array.from({length:25},(_,i)=>({id:'feed-fixture-'+i,userId:'creator',userName:'Pessoa fictícia',hobby:i%2?'Arte':'Música',content:'Publicação fictícia '+i,location:'Brasil',createdAt:Date.now()-i*1000,likes:[]}));
+   render=()=>{document.getElementById('app').innerHTML=renderHomeFeed();};render();
+  });
+  const feedList=page.locator('#home-feed-posts');
+  assert.equal(await feedList.locator('.post').count(),12);
+  const more=page.getByRole('button',{name:'Mostrar mais publicações'});
+  await more.focus();await page.keyboard.press('Enter');
+  assert.equal(await feedList.locator('.post').count(),24);
+  assert.equal(await feedList.locator('.post').nth(12).evaluate(el=>document.activeElement===el),true);
+  await more.click();assert.equal(await feedList.locator('.post').count(),25);
+  assert.equal(await more.count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');
