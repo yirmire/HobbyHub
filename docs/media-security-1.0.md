@@ -1,0 +1,12 @@
+# Media Security 1.0 — autorização de conteúdos associados
+
+Base #248 870ae9fd: regressão 51581656760 e Auth/Firestore 51581656725 aprovados. Laboratório em projeto demo-hobbyhub-feed-media; Auth/Firestore loopback, Admin apenas para semear e modificar fixtures, cliente REST com tokens reais do emulador nas leituras. Regras experimentais em arquivo separado. Sem alteração de app, cache, regras, Functions, IAM, buckets ou ambiente produtivo.
+
+## Revisão do código existente
+privateGallery e privateAudio já respondem private,no-store e nosniff. Galeria confere vínculo exato do asset ao perfil/post, verifica associação em posts de grupo e valida formato; áudio privado verifica mensagem/conversa e cabeçalho. Firestore de produção permite leitura de comentários com loggedIn e existência do post, sem a política de escopo de #247. Não presumir que proteção de metadados implica proteção de URLs externas, cache antigo ou mídia já recebida. Não modificar mensagens privadas, reports ou acesso dos moderadores neste laboratório.
+
+## Proposta
+Comentários por autor fixo, autorização do autor do post e do comentarista, vínculo do leitor a grupo restrito e existência do post pai; list limitada a 12. Metadado de mídia por post/kind/asset, get somente se referência do pai coincide; negar list e todas escritas. A dupla checagem com token do cliente antes e depois da leitura de bytes impede a entrega no caso de revogação observada durante a leitura. Erro genérico 404 e no-store/nosniff. Caminho validado, chave derivada, versão e MIME declarado consistentes, limite artificial de 64 KiB, cópia de bytes em memória. Fixtures binárias são marcadores, não arquivos reproduzíveis: não há Storage Emulator, validação de assinatura binária, streaming/range, endpoint HTTP real, controle IAM ou integração com k-ID. A checagem final ainda tem janela de corrida e não recupera bytes já recebidos. Testes verificam autorização, não anonimização, exclusão física ou conformidade LGPD completa.
+
+## Antes de migração
+Projetar vínculo a objetos privados, geração imutável, validação binária, limite real por formato, App Check/IAM, restrição de URLs assinadas, cache offline/revogação, exclusão de órfãos com retenção de denúncias, direitos de titulares, política de acesso a comentários e históricos. Verificar limites de leituras dependentes de regras, moderação e casos de não membros. Validar custos e paridade, sem ampliar acesso etário. Nenhum merge/deploy automático.
