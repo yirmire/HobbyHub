@@ -576,8 +576,7 @@ function unsubscribeAll() {
  state.eventBulletins.clear();
  for(const watch of state.followedPostWatches.values())watch.unsubscribe();
  state.followedPostWatches.clear();state.followedPosts.clear();
- for(const watch of state.savedCommentWatches.values())watch.unsubscribe();
- state.savedCommentWatches.clear();state.savedComments.clear();
+ stopSavedCommentWatches();state.savedComments.clear();
  if(state.messageUnsub){state.messageUnsub();state.messageUnsub=null;}
  if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}
 }
@@ -1429,19 +1428,38 @@ function watchFollowedPosts(){
 function savedCommentKey(postId,commentId){
  return postId+':'+commentId;
 }
+// Saved comment bodies are needed only by the saved-comments view.
+let savedCommentViewOwner='';
+function savedCommentViewUid(){
+ return state.profile&&state.tab==='saved'&&state.savedView==='comments'?me():'';
+}
+function stopSavedCommentWatches(){
+ savedCommentViewOwner='';
+ const watches=[...state.savedCommentWatches.values()];
+ state.savedCommentWatches.clear();
+ for(const watch of watches)watch.unsubscribe?.();
+}
+function syncSavedCommentView(){
+ if(savedCommentViewOwner!==savedCommentViewUid())watchSavedComments();
+}
 function watchSavedComments(){
- const watches=state.savedCommentWatches,uid=me();
+ const uid=savedCommentViewUid(),watches=state.savedCommentWatches;
+ if(!uid){stopSavedCommentWatches();return;}
+ if(savedCommentViewOwner!==uid){stopSavedCommentWatches();savedCommentViewOwner=uid;}
  const posts=new Set(state.posts.map(post=>post.id));
  for(const [key,watch] of watches){
-   if(!posts.has(state.savedComments.get(key)?.postId)){watch.unsubscribe();watches.delete(key);}
+   const saved=state.savedComments.get(key);
+   if(!saved||!posts.has(saved.postId)||saved.postId!==watch.postId||saved.commentId!==watch.commentId){
+     watches.delete(key);watch.unsubscribe();
+   }
  }
- if(!uid)return;
- for(const [key,{postId,commentId}] of state.savedComments){
-   if(watches.has(key)||!posts.has(postId)||typeof commentId!=='string')continue;
-   const watch={loading:true,comment:null,unsubscribe:()=>{}};
+ for(const [key,saved] of state.savedComments){
+   const {postId,commentId}=saved||{};
+   if(watches.has(key)||!posts.has(postId)||typeof commentId!=='string'||!commentId)continue;
+   const watch={postId,commentId,loading:true,comment:null,unsubscribe:()=>{}};
    watches.set(key,watch);
    const finish=comment=>{
-     if(me()!==uid||watches.get(key)!==watch)return;
+     if(savedCommentViewUid()!==uid||savedCommentViewOwner!==uid||watches.get(key)!==watch)return;
      watch.loading=false;watch.comment=comment;render();
    };
    watch.unsubscribe=firebase.onSnapshot(ref('posts',postId,'comments',commentId),snapshot=>finish(snapshot.data()),()=>finish(null));
@@ -6603,6 +6621,7 @@ function render() {
  if(voiceDraft&&(voiceDraft.uid!==me()||voiceDraft.thread!==voiceConversation()))clearVoiceDraft();
  if(state.modal!=='compose')postComposer=null;
  const container=root();if(!container)return;
+ syncSavedCommentView();
  const active=document.activeElement;
  const focusId=active?.id||null;
  const actionKey=actionFocusKey(active);
