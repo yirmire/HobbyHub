@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createCursorPager,PAGE_SIZE} from '../experiments/feed-cursors/pager.mjs';
+import {createFirestoreCursorReader,DEMO_PROJECT} from '../experiments/feed-cursors/firestore-demo.mjs';
+const project=process.env.GCLOUD_PROJECT;
+assert.equal(project,DEMO_PROJECT);assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^127\.0\.0\.1:\d+$/);
+const require=createRequire(new URL('../functions/package.json',import.meta.url));
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getFirestore,FieldPath}=require('firebase-admin/firestore');
+const app=initializeApp({projectId:project}),db=getFirestore(app);
+const docId=i=>'fixture-post-'+String(i).padStart(6,'0');
+const root=scope=>db.collection('feedFixture').doc(scope).collection('posts');
+const input=(i,createdAt=1000+Math.floor(i/4))=>({createdAt,content:'Fixture '+i});
+try{
+ assert.throws(()=>createFirestoreCursorReader({db,project:'production',documentId:()=>FieldPath.documentId()}));
+ const read=createFirestoreCursorReader({db,project,documentId:()=>FieldPath.documentId()});
+ const batch=db.batch();
+ for(let i=0;i<25;i++)batch.set(root('fixture-1').doc(docId(i)),input(i));
+ batch.set(root('fixture-2').doc(docId(100)),input(100));await batch.commit();
+ await assert.rejects(()=>read({scope:'production',cursor:null,limit:12}));
+ await assert.rejects(()=>read({scope:'fixture-1',cursor:null,limit:1000}));
+ const sizes=[],pager=createCursorPager({readPage:async request=>{const rows=await read(request);sizes.push(rows.length);return rows;}});
+ pager.reset('fixture-1');assert.equal(await pager.next(),true);
+ const first=pager.snapshot().rows;assert.equal(first.length,PAGE_SIZE);
+ assert.deepEqual(first.map(row=>row.id),Array.from({length:12},(_,i)=>docId(24-i)));
+ const last=first.at(-1);await root('fixture-1').doc(last.id).delete();pager.remove(last.id);
+ await root('fixture-1').doc(docId(99)).set(input(99,2000));
+ assert.equal(await pager.next(),true);assert.equal(await pager.next(),true);
+ assert.deepEqual(sizes,[12,12,1]);assert.equal(pager.snapshot().rows.length,24);
+ assert.equal(pager.snapshot().exhausted,true);assert.equal(new Set(pager.snapshot().rows.map(row=>row.id)).size,24);
+ pager.reset('fixture-1');await pager.next();assert.equal(pager.snapshot().rows[0].id,docId(99));
+ pager.reset('fixture-2');await pager.next();assert.deepEqual(pager.snapshot().rows.map(row=>row.id),[docId(100)]);
+ const response=await fetch('http://'+process.env.FIRESTORE_EMULATOR_HOST+'/v1/projects/'+project+'/databases/(default)/documents/feedFixture/fixture-1/posts/'+docId(99));
+ assert.equal(response.status,403);
+ console.log('PASS: real emulator query, fixed 12-doc batches, timestamp ties, value cursor survives deletion, refresh, isolated fixture scopes, deny-all client rules.');
+}finally{await db.terminate();await deleteApp(app);}
