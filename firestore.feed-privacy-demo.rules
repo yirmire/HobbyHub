@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  // Experimental, distinct collection paths; never deploy these rules to production.
+  function account(uid) {
+   let data = get(/databases/$(database)/documents/feedAccounts/$(uid)).data;
+   return data.active == true && data.adultVerified == true
+     && data.validUntil is int && data.validUntil > request.time.toMillis();
+  }
+  function unblocked(viewer, author) {
+   return !exists(/databases/$(database)/documents/feedAccounts/$(viewer)/blocks/$(author))
+     && !exists(/databases/$(database)/documents/feedAccounts/$(author)/blocks/$(viewer));
+  }
+  function eligible(author) {
+   return request.auth != null && account(request.auth.uid)
+     && (request.auth.uid == author || (account(author) && unblocked(request.auth.uid, author)));
+  }
+  function groupMember(group) {
+   return get(/databases/$(database)/documents/feedMemberships/$(group)/members/$(request.auth.uid)).data.active == true;
+  }
+  function bounded() {
+   return request.query.limit != null && request.query.limit > 0 && request.query.limit <= 12;
+  }
+  match /feedPublic/{author}/posts/{post} {
+   allow get: if eligible(author);
+   allow list: if bounded() && eligible(author);
+   allow write: if false;
+  }
+  match /feedGroups/{group}/authors/{author}/posts/{post} {
+   allow get: if eligible(author) && groupMember(group);
+   allow list: if bounded() && eligible(author) && groupMember(group);
+   allow write: if false;
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}
