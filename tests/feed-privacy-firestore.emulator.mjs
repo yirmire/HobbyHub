@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createSecureFeed,compare} from '../experiments/secure-feed/aggregate.mjs';
 import {createRequire} from 'node:module';
 const project='demo-hobbyhub-feed-privacy';
 assert.equal(process.env.GCLOUD_PROJECT,project);
@@ -60,7 +61,27 @@ try{
  await status('/feedAccounts/'+viewer.id,viewer,403);
  await status(p,viewer,403,'PATCH',{fields:{content:{stringValue:'forged'}}});
  await status(p,author,403,'DELETE');
+ // Exercise aggregation with actual authenticated REST requests, not Admin reads.
+ const scopes=[pub.slice(1),group.slice(1),'feedPublic/'+outsider.id];
+ await db.doc(scopes[2]+'/posts/fixture-post-00').set({createdAt:1012,content:'Fixture third author'});
+ const calls=[];
+ const secure=createSecureFeed({readPage:async({scope,cursor,limit})=>{
+   calls.push(scope);
+   const payload=query('posts',limit);
+   if(cursor)payload.structuredQuery.startAt={before:false,values:[{integerValue:String(cursor.createdAt)},{referenceValue:'projects/'+project+'/databases/(default)/documents/'+cursor.path}]};
+   const response=await request('/'+scope+':runQuery',viewer,'POST',payload);
+   if(!response.ok)throw Error('Unavailable');
+   return (await response.json()).filter(x=>x.document).map(({document})=>({path:document.name.split('/documents/')[1],createdAt:Number(document.fields.createdAt.integerValue),content:document.fields.content.stringValue}));
+ }});
+ secure.reset(scopes);const merged=[];
+ for(let i=0;i<3;i++){assert.equal(await secure.next(),true);merged.push(...secure.snapshot().rows);}
+ assert.equal(merged.length,27);assert.equal(new Set(merged.map(x=>x.path)).size,27);
+ assert.deepEqual(merged,[...merged].sort(compare));assert.equal(secure.snapshot().done,true);assert.equal(calls.length,9);
+ secure.reset(scopes);assert.equal(await secure.next(),true);
  await block(viewer.id,author.id).set({});
+ assert.equal(await secure.next(),false);assert.equal(secure.snapshot().error,true);assert.deepEqual(secure.snapshot().rows,[]);
+ secure.invalidate();
+
  await status(p,viewer,403);await status(g,viewer,403);await status(pub+':runQuery',viewer,403,'POST',query('posts'));
  await block(viewer.id,author.id).delete();
  await block(author.id,viewer.id).set({});

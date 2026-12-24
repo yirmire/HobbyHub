@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'tests/feed-privacy-firestore.emulator.mjs'
+      - 'experiments/secure-feed/**'
+      - 'tests/secure-feed.test.mjs'
       - 'firebase.feed-privacy-demo.json'
       - 'firestore.feed-privacy-demo.rules'
       - '.github/workflows/feed-privacy-emulator.yml'
@@ -23,6 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - run: node --test tests/secure-feed.test.mjs
       - run: npm ci --prefix functions --ignore-scripts --no-audit --no-fund
       - name: Autorizações reais de clientes fictícios
         env:
