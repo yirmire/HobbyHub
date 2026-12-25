@@ -260,6 +260,23 @@ try{
   }
   await privacyDialog.getByRole('button',{name:'Configurar avisos',exact:true}).click();
   await page.getByRole('dialog',{name:'Configurar avisos'}).waitFor();
+  await page.evaluate(()=>{
+   state.modal=null;state.tab='profile';
+   render=()=>{document.getElementById('app').innerHTML=renderTrustCenterEntry()+renderModal();};render();
+  });
+  const trust=page.getByRole('button',{name:'Abrir central de confiança'});
+  await trust.focus();await page.keyboard.press('Enter');
+  const trustDialog=page.getByRole('dialog',{name:'Central de confiança'});
+  await trustDialog.waitFor();
+  assert.match(await trustDialog.innerText(),/não prometemos análise imediata/);
+  assert.equal(await trustDialog.getByRole('link',{name:'Consultar regras nos Termos de Uso'}).getAttribute('href'),'./termos.html');
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'trust-center-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await trustDialog.getByRole('button',{name:'Consultar controles de privacidade'}).click();
+  await page.getByRole('dialog',{name:'Central de privacidade'}).waitFor();
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

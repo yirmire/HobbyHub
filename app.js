@@ -4294,6 +4294,23 @@ function renderPrivacyCenter(){
  <nav class="privacy-center-legal" aria-label="Documentos e suporte de privacidade"><a href="./privacidade.html">Política de Privacidade</a><a href="./termos.html">Termos de Uso</a><a href="${support}">Canal de privacidade</a></nav>
  </div>`);
 }
+function renderTrustCenterEntry(){
+ if(!privacyCenterAvailable())return '';
+ return '<section class="card privacy-center-entry" aria-labelledby="trust-center-heading"><div><span class="eyebrow">HOBBYHUB TRUST</span><h3 id="trust-center-heading">Segurança e convivência</h3><p class="mini">Saiba como se proteger, denunciar situações de risco e buscar ajuda.</p></div><button type="button" class="btn btn-outline btn-small" data-action="trust-center-open">Abrir central de confiança</button></section>';
+}
+function renderTrustCenter(){
+ if(!privacyCenterAvailable()||state.modal!=='trust-center')return '';
+ return modalWrap('Central de confiança',`<div class="form-stack privacy-center trust-center">
+ <p>Um espaço de convivência respeitosa começa com escolhas seguras. Conheça as regras, os recursos disponíveis e seus limites.</p>
+ <section class="card privacy-center-item"><h3>Convivência e regras</h3><p>Assédio, ameaças, discriminação, golpes, spam, aliciamento, exploração e exposição indevida de dados de terceiros são proibidos. Respeite a autoria, a imagem e a privacidade das pessoas.</p><a href="./termos.html">Consultar regras nos Termos de Uso</a></section>
+ <section class="card privacy-center-item"><h3>Denunciar e pedir revisão</h3><p>Use a opção Denunciar no conteúdo ou perfil, quando disponível. Para áudios e mídias de comunidades com acompanhamento disponível, consulte seus registros de denúncia. A equipe pode analisar o material e adotar medidas; não prometemos análise imediata.</p><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="reports">Acompanhar denúncias de áudio e mídia</button><a href="mailto:hobbyhubsuporte@gmail.com?subject=Revis%C3%A3o%20de%20modera%C3%A7%C3%A3o">Solicitar revisão ou relatar situação de risco</a><p class="mini">Não encaminhe material íntimo ou ilegal. Em caso de perigo imediato, procure os serviços de emergência da sua região.</p></section>
+ <section class="card privacy-center-item"><h3>Proteja sua conta</h3><p>Use uma senha única, mantenha acesso ao seu e-mail e não compartilhe códigos de autenticação. Desconfie de links suspeitos, pedidos de dinheiro e promessas de benefícios.</p><p class="mini" role="status">${state.user.emailVerified===true?'Seu e-mail está confirmado nesta sessão.':'Seu e-mail ainda não está confirmado nesta sessão. Use as opções de confirmação no perfil.'}</p></section>
+ <section class="card privacy-center-item"><h3>Interações e encontros</h3><p>Use bloqueio e silenciamento quando precisar limitar interações. Não divulgue endereço, rotinas ou informações financeiras. Para encontros presenciais, confira a organização, escolha locais seguros e avise alguém de confiança.</p><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="privacy">Consultar controles de privacidade</button></section>
+ <section class="card privacy-center-item"><h3>Proteção etária</h3><p>A confirmação de maioridade está em implantação gradual. A exigência geral e a supervisão de responsáveis têm etapas próprias; consulte as informações oficiais da plataforma. Não envie documentos, imagens biométricas ou senhas ao suporte.</p><a href="./seguranca-etaria.html">Consultar central de verificação de idade</a></section>
+ <section class="card privacy-center-item"><h3>Ajuda e transparência</h3><p>O suporte é o canal para dúvidas, situações de risco e revisão de decisões. Para sugestões de produto, use o formulário de feedback. Esta central não monitora conversas nem substitui atendimento de emergência.</p><a class="btn btn-outline btn-small" href="mailto:hobbyhubsuporte@gmail.com?subject=Seguran%C3%A7a%20e%20ajuda">Contatar o suporte</a><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="feedback">Enviar sugestão sobre o aplicativo</button></section>
+ <nav class="privacy-center-legal" aria-label="Documentos de confiança"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
+ </div>`);
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
@@ -4307,6 +4324,7 @@ function renderProfile() {
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
  ${renderPrivacyCenterEntry()}
+ ${renderTrustCenterEntry()}
  ${renderCreatorsEntry()}
  ${renderAchievements()}
  ${profileNavigation(view,'own')}
@@ -6015,6 +6033,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='trust-center')return renderTrustCenter();
  if(state.modal==='privacy-center')return renderPrivacyCenter();
  if(state.modal==='weekly-digest')return renderWeeklyDigest();
  if(state.modal==='creators-studio')return renderCreators();
@@ -7203,6 +7222,17 @@ async function onAction(btn) {
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'load-age-operations':await loadAgeOperations();return;
+  case 'trust-center-open':
+    if(privacyCenterAvailable()&&!state.modal)openModal('trust-center');
+    return;
+  case 'trust-center-go':{
+    if(!privacyCenterAvailable()||state.modal!=='trust-center')return;
+    const target=btn.dataset.value;
+    if(target==='privacy'){openModal('privacy-center');return;}
+    if(target==='feedback'){openModal('product-feedback');return;}
+    if(target==='reports')await onAction({dataset:{action:'my-audio-reports'}});
+    return;
+  }
   case 'privacy-center-open':
     if(privacyCenterAvailable()&&!state.modal)openModal('privacy-center');
     return;
