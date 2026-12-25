@@ -483,3 +483,57 @@ body.dark .home-discover-section .btn:focus-visible,body.dark .home-discover-sec
 /* Change foreground and background together on theme switch. */
 .home-discover-section .btn{transition:transform .15s}
 @media(prefers-reduced-motion:reduce){.home-discover-section .btn{transition:none}.home-discover-section .btn:hover:not(:disabled){transform:none}}
+
+/* Founders: informational only, in the existing design language. */
+.founders-home{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;margin:12px 0;min-width:0;background:var(--purple2);border:1px solid var(--line);overflow-wrap:anywhere}
+.founders-home>div{min-width:0}.founders-home h3{font-size:17px;margin:7px 0 4px}.founders-home p{margin:0}.founders-home .btn{flex-shrink:0;min-height:44px;background:var(--panel);max-width:100%}
+.founders-info h2{margin:0}.founders-benefits{padding:14px;border-radius:14px;background:var(--purple2);overflow-wrap:anywhere}.founders-benefits h3{font-size:16px;margin:0 0 8px}.founders-benefits ul{padding-left:20px;margin:0;line-height:1.6}.founders-info .btn{min-height:44px}
+@media(max-width:480px){.founders-home{flex-wrap:wrap}.founders-home .btn{width:100%}}
+
+/* Communities 2.0 weekly hub: existing card tokens, no rank or progress score. */
+.community-week{margin:14px 0;padding:16px;display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.community-week h3{font-size:18px;margin:0}.community-week h4{font-size:15px;margin:0 0 8px}.community-week p{margin:0;line-height:1.5}
+.community-week-prompt{padding:14px;background:var(--purple2);border-radius:14px;display:grid;gap:8px}
+.community-week-actions{display:flex;gap:8px;flex-wrap:wrap}.community-week .btn{min-height:44px;max-width:100%;white-space:normal;transition:transform .15s}
+.community-week .btn-outline{background:var(--panel);color:#5633c6;border-color:#8e76e1}.community-week .btn-soft{background:#ede7ff;color:#4525a7}
+body.dark .community-week .btn-outline{background:var(--panel);color:#d8cdff;border-color:#a28aff}body.dark .community-week .btn-soft{background:#39325d;color:#f0eaff}
+.community-week-events{display:grid;gap:8px;margin-bottom:8px}.community-week-events>div{padding:10px 0;border-bottom:1px solid var(--line)}
+.community-week-guide{border-top:1px solid var(--line);padding-top:12px}.community-week-guide summary{cursor:pointer;font-weight:700;min-height:32px}.community-week-guide p{margin:8px 0}
+@media(max-width:400px){.community-week-actions .btn{width:100%}}
+
+/* Match preview; no ranking, inferred location or live profile examples. */
+.match-intro{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px;margin:12px 0;background:var(--purple2);border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.match-intro>div{min-width:0}.match-intro h3{margin:7px 0 4px;font-size:17px}.match-intro p{margin:0}.match-intro .btn{min-height:44px;flex-shrink:0;max-width:100%;background:var(--panel);color:#5633c6;border-color:#8e76e1;white-space:normal;transition:transform .15s}
+body.dark .match-intro .btn{color:#d8cdff;border-color:#a28aff}.match-info h2{margin:0}.match-info .btn{min-height:44px}.match-example{background:var(--purple2);padding:14px;border-radius:14px;overflow-wrap:anywhere}.match-example p{margin:6px 0}
+@media(max-width:480px){.match-intro{flex-wrap:wrap}.match-intro .btn{width:100%}}
+
+/* Engage integrated: consistent focus, contrast and reduced motion. */
+.founders-home .btn-outline{color:#5633c6;border-color:#8e76e1;white-space:normal;transition:transform .15s}body.dark .founders-home .btn-outline{color:#d8cdff;border-color:#a28aff}
+@media(prefers-reduced-motion:reduce){.founders-home .btn,.match-intro .btn,.community-week .btn{transition:none}.founders-home .btn:hover:not(:disabled),.match-intro .btn:hover:not(:disabled),.community-week .btn:hover:not(:disabled){transform:none}}
+
+/* Challenges: existing accessible Discover button palette and responsive layout. */
+.home-challenge-card{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px;margin-top:12px;border-inline-start:4px solid var(--purple);overflow-wrap:anywhere}
+.home-challenge-card>div{flex:1 1 230px;min-width:0}.home-challenge-card h3{font-size:17px;line-height:1.35;margin:8px 0}.home-challenge-card p{line-height:1.55;margin:5px 0}.home-challenge-card .btn{max-width:100%}
+
+/* Missions: compact native disclosure, existing contrast and button tokens. */
+.home-missions-card{padding:16px 18px;margin-top:12px;min-width:0;overflow-wrap:anywhere}.home-missions-card h3{font-size:17px;line-height:1.35;margin:8px 0}.home-missions-card p{margin:5px 0;line-height:1.55}.home-missions-card summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--home-accent);font-weight:600}.home-missions-card summary:focus-visible{outline:3px solid var(--home-accent);outline-offset:3px}.home-missions-list{display:grid;gap:10px}.home-mission-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:10px}.home-mission-row>div{flex:1 1 190px;min-width:0}.home-mission-row .btn{max-width:100%}
+
+/* Private achievements: neutral session labels, accessible disclosure. */
+.profile-achievements{padding:16px 18px;margin:14px 0;min-width:0;overflow-wrap:anywhere}.profile-achievements h3{font-size:17px;margin:8px 0}.profile-achievements p{margin:5px 0;line-height:1.55}.profile-achievements summary{cursor:pointer;padding:12px 0;min-height:44px;font-weight:600}.profile-achievements summary:focus-visible{outline:3px solid var(--purple);outline-offset:3px}.achievement-list{display:grid;gap:10px;margin:4px 0 12px}.achievement-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;border-top:1px solid var(--line);padding:10px 0}.achievement-row>div{flex:1 1 180px;min-width:0}.achievement-status{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:6px 9px;max-width:100%;overflow-wrap:anywhere}
+
+/* Spotlight: distinct authors, text-only preview, no extra media loads. */
+.spotlight-section{padding:16px 18px;margin:14px 0;min-width:0;overflow-wrap:anywhere}.spotlight-section h3{font-size:18px;margin:8px 0}.spotlight-section p{line-height:1.55;margin:5px 0}.spotlight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin-top:12px}.spotlight-item{display:flex;flex-direction:column;align-items:flex-start;gap:6px;border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}.spotlight-item .btn{min-height:44px;white-space:normal;max-width:100%;margin-top:auto}.spotlight-item .btn:focus-visible{outline:3px solid var(--purple);outline-offset:3px}.spotlight-reason{font-weight:600}
+
+/* Creators: compact private entry and manual editorial planning. */
+.creators-entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;margin:14px 0;min-width:0;overflow-wrap:anywhere}.creators-entry>div{flex:1 1 180px;min-width:0}.creators-entry h3{font-size:17px;margin:8px 0}.creators-entry p,.creator-idea p{line-height:1.55;margin:5px 0}.creators-ideas{display:grid;gap:10px}.creator-idea{padding:12px;min-width:0;overflow-wrap:anywhere}.creator-idea h4,.creator-plan h4{margin:0 0 8px}.creator-idea .btn,.creators-entry .btn{min-height:44px;white-space:normal;max-width:100%}.creator-plan summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:600}.creator-plan li{margin:6px 0;line-height:1.5}.creator-plan summary:focus-visible,.creator-idea .btn:focus-visible,.creators-entry .btn:focus-visible{outline:3px solid var(--purple);outline-offset:3px}
+
+/* Weekly: on-demand digest, using the existing modal and palette. */
+.weekly-digest-item{padding:14px;min-width:0;overflow-wrap:anywhere}.weekly-digest h3,.weekly-digest h4{margin:0 0 8px}.weekly-digest p{line-height:1.55;margin:5px 0 10px}.weekly-digest-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding:10px 0}.weekly-digest-row>div{min-width:0;flex:1 1 180px}.weekly-digest .btn{min-height:44px;max-width:100%;white-space:normal}.weekly-digest .btn:focus-visible{outline:3px solid var(--purple);outline-offset:3px}
+
+/* Engage 2.0: a compact discovery hub with optional detail, no automatic expansion. */
+.home-discovery-hub{padding:16px 18px;min-width:0;overflow-wrap:anywhere}.home-discovery-hub .section-head{margin:0 0 6px}.home-discovery-hub>.mini{margin:0 0 12px;line-height:1.55}.home-discovery-shortcuts{display:flex;flex-wrap:wrap;gap:8px}.home-discovery-shortcuts .btn{min-height:44px;max-width:100%;white-space:normal}.home-discovery-shortcuts .btn:focus-visible{outline:3px solid var(--purple);outline-offset:3px}#home-discovery-details[hidden]{display:none!important}#home-discovery-details:not([hidden]){margin-top:14px}.home-discovery-hub .founders-home{margin-top:12px}
+
+/* Bounded client-side feed rendering; no change to Firestore queries. */
+.home-feed-posts{min-width:0;display:grid;gap:12px}.home-feed-posts>.post{min-width:0;margin:0;overflow-wrap:anywhere}.home-feed-posts>.post:focus-visible,.home-feed-pagination .btn:focus-visible{outline:3px solid var(--purple);outline-offset:2px}.home-feed-pagination{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0 20px;text-align:center}.home-feed-pagination p{margin:0}.home-feed-pagination .btn{min-height:44px;max-width:100%;white-space:normal}
+
+/* Privacy Center: own-account navigation, existing controls, no new data persistence. */
+.privacy-center-entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:16px;margin:14px 0;min-width:0}.privacy-center-entry>div{flex:1 1 180px;min-width:0}.privacy-center-entry h3,.privacy-center-item h3{margin:4px 0 6px}.privacy-center-entry p,.privacy-center-item p{margin:0;line-height:1.55}.privacy-center-item{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px;min-width:0;overflow-wrap:anywhere}.privacy-center .btn,.privacy-center-entry .btn{min-height:44px;max-width:100%;white-space:normal;text-align:center}.privacy-center-legal{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}.privacy-center a:focus-visible,.privacy-center button:focus-visible,.privacy-center-entry button:focus-visible,#privacy-blocks-heading:focus-visible{outline:3px solid var(--purple);outline-offset:3px}

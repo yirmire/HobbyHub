@@ -1,0 +1,9 @@
+# Engage 2.0 — revisão incremental de 24/12/2026
+
+Head anterior 1dc25279: 4/5 workflows aprovados (Chromium Discover/Quick Start, emuladores isolados Match/Founders). Regressão 50813480251 falhou em dois testes de discover-daily que pressupunham detalhes sempre renderizados. Corrigidos para validar ausência no estado recolhido, expansão por ação explícita, escape, navegação e ausência de leitura da cidade sem solicitação. Acrescentada comparação em bytes de markup sintético; não representa economia de tráfego, tempo de carregamento nem desempenho real.
+
+Revisão de segurança: sugestões de grupos agora excluem silenciados; botão de prévia da central usa ação dedicada e revalida sessão, aba, modal, expansão, carga e elegibilidade no clique. Testes de alvo obsoleto, inválido, bloqueado e silenciado. Isso não é controle de autorização no servidor nem bloqueio bilateral. As ações gerais de grupo continuam com o comportamento existente.
+
+Riscos pendentes: listeners amplos de posts e membros preexistentes; regras de leitura de posts autenticados não equivalem a privacidade de grupos; recomendações Spotlight não são revisão editorial e não têm consentimento de destaque separado; indicadores dependem de snapshots potencialmente parciais/cacheados. Não ampliar divulgação, acesso etário ou pilotos sem revisão específica. O diff RC anterior não alterava regras, Functions, configuração Firebase produtiva ou FCM. Nesta correção somente frontend, testes e documentação; cache 69.
+
+Antes de release: confirmar 5/5 no novo head, medir experiência móvel real com condições comparáveis à main (tempo até feed, bytes, memória), validar duas contas autorizadas e notificações em app fechado, revisar privacidade e autorização, aprovar publicação explicitamente. Nenhum deploy, nem mudanças de permissões produtivas.

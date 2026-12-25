@@ -1,0 +1,14 @@
+# HobbyHub Engage 1.0 RC — integração controlada
+Base de produção atualizada 66567516 (inclui destaque de atividade semanal); base original 9e5f0f03 (Connect 1.0.1, Reconnect e confirmação voluntária de maioridade; indicadores agregados k-ID/Reconnect). Integra PRs #233, #235, #236 em uma branch única, preservando as mudanças recentes da main, cache shell 61. Founders e Match são apresentações informativas com feedback voluntário, não concessão nem adesão real. Communities exibe atividades existentes para membros; nenhum novo acesso, listener, coleção, envio ou alteração de regras e funções produtivas. Os ensaios de Founders e Match continuam isolados em projetos demo com IDs fictícios, sem importação pelo index Functions. Insights #224 e Now #227 fora do release. A listagem Explorar/Pessoas agora aguarda carga de bloqueios próprios, além da lateral. Isso não é verificação bilateral no diretório existente, nem autorização para abrir perfil/conversa. Limites de concorrência, elegibilidade, consentimento e retenção dos pilotos continuam pendentes.
+
+## Homologação antes de publicação (manual, sessão autorizada)
+1. Android/PWA e desktop, claro/escuro: home (Quick Start, Daily/Discover, Founders, feed); abrir Founders, fechar ou abrir feedback sem envio; verificar foco, tamanho e ausência de sobreposição.
+2. Grupo participante: atividades, pergunta, enquetes, publicação e agenda; moderador ativo versus membro; grupo silenciado e bloqueio; rascunho preservado. Não publicar dados fictícios.
+3. Explorar/Pessoas: aguardar bloqueios; perfil bloqueado ausente; pesquisa/filtros; Match informativo e feedback. Não conceder selo nem mostrar perfis de Match.
+4. Duas contas autorizadas: notificações normais com app fechado, opt-out, login/logout e atualização PWA. Não habilitar diagnóstico remoto, Match, Now ou novas flags. Confirmar cache atualizado sem apagar rascunhos.
+5. Revisar diferenças, aprovar publicação apenas de frontend; reexecutar CI na base mais recente. Se falhar, interromper release. Rollback por revert do commit integrado e cache novo monotônico (não reutilizar 61); manter service worker de FCM e Functions. Não executar deploy Firebase ou regras.
+
+Não há aprovação de produção nesta etapa. Fonte de atividade real, base legal, retenção, App Check/Auth, papéis e listas de pilotos exigem decisão separada. Não anunciar Match/Founders como ativos. Validar a experiência semanal com feedback existente.
+
+## Integração de 20/12/2026
+O head anterior d6bd4cb6 teve cinco workflows aprovados. A main avançou para 66567516; integração preserva atividade semanal, seus testes, navegação de agenda e os módulos Engage. O destaque aguarda sessão, perfil e lista de bloqueios próprios carregada. O novo head exige reexecução de CI e homologação manual. Nenhuma autorização de produção implícita.

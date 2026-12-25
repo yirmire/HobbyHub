@@ -533,6 +533,8 @@ async function attempt(callback, pending='busy', permissionMessage) {
   finally {state[pending]=false;render();}
 }
 function unsubscribeAll() {
+ resetHomeFeedWindow();
+ homeDiscoveryOwner='';
  homeLocalRequest=null;
  enrollmentPilotRun=null;
  clearInterval(nowNoticeTimer);
@@ -574,8 +576,7 @@ function unsubscribeAll() {
  state.eventBulletins.clear();
  for(const watch of state.followedPostWatches.values())watch.unsubscribe();
  state.followedPostWatches.clear();state.followedPosts.clear();
- for(const watch of state.savedCommentWatches.values())watch.unsubscribe();
- state.savedCommentWatches.clear();state.savedComments.clear();
+ stopSavedCommentWatches();state.savedComments.clear();
  if(state.messageUnsub){state.messageUnsub();state.messageUnsub=null;}
  if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}
 }
@@ -1427,19 +1428,38 @@ function watchFollowedPosts(){
 function savedCommentKey(postId,commentId){
  return postId+':'+commentId;
 }
+// Saved comment bodies are needed only by the saved-comments view.
+let savedCommentViewOwner='';
+function savedCommentViewUid(){
+ return state.profile&&state.tab==='saved'&&state.savedView==='comments'?me():'';
+}
+function stopSavedCommentWatches(){
+ savedCommentViewOwner='';
+ const watches=[...state.savedCommentWatches.values()];
+ state.savedCommentWatches.clear();
+ for(const watch of watches)watch.unsubscribe?.();
+}
+function syncSavedCommentView(){
+ if(savedCommentViewOwner!==savedCommentViewUid())watchSavedComments();
+}
 function watchSavedComments(){
- const watches=state.savedCommentWatches,uid=me();
+ const uid=savedCommentViewUid(),watches=state.savedCommentWatches;
+ if(!uid){stopSavedCommentWatches();return;}
+ if(savedCommentViewOwner!==uid){stopSavedCommentWatches();savedCommentViewOwner=uid;}
  const posts=new Set(state.posts.map(post=>post.id));
  for(const [key,watch] of watches){
-   if(!posts.has(state.savedComments.get(key)?.postId)){watch.unsubscribe();watches.delete(key);}
+   const saved=state.savedComments.get(key);
+   if(!saved||!posts.has(saved.postId)||saved.postId!==watch.postId||saved.commentId!==watch.commentId){
+     watches.delete(key);watch.unsubscribe();
+   }
  }
- if(!uid)return;
- for(const [key,{postId,commentId}] of state.savedComments){
-   if(watches.has(key)||!posts.has(postId)||typeof commentId!=='string')continue;
-   const watch={loading:true,comment:null,unsubscribe:()=>{}};
+ for(const [key,saved] of state.savedComments){
+   const {postId,commentId}=saved||{};
+   if(watches.has(key)||!posts.has(postId)||typeof commentId!=='string'||!commentId)continue;
+   const watch={postId,commentId,loading:true,comment:null,unsubscribe:()=>{}};
    watches.set(key,watch);
    const finish=comment=>{
-     if(me()!==uid||watches.get(key)!==watch)return;
+     if(savedCommentViewUid()!==uid||savedCommentViewOwner!==uid||watches.get(key)!==watch)return;
      watch.loading=false;watch.comment=comment;render();
    };
    watch.unsubscribe=firebase.onSnapshot(ref('posts',postId,'comments',commentId),snapshot=>finish(snapshot.data()),()=>finish(null));
@@ -1796,7 +1816,7 @@ function titleBar() {
  return `<div class="page-head"><div><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="page-actions">${state.tab==='explore'?'':`<label class="head-search">${icon('search')}<input id="global-search" aria-label="Pesquisar" placeholder="Buscar no HobbyHub..." value="${esc(state.search)}" data-live-search="true"></label>`}<button class="circle-btn" data-action="theme" aria-label="Alterar tema">${icon(state.dark?'sun':'moon')}</button></div></div>`;
 }
 function renderRight() {
- const people=state.members.filter(p=>p.uid!==me()&&!state.followingIds.includes(p.uid)).slice(0,3);
+ const people=state.homeBlocksLoaded?state.members.filter(p=>p.uid!==me()&&!state.blockedIds.includes(p.uid)&&!state.followingIds.includes(p.uid)).slice(0,3):[];
  const groups=state.groups.filter(g=>!(g.members||[]).includes(me())).slice(0,2);
  return `<aside class="rightbar"><div class="card right-card"><div class="right-title"><h3>Pessoas para conhecer</h3><button data-action="explore">Ver todas</button></div>
  ${people.length?people.map(p=>`<div class="suggestion">${avatar(p)}<div style="min-width:0;flex:1"><div class="label">${esc(short(p.name,18))}</div><div class="sublabel">${esc(short(p.location,22))}</div></div><button class="btn btn-soft btn-small" data-action="follow" data-id="${esc(p.uid)}">${icon('plus')}</button></div>`).join(''):'<p class="tip">Convide seus amigos para fazer parte da primeira turma.</p>'}</div>
@@ -2063,13 +2083,19 @@ function postCard(post) {
  <button class="post-action" data-action="share-post" data-id="${esc(post.id)}" aria-label="Compartilhar publicação" title="Compartilhar">${icon('send')} <span>Compartilhar</span></button>
  ${owner?'':`<button class="post-action" data-action="report-post" data-id="${esc(post.id)}" aria-label="Denunciar publicação" title="Denunciar">${icon('info')}</button>`}</div></article>`;
 }
+const HOME_FEED_PAGE_SIZE=12;
+const HOME_FEED_MAX=120;
+let homeFeedWindow={key:'',limit:HOME_FEED_PAGE_SIZE};
+function resetHomeFeedWindow(){homeFeedWindow={key:'',limit:HOME_FEED_PAGE_SIZE};}
+function homeFeedScope(){return JSON.stringify([me(),state.feed,state.topic,norm(state.search)]);}
+function homeFeedLimit(){return homeFeedWindow.key===homeFeedScope()?homeFeedWindow.limit:HOME_FEED_PAGE_SIZE;}
 function filteredPosts(posts=state.posts) {
  let found=[...posts];
  if(state.feed==='local'&&state.tab==='home')found=found.filter(p=>locate(p.location));
  if(state.feed==='following'&&state.tab==='home')found=found.filter(p=>state.followingIds.includes(p.userId));
  if(state.topic!=='Todos'&&state.tab==='home')found=found.filter(p=>p.hobby===state.topic);
  const q=norm(state.search);if(q)found=found.filter(p=>norm([p.content,p.hobby,p.location,authorName(p)].join(' ')).includes(q));
- return found.slice(0,120);
+ return found.slice(0,HOME_FEED_MAX);
 }
 function isConfirmedEventOn(event,day){
  return Boolean(me()&&event.cancelled!==true&&event.attendees?.includes(me())&&viewerEventSchedule(event).date===day);
@@ -2121,25 +2147,31 @@ function renderTodayEvents(date=new Date()){
  ${eventDirectionsLink(event)}${renderHomeEventRoom(event)}</div>
  </article>`).join('')}</section>`;
 }
-function weeklyCommunityActivity(now=new Date()){
+function weeklyEligibleGroups(){
+ const uid=me();
+ if(!uid||!state.profile||!state.groupsLoaded||!state.homeBlocksLoaded)return [];
+ return state.groups.filter(group=>group&&typeof group.id==='string'&&group.id&&group.members?.includes(uid)&&!state.blockedIds.includes(group.createdBy)&&!state.mutedCommunityIds.has(group.id));
+}
+function weeklyCommunityActivities(now=new Date()){
  const current=now.getTime();
  const end=new Date(now);
  end.setDate(end.getDate()+7);
- const uid=me();
- if(!uid)return null;
- const joined=new Map(state.groups.filter(group=>group.members?.includes(uid)).map(group=>[group.id,group]));
+ const joined=new Map(weeklyEligibleGroups().map(group=>[group.id,group]));
  return state.events.flatMap(event=>{
    const group=joined.get(event.groupId);
    if(!group||!eventDiscoverable(event)||!hasCalendarSchedule(event))return [];
    const start=eventTimeInstant(event);
    return start>current&&start<end.getTime()?[{event,group,start}]:[];
- }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id))[0]||null;
+ }).sort((a,b)=>a.start-b.start||a.event.id.localeCompare(b.event.id));
+}
+function weeklyCommunityActivity(now=new Date()){
+ return weeklyCommunityActivities(now)[0]||null;
 }
 function renderWeeklyActivity(now=new Date()){
- if(!state.groupsLoaded||!state.eventsLoaded)return '';
+ if(!me()||!state.profile||!state.homeBlocksLoaded||!state.groupsLoaded||!state.eventsLoaded)return '';
  const activity=weeklyCommunityActivity(now);
  if(!activity){
-   const canUseNow=state.user?.emailVerified===true&&state.groups.some(group=>group.members?.includes(me())&&!state.mutedCommunityIds.has(group.id));
+   const canUseNow=state.user?.emailVerified===true&&weeklyEligibleGroups().length>0;
    return `<section class="card weekly-activity" aria-labelledby="weekly-activity-title">
    <div><h2 id="weekly-activity-title">Atividade da semana</h2><p class="mini muted">Nenhum encontro com horário marcado nas suas comunidades para os próximos sete dias.</p></div>
    <button type="button" class="btn btn-outline btn-small" data-action="${canUseNow?'now-home':'upcoming-events'}">${canUseNow?'Combinar pelo Now':'Ver próximos eventos'}</button></section>`;
@@ -2214,7 +2246,7 @@ function homeDiscoverSuggestions(){
  const blocked=new Set(state.blockedIds);
  const seen=new Set();
  return state.groups.filter(group=>{
-   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||seen.has(group.id))return false;
+   if(!group||typeof group.id!=='string'||!group.id||typeof group.name!=='string'||!group.name.trim()||!Array.isArray(group.members)||group.members.includes(uid)||blocked.has(group.createdBy)||state.mutedCommunityIds.has(group.id)||seen.has(group.id))return false;
    seen.add(group.id);return interests.has(norm(group.hobby));
  }).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.id.localeCompare(b.id)).slice(0,3);
 }
@@ -2238,6 +2270,39 @@ function dailyConversationPrompt(at=now()){
  const day=Math.floor((at-3*3600000)/86400000);
  return dailyConversationPrompts[((day%dailyConversationPrompts.length)+dailyConversationPrompts.length)%dailyConversationPrompts.length];
 }
+// Editorial challenges rotate by Brasília civil week. No enrollment, points or extra writes.
+const weeklyChallenges=Object.freeze([
+ 'Experimente uma técnica nova no seu hobby e conte como foi.',
+ 'Crie algo simples com materiais ou recursos que você já tem.',
+ 'Revisite um projeto antigo e compartilhe uma descoberta.',
+ 'Reserve um momento para praticar seu hobby e reflita sobre a experiência.',
+ 'Compartilhe uma dica que teria ajudado você quando começou.',
+ 'Encontre uma inspiração e descreva o que gostaria de experimentar.',
+ 'Aprenda um pequeno detalhe novo e explique com suas palavras.',
+ 'Mostre um processo criativo ou conte sobre algo que você aprendeu.'
+]);
+function weeklyChallengePrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ const week=Math.floor((day+3)/7);
+ return weeklyChallenges[((week%weeklyChallenges.length)+weeklyChallenges.length)%weeklyChallenges.length];
+}
+function renderWeeklyChallenge(){
+ if(!me()||!state.profile)return '';
+ return `<article class="card home-challenge-card" aria-labelledby="home-challenge-title"><div><span class="eyebrow">HOBBYHUB CHALLENGES</span><h3 id="home-challenge-title">Desafio criativo da semana</h3><p>${esc(weeklyChallengePrompt())}</p><p class="mini muted">Participe no seu ritmo. Se quiser, compartilhe uma publicação; não há ranking, prêmio ou obrigação.</p></div><button type="button" class="btn btn-soft btn-small" data-action="challenge-compose">Compartilhar experiência</button></article>`;
+}
+// Optional next steps derived only from existing session state; no completion tracking.
+function missionSuggestions(){
+ const uid=me();
+ if(!uid||!state.profile)return [];
+ const interests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
+ const group=state.groupsLoaded&&state.homeBlocksLoaded?state.groups.filter(g=>g&&typeof g.id==='string'&&g.id&&Array.isArray(g.members)&&g.members.includes(uid)&&!state.mutedCommunityIds.has(g.id)&&!state.blockedIds.includes(g.createdBy)).sort((a,b)=>a.id.localeCompare(b.id))[0]:null;
+ const first=group?{key:'community',target:group.id,title:'Converse com sua comunidade',description:'Abra um grupo do qual você já faz parte e participe quando quiser.',label:'Abrir meu grupo'}:!interests?{key:'interests',title:'Descubra seus interesses',description:'Escolha os hobbies que deseja incluir no seu perfil.',label:'Escolher hobbies'}:{key:'discover',title:'Conheça uma comunidade',description:'Explore grupos e encontre um espaço que combine com você.',label:'Descobrir grupos'};
+ return [first,{key:'read',title:'Inspire-se com outras pessoas',description:'Leia publicações e, se desejar, compartilhe uma ideia ou comentário.',label:'Explorar publicações'}];
+}
+function renderMissions(){
+ const missions=missionSuggestions();if(!missions.length)return '';
+ return `<article class="card home-missions-card" aria-labelledby="home-missions-title"><span class="eyebrow">HOBBYHUB MISSIONS</span><h3 id="home-missions-title">Pequenos passos, novas conexões</h3><p class="mini muted">Sugestões opcionais para aproveitar a HobbyHub. Não registramos a conclusão destas atividades.</p><details><summary>Ver sugestões de participação</summary><div class="home-missions-list">${missions.map(m=>`<div class="home-mission-row"><div><strong>${esc(m.title)}</strong><p class="mini muted">${esc(m.description)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="mission-open" data-value="${esc(m.key)}" data-id="${esc(m.target||'')}">${esc(m.label)}</button></div>`).join('')}</div></details></article>`;
+}
 let homeLocalRequest=null;
 function homeLocalCityKey(value){
  const label=typeof value==='string'?value.trim():'';
@@ -2258,21 +2323,69 @@ async function openHomeLocalAgenda(){
  }catch{if(current())showToast('Não foi possível consultar sua cidade. Tente novamente.',true);}
  finally{if(homeLocalRequest===request)homeLocalRequest=null;}
 }
+// Informational program preview: no badge, count, enrolment or new data collection.
+function renderFoundersInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Founders',`<div class="form-stack founders-info"><span class="eyebrow">MEMBROS FUNDADORES</span><h2>Faça parte da história.</h2><p>Estamos preparando um programa de reconhecimento para até 50 membros fundadores convidados. A seleção e a concessão do reconhecimento ainda serão validadas pela equipe.</p><section class="founders-benefits" aria-label="Proposta do programa"><h3>O que estamos preparando</h3><ul><li>Reconhecimento opcional no perfil.</li><li>Convites voluntários para testar novidades.</li><li>Um espaço para compartilhar ideias e construir a comunidade.</li></ul></section><p class="mini">Não há inscrição automática, recompensa financeira, participação societária ou privilégios de moderação. Você pode usar a HobbyHub normalmente sem participar.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma ideia à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
+}
+function renderFoundersHome(){
+ if(!me()||!state.profile)return '';
+ return '<article class="card founders-home"><div><span class="eyebrow">HOBBYHUB FOUNDERS</span><h3>Uma comunidade construída por pessoas.</h3><p class="mini">Conheça a proposta para os membros fundadores e ajude a construir a HobbyHub.</p></div><button type="button" class="btn btn-outline btn-small" data-action="founders-info">Conhecer o programa</button></article>';
+}
+// Weekly is an on-demand summary of existing session data, never a scheduled delivery.
+function weeklyDigest(date=new Date()){
+ if(!me()||!state.profile)return null;
+ const ready=state.groupsLoaded&&state.homeBlocksLoaded;
+ const eventsReady=ready&&state.eventsLoaded;
+ const newsReady=ready&&state.groupNewsReadsLoaded;
+ const groups=new Set(weeklyEligibleGroups().map(g=>g.id));
+ const current=date.getTime(),blocked=new Set(state.blockedIds);
+ const news=new Set();
+ if(newsReady)for(const post of state.posts){
+   if(post&&typeof post.id==='string'&&post.id&&groups.has(post.groupId)&&post.createdAt>=current-7*86400000&&isUnseenGroupPost(post,me(),blocked,current))news.add(post.id);
+ }
+ return {events:eventsReady?weeklyCommunityActivities(date).slice(0,3):null,news:newsReady?news.size:null,challenge:weeklyChallengePrompt(current)};
+}
+function renderWeeklyDigest(date=new Date()){
+ if(state.tab!=='home')return '';
+ const digest=weeklyDigest(date);if(!digest)return '';
+ return modalWrap('HobbyHub Weekly',`<div class="form-stack weekly-digest"><span class="eyebrow">SUA SEMANA NA HOBBYHUB</span><h3>Encontros, ideias e novidades</h3><p class="mini muted">Resumo dos dados disponíveis nesta sessão, não uma lista completa. Consulte quando quiser.</p>
+ <section class="card weekly-digest-item"><h4>Próximos sete dias</h4>${digest.events===null?'<p class="mini">Agenda indisponível nesta sessão.</p>':digest.events.length?digest.events.map(({event,group,start})=>`<div class="weekly-digest-row"><div><strong>${esc(event.title)}</strong><p class="mini">${esc(group.name)} · <time datetime="${new Date(start).toISOString()}">${esc(dateLabel(viewerEventSchedule(event).date))} · ${esc(eventTimeLabel(event))}</time></p></div><button type="button" class="btn btn-outline btn-small" data-action="weekly-open-event" data-id="${esc(event.id)}" aria-label="Abrir encontro: ${esc(event.title)}">Ver encontro</button></div>`).join(''):'<p class="mini">Nenhum encontro com horário marcado nas comunidades disponíveis.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="weekly-agenda">Abrir agenda</button></section>
+ <section class="card weekly-digest-item"><h4>Novidades das suas comunidades</h4><p class="mini">${digest.news===null?'Novidades indisponíveis nesta sessão.':digest.news===0?'Nenhuma publicação recente não vista identificada.':digest.news+' '+(digest.news===1?'publicação recente não vista':'publicações recentes não vistas')+' nos últimos sete dias.'}</p><button type="button" class="btn btn-outline btn-small" data-action="weekly-news">Ver novidades</button></section>
+ <section class="card weekly-digest-item"><h4>Desafio criativo da semana</h4><p>${esc(digest.challenge)}</p><button type="button" class="btn btn-soft btn-small" data-action="weekly-challenge">Escrever sobre o desafio</button></section>
+ <p class="mini muted">Participação opcional. Abrir este resumo não marca novidades como vistas e não envia notificações.</p></div>`);
+}
+// The optional discovery panel is in memory only and belongs to the current account.
+let homeDiscoveryOwner='';
+function homeDiscoveryExpanded(){return Boolean(me()&&homeDiscoveryOwner===me());}
 function renderHomeDiscovery(){
  if(!me()||!state.profile)return '';
+ const expanded=homeDiscoveryExpanded();
+ return `<section class="card home-discover-section home-discovery-hub" aria-labelledby="home-discover-title">
+ <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2></div>
+ <p class="mini muted">Encontre comunidades, ideias e atividades no seu ritmo.</p>
+ <div class="home-discovery-shortcuts"><button type="button" class="btn btn-outline btn-small" data-action="home-discover">Explorar comunidades</button><button type="button" class="btn btn-outline btn-small" data-action="weekly-digest">Resumo da semana</button><button type="button" class="btn btn-soft btn-small" data-action="home-discovery-toggle" aria-expanded="${expanded}" aria-controls="home-discovery-details">${expanded?'Recolher opções':'Mais opções de descoberta'}</button></div>
+ <div id="home-discovery-details" ${expanded?'':'hidden'}>${expanded?renderHomeDiscoveryDetails():''}</div></section>`;
+}
+function renderHomeDiscoveryDetails(){
  const suggestions=homeDiscoverSuggestions();
  const hasInterests=Array.isArray(state.profile.hobbies)&&state.profile.hobbies.some(h=>typeof h==='string'&&norm(h));
- return `<section class="home-discover-section" aria-labelledby="home-discover-title">
- <div class="section-head"><h2 id="home-discover-title">Descubra algo novo</h2><button type="button" class="text-action" data-action="home-discover">Explorar comunidades ${icon('arrow')}</button></div>
- <div class="home-discover-grid">
+ return `<div class="home-discover-grid">
  <article class="card home-daily-card"><span class="eyebrow">HobbyHub Daily · Ideia do dia</span><h3>${esc(dailyConversationPrompt())}</h3><p class="mini">Compartilhe sua experiência, se quiser. Uma conversa pode começar com uma ideia.</p><button type="button" class="btn btn-soft btn-small" data-action="daily-compose">Responder à ideia do dia</button></article>
  <article class="card home-discover-card"><span class="eyebrow">HobbyHub Discover</span><h3>Seus interesses, novas possibilidades</h3>
- ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="view-group" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
+ ${suggestions.length?`<div class="home-discover-list">${suggestions.map(group=>`<div class="home-discover-row"><div><strong>${esc(group.name)}</strong><p class="mini muted">Hobby em comum: ${esc(group.hobby)}</p></div><button type="button" class="btn btn-outline btn-small" data-action="home-discover-preview" data-id="${esc(group.id)}" data-preview="true" aria-label="Ver prévia de ${esc(group.name)}">Ver prévia</button></div>`).join('')}</div>`:!hasInterests?`<p class="mini">Adicione interesses ao perfil para receber sugestões relacionadas aos seus hobbies.</p><button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar interesses</button>`:!state.groupsLoaded||!state.homeBlocksLoaded?`<p class="mini muted">Sugestões ainda indisponíveis. Você pode explorar as comunidades.</p>`:`<p class="mini muted">Ainda não encontramos novas comunidades com seus interesses. Explore outros hobbies ou crie uma comunidade.</p><button type="button" class="btn btn-outline btn-small" data-action="group">Criar comunidade</button>`}
  </article></div>
+ ${renderWeeklyChallenge()}
+ ${renderMissions()}
  <div class="home-community-links"><button type="button" class="btn btn-outline btn-small" data-action="home-recommended-events">Encontrar eventos ${icon('arrow')}</button><button type="button" class="btn btn-ghost btn-small" data-action="send-feedback">Ajude a construir a HobbyHub</button></div>
- <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article></section>`;
+ <article class="card home-local-card"><div><span class="eyebrow">HobbyHub Local</span><h3>Explore sua cidade</h3><p class="mini">Encontre encontros presenciais usando a cidade privada que você informou no perfil, somente quando solicitar. Sem GPS.</p><button type="button" class="text-action" data-action="edit-profile">Editar cidade no perfil</button></div><button type="button" class="btn btn-outline btn-small" data-action="home-local-events">Ver agenda local</button></article>
+ ${renderFoundersHome()}`;
 }
 
+function renderHomeFeed(feed=filteredPosts()){
+ const shown=feed.slice(0,homeFeedLimit());
+ return `<div id="home-feed-posts" class="home-feed-posts">${shown.map(postCard).join('')}</div>${feed.length? `<div class="home-feed-pagination"><p id="home-feed-status" role="status" tabindex="-1" class="mini muted">Exibindo ${shown.length} de ${feed.length} publicações disponíveis no feed.</p>${shown.length<feed.length?'<button type="button" class="btn btn-outline" data-action="home-feed-more" aria-controls="home-feed-posts">Mostrar mais publicações</button>':''}</div>`:''}`;
+}
 function renderHome() {
  const feed=filteredPosts();
  return `${renderEnrollmentPilot()}${renderEmailPreparationNotice()}${renderQuickStart()}${renderTodayEvents()}${renderWeeklyActivity()}${renderEventReminders()}<section class="home-illustrated">
@@ -2289,7 +2402,16 @@ function renderHome() {
  ${renderGroupNews(true)}
  <div class="section-head"><h2>Da nossa comunidade</h2><span class="pill">${feed.length} publicações</span></div>
  <div class="feed-tabs">${[['all','Para você'],['local',`Na minha cidade`],['following','Seguindo']].map(([v,label])=>`<button class="feed-tab ${state.feed===v?'active':''}" data-action="feed" data-value="${v}">${label}</button>`).join('')}</div>
- ${feed.length?feed.map(postCard).join(''):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
+ ${feed.length?renderHomeFeed(feed):empty('🌱','Nenhuma publicação por aqui',state.feed==='local'?'Compartilhe algo com pessoas da sua cidade.':state.feed==='following'?'Siga pessoas para ver suas publicações aqui.':'Compartilhe uma foto ou conte o que você anda fazendo.',state.feed==='following'?'Encontrar pessoas':'Criar publicação',state.feed==='following'?'explore':'compose')}`;
+}
+// Match is an informational entry point until the independent adult opt-in pilot is approved.
+function renderMatchIntro(){
+ if(!me()||!state.profile)return '';
+ return '<section class="card match-intro" aria-label="HobbyHub Match"><div><span class="eyebrow">HOBBYHUB MATCH · EM PREPARAÇÃO</span><h3>Interesses em comum, novas amizades.</h3><p class="mini">Estamos preparando uma descoberta de pessoas por hobbies, com participação voluntária e proteção de privacidade.</p></div><button type="button" class="btn btn-outline btn-small" data-action="match-info">Conhecer o Match</button></section>';
+}
+function renderMatchInfo(){
+ if(!me()||!state.profile)return '';
+ return modalWrap('HobbyHub Match',`<div class="form-stack match-info"><span class="eyebrow">PRÉVIA DO CONCEITO</span><h2>Uma conversa pode começar por um hobby.</h2><p>O Match será uma forma de conhecer pessoas que também escolheram participar e selecionaram interesses em comum. Não é um aplicativo de namoro.</p><div class="match-example"><strong>Exemplo ilustrativo</strong><p>Interesses compartilhados: Arte e Fotografia.</p><small>Uma sugestão explica o hobby em comum, sem porcentagens de compatibilidade, localização precisa ou avaliação pessoal.</small></div><p class="mini">Ainda não disponível: o piloto proposto exige contas adultas confirmadas, consentimento dos participantes e verificação de bloqueios. Nenhum perfil foi selecionado e o Match não coletou novos dados.</p><button type="button" class="btn btn-soft" data-action="send-feedback">Enviar uma sugestão à equipe</button><button type="button" class="btn btn-ghost" data-action="close">Fechar</button></div>`);
 }
 function personCard(p) {
  const followed=state.followingIds.includes(p.uid);
@@ -2330,12 +2452,37 @@ function renderExploreFilters(filters){
  return `<div class="explore-filters"><div class="field-grid">${fields.join('')}</div>
  ${selectedFilters.length?`<div class="explore-active-filters" role="group" aria-label="Filtros ativos">${selectedFilters.join('')}</div>`:''}</div>`;
 }
+// Local discovery, never a moderation decision or an editorial endorsement.
+function spotlightSuggestions(at=now()){
+ const uid=me(),p=state.profile;
+ if(!uid||!p||!state.homeBlocksLoaded||state.tab!=='explore'||state.exploreView!=='posts'||norm(state.search)||state.postSearchHobby||state.postSearchGroup)return [];
+ const interests=new Set((Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string').map(norm).filter(Boolean));
+ const blocked=new Set(state.blockedIds);
+ const candidates=state.posts.filter(post=>post&&typeof post.id==='string'&&post.id&&typeof post.userId==='string'&&post.userId&&post.userId!==uid&&!blocked.has(post.userId)
+   &&!Object.hasOwn(post,'groupId')&&!Object.hasOwn(post,'eventRecapId')&&!Object.hasOwn(post,'groupIntroduction')
+   &&typeof post.hobby==='string'&&norm(post.hobby)&&typeof post.content==='string'&&post.content.trim()
+   &&Number.isFinite(post.createdAt)&&post.createdAt<=at&&post.createdAt>=at-14*86400000)
+   .map(post=>({post,shared:interests.has(norm(post.hobby))}))
+   .sort((a,b)=>Number(b.shared)-Number(a.shared)||b.post.createdAt-a.post.createdAt||a.post.id.localeCompare(b.post.id));
+ const authors=new Set(),ids=new Set(),selected=[];
+ for(const item of candidates){
+   if(authors.has(item.post.userId)||ids.has(item.post.id))continue;
+   authors.add(item.post.userId);ids.add(item.post.id);selected.push(item);
+   if(selected.length===3)break;
+ }
+ return selected;
+}
+function renderSpotlight(){
+ const items=spotlightSuggestions();if(!items.length)return '';
+ return `<section class="card spotlight-section" aria-labelledby="spotlight-title"><span class="eyebrow">HOBBYHUB SPOTLIGHT</span><h3 id="spotlight-title">Ideias para descobrir</h3><p class="mini muted">Sugestões automáticas de publicações recentes do feed geral, priorizando seus hobbies e autores diferentes. Não são uma seleção revisada pela equipe.</p><div class="spotlight-grid">${items.map(({post,shared})=>`<article class="spotlight-item"><span class="mini spotlight-reason">${shared?'Hobby em comum':'Publicação recente'}</span><strong>${esc(short(post.hobby,60))}</strong><p class="mini">${esc(short(post.content.trim(),140))}</p><p class="mini muted">Por ${esc(short(authorName(post),60))}</p><button type="button" class="btn btn-outline btn-small" data-action="spotlight-open" data-id="${esc(post.id)}" aria-label="Abrir sugestão de ${esc(short(authorName(post),60))}">Abrir publicação</button></article>`).join('')}</div></section>`;
+}
 function renderPublicationSearch(){
  const hobbies=new Map(state.posts.filter(post=>typeof post.hobby==='string'&&norm(post.hobby)).map(post=>[norm(post.hobby),post.hobby]));
  const groups=new Map(state.groups.map(group=>[group.id,String(group.name||'Comunidade')]));
  const posts=searchPublications(state.search,state.postSearchHobby,state.postSearchGroup);
  const shown=posts.slice(0,state.postSearchLimit);
  return `${renderExploreFilters([['post-search-hobby','Hobby','Todos os hobbies',hobbies],['post-search-group','Comunidade','Comunidades e feed geral',groups]])}
+ ${renderSpotlight()}
  <div class="section-head"><h2>Publicações</h2><span role="status" class="pill">${posts.length} ${posts.length===1?'resultado':'resultados'}</span></div>
  ${shown.length?shown.map(postCard).join(''):empty('🔎','Nenhuma publicação encontrada','Tente outras palavras ou ajuste os filtros.')}
  ${posts.length>shown.length?'<button id="post-search-more" class="btn btn-outline" data-action="more-post-results">Mostrar mais publicações</button>':''}`;
@@ -2362,16 +2509,18 @@ function renderExplore() {
  </div>`;
  if(state.exploreView==='posts')return header+renderPublicationSearch();
  if(state.exploreView==='communities')return header+renderExploreCommunities(q);
- const candidates=state.members.filter(p=>p.uid&&p.uid!==me());
+ const candidates=state.homeBlocksLoaded?state.members.filter(p=>p.uid&&p.uid!==me()&&!state.blockedIds.includes(p.uid)):[];
  const hobbies=new Map(candidates.flatMap(p=>(Array.isArray(p.hobbies)?p.hobbies:[]).filter(h=>typeof h==='string'&&norm(h)).map(h=>[norm(h),h])));
  const cities=new Map(candidates.filter(p=>typeof p.location==='string'&&cityKey(p.location)).map(p=>[cityKey(p.location),p.location]));
  const people=candidates.filter(p=>(!state.exploreCity||cityKey(p.location)===state.exploreCity)
   && (!state.exploreHobby||(p.hobbies||[]).some(h=>norm(h)===state.exploreHobby))
   && (!q||norm([p.name,p.location,p.bio,(p.hobbies||[]).join(' ')].join(' ')).includes(q)));
  return `${header}
+ ${!q&&!state.exploreCity&&!state.exploreHobby?renderMatchIntro():''}
  ${renderExploreFilters([['explore-hobby','Hobby','Todos os hobbies',hobbies],['explore-city','Cidade','Todas as cidades',cities]])}
- <div class="section-head"><h2>Pessoas</h2><span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span></div>
- ${people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
+ <div class="section-head"><h2>Pessoas</h2>${state.homeBlocksLoaded?`<span class="pill" role="status">${people.length} ${people.length===1?'perfil':'perfis'}</span>`:''}</div>
+ ${!state.homeBlocksLoaded?'<p class="tip" role="status">Lista de pessoas temporariamente indisponível enquanto suas preferências de bloqueio são verificadas.</p>':''}
+ ${!state.homeBlocksLoaded?'':people.length?`<div class="explore-people">${people.slice(0,20).map(personCard).join('')}</div>`:empty('👋','Nenhum perfil encontrado','Tente buscar por outro nome, hobby ou cidade.')}`;
 }
 function renderExploreCommunities(query){
  const interests=new Map(state.groups.filter(group=>typeof group.hobby==='string'&&norm(group.hobby)).map(group=>[norm(group.hobby),group.hobby]));
@@ -2447,6 +2596,44 @@ function groupConversationEmpty(group,joined){
  <p>${joined?'Compartilhe algo sobre o hobby ou faça uma pergunta para a comunidade.':'Participe da comunidade para publicar e conversar com os membros.'}</p>
  ${me()?`<button type="button" class="btn btn-primary btn-small" data-action="${joined?'group-post':'join-group'}" data-id="${esc(group.id)}" ${!joined&&state.updatingGroup?'disabled':''}>${joined?'Criar publicação':'Participar da comunidade'}</button>`:''}
  </section>`;
+}
+// Editorial weekly activities; no tracking, automatic publishing or new database reads.
+const communityWeeklyPrompts=Object.freeze([
+ 'Compartilhe algo que você aprendeu praticando seu hobby.',
+ 'Mostre um projeto, uma ideia ou uma inspiração que você gostaria de experimentar.',
+ 'Qual dica você daria a alguém que está começando neste hobby?',
+ 'Conte uma pequena descoberta ou conquista que fez esta semana.',
+ 'Que atividade você gostaria de organizar com a comunidade?',
+ 'Compartilhe uma pergunta que gostaria de conversar com o grupo.',
+ 'Recomende uma atividade simples para experimentar neste fim de semana.',
+ 'O que você mais gosta de fazer quando tem um tempo livre?'
+]);
+function communityWeekPrompt(at=now()){
+ const day=Math.floor((at-3*3600000)/86400000);
+ const week=Math.floor((day+3)/7); // Monday, Brasília civil date
+ return communityWeeklyPrompts[((week%communityWeeklyPrompts.length)+communityWeeklyPrompts.length)%communityWeeklyPrompts.length];
+}
+function communityWeekEvents(group,date=new Date()){
+ const start=localDateKey(date),time=date.toTimeString().slice(0,5),end=new Date(date);
+ end.setDate(end.getDate()+6);
+ const last=localDateKey(end);
+ return state.events.filter(event=>{
+   if(event.groupId!==group.id||!eventDiscoverable(event)||!event.date)return false;
+   const schedule=viewerEventSchedule(event);
+   return schedule.date>=start&&schedule.date<=last&&(schedule.date!==start||!schedule.time||schedule.time>=time);
+ }).sort((a,b)=>eventScheduleKey(a).localeCompare(eventScheduleKey(b))||String(a.id).localeCompare(String(b.id))).slice(0,3);
+}
+function renderCommunityWeek(group,date=new Date()){
+ if(!me()||!state.profile||!group?.members?.includes(me())||!state.homeBlocksLoaded||state.mutedCommunityIds.has(group.id))return '';
+ const id=esc(group.id),events=communityWeekEvents(group,date);
+ const question=state.posts.find(post=>post.groupId===group.id&&post.id===group.weeklyQuestionPostId&&!state.blockedIds.includes(post.userId));
+ const moderator=canManageGroup(group);
+ return `<section class="card community-week" aria-labelledby="community-week-title"><span class="eyebrow">HOBBYHUB COMMUNITIES</span><h3 id="community-week-title">Sua semana na comunidade</h3>
+ <p class="mini">Participe no seu ritmo. Escolha uma atividade que faça sentido para você.</p>
+ <div class="community-week-prompt"><strong>Inspiração da semana</strong><p>${esc(communityWeekPrompt(date.getTime()))}</p><button type="button" class="btn btn-soft btn-small" data-action="group-post" data-id="${id}">Compartilhar com o grupo</button></div>
+ <div class="community-week-actions">${question?`<button type="button" class="btn btn-outline btn-small" data-action="comments" data-id="${esc(question.id)}">Responder à pergunta da semana</button>`:''}<button type="button" class="btn btn-outline btn-small" data-action="group-polls" data-id="${id}">Ver enquetes</button><button type="button" class="btn btn-outline btn-small" data-action="introduce-group" data-id="${id}">Apresentar-me</button></div>
+ <div><h4>Próximos 7 dias</h4>${events.length?`<div class="community-week-events">${events.map(event=>{const schedule=viewerEventSchedule(event);return `<div><button type="button" class="text-action" data-action="view-event" data-id="${esc(event.id)}">${esc(event.title)}</button><p class="mini">${esc(dateLabel(schedule.date))} ${esc(eventTimeLabel(event,schedule))}</p></div>`;}).join('')}</div>`:state.eventsLoaded?'<p class="mini">Nenhum encontro disponível nos próximos 7 dias.</p>':'<p class="mini" role="status">Agenda ainda indisponível.</p>'}<button type="button" class="text-action" data-action="browse-group-activities" data-id="${id}">Ver todas as atividades</button></div>
+ ${moderator?`<details class="community-week-guide"><summary>Guia para organizar a semana</summary><p class="mini">Convide os membros para conversar, escolha uma pergunta para destacar, faça uma enquete e organize um encontro se houver interesse. Não há metas obrigatórias.</p><div class="community-week-actions"><button type="button" class="btn btn-outline btn-small" data-action="group-post" data-id="${id}">Criar uma conversa</button><button type="button" class="btn btn-outline btn-small" data-action="group-event" data-id="${id}">Organizar encontro</button></div></details>`:''}</section>`;
 }
 function renderGroupPreview(group,date=new Date()){
  const post=latestDiscoverableGroupPosts(new Set([group.id])).get(group.id);
@@ -4052,6 +4239,78 @@ function profileInterests(person,viewer){
  return [[shared,'Interesses em comum'],[others,shared.length?'Outros interesses':'Interesses']].map(([list,label])=>list.length?`
  <section class="profile-interests"><h3>${label}</h3><div class="interest-row ${label==='Interesses em comum'?'shared-interests':''}">${list.map(hobby=>`<span class="pill">${emoji(hobby)} ${esc(hobby)}</span>`).join('')}</div></section>`:'').join('');
 }
+// Private reflection on current session data. Not an awarded or server-verified badge.
+function achievementIndicators(){
+ const uid=me(),p=state.profile;
+ if(!uid||!p)return [];
+ const groupReady=state.groupsLoaded&&state.homeBlocksLoaded;
+ const eventReady=state.eventsLoaded&&state.homeBlocksLoaded;
+ const interest=Array.isArray(p.hobbies)&&p.hobbies.some(h=>typeof h==='string'&&norm(h));
+ const member=groupReady&&state.groups.some(g=>g&&Array.isArray(g.members)&&g.members.includes(uid)&&!state.mutedCommunityIds.has(g.id)&&!state.blockedIds.includes(g.createdBy));
+ const host=eventReady&&state.events.some(e=>e&&e.createdBy===uid&&e.cancelled!==true&&eventDiscoverable(e));
+ const status=(ready,found)=>!ready?'Indisponível nesta sessão':found?'Identificado nesta sessão':'Não identificado nesta sessão';
+ return [
+   {title:'Explorador',description:'Interesses escolhidos no perfil.',status:status(Array.isArray(p.hobbies),interest)},
+   {title:'Conector',description:'Participação em uma comunidade disponível.',status:status(groupReady,member)},
+   {title:'Anfitrião',description:'Encontro próprio não cancelado na agenda disponível.',status:status(eventReady,host)}
+ ];
+}
+function renderAchievements(){
+ const indicators=achievementIndicators();if(state.tab!=='profile'||!indicators.length)return '';
+ return `<section class="card profile-achievements" aria-labelledby="achievements-title"><span class="eyebrow">HOBBYHUB ACHIEVEMENTS</span><h3 id="achievements-title">Sua jornada na HobbyHub</h3><p class="mini">Uma reflexão privada sobre sua participação. Os indicadores usam apenas os dados disponíveis nesta sessão, podem mudar e não são selos concedidos.</p><details><summary>Ver meus indicadores</summary><div class="achievement-list">${indicators.map(item=>`<article class="achievement-row"><div><strong>${esc(item.title)}</strong><p class="mini">${esc(item.description)}</p></div><span class="achievement-status">${esc(item.status)}</span></article>`).join('')}</div><p class="mini">Pioneiro, Criativo, Inspirador e Colaborador são propostas em estudo. Não há pontuação, ranking ou reconhecimento público nesta versão.</p></details></section>`;
+}
+// Editorial prompts for manual creation. No scheduling, metrics or new storage.
+const creatorIdeas=Object.freeze([
+ Object.freeze({id:'tutorial',title:'Ensine algo',description:'Uma dica prática, passo a passo ou explicação.',prompt:'O que você gostaria de ensinar? Explique o primeiro passo, uma dica e o que alguém pode experimentar.'}),
+ Object.freeze({id:'project',title:'Mostre seu processo',description:'Um projeto, tentativa, bastidor ou resultado.',prompt:'Conte o que está criando, como começou e o que aprendeu durante o processo.'}),
+ Object.freeze({id:'question',title:'Abra uma conversa',description:'Uma pergunta ou troca de experiências.',prompt:'Apresente uma dúvida sobre seu hobby e convide outras pessoas a compartilhar suas experiências.'})
+]);
+function creatorPrompt(value){return creatorIdeas.find(item=>item.prompt===value);}
+function renderCreatorsEntry(){
+ if(!me()||!state.profile||state.tab!=='profile')return '';
+ return '<section class="card creators-entry" aria-labelledby="creators-title"><div><span class="eyebrow">HOBBYHUB CREATORS</span><h3 id="creators-title">Seu espaço de criação</h3><p class="mini">Ideias e um plano flexível para compartilhar o que você ama.</p></div><button type="button" class="btn btn-outline btn-small" data-action="creators-open">Abrir espaço do criador</button></section>';
+}
+function renderCreators(){
+ if(!me()||!state.profile||state.tab!=='profile')return '';
+ return modalWrap('HobbyHub Creators',`<div class="form-stack creators-studio"><span class="eyebrow">ESPAÇO DO CRIADOR</span><h3>O que você quer criar?</h3><p>Escolha uma inspiração. Você escreve, revisa e decide se quer publicar.</p><div class="creators-ideas">${creatorIdeas.map(item=>`<article class="card creator-idea"><h4>${esc(item.title)}</h4><p class="mini">${esc(item.description)}</p><button type="button" class="btn btn-outline btn-small" data-action="creator-compose" data-value="${esc(item.id)}">Criar: ${esc(item.title)}</button></article>`).join('')}</div><details class="creator-plan"><summary>Plano flexível de conteúdo</summary><p>Experimente, se desejar: uma dica, um bastidor e uma pergunta em dias de sua escolha. Você não precisa cumprir uma frequência.</p><h4>Antes de publicar</h4><ul><li>Use suas próprias palavras e atribua fontes.</li><li>Proteja dados pessoais e peça autorização antes de mostrar outras pessoas.</li><li>Descreva imagens e revise a clareza do texto.</li></ul><p class="mini">Este guia não agenda publicações nem registra seu progresso.</p></details></div>`);
+}
+function privacyCenterAvailable(){return Boolean(me()&&state.profile&&state.tab==='profile'&&!state.ageEntryRequired&&!state.ageProfileSetup);}
+function renderPrivacyCenterEntry(){
+ if(!privacyCenterAvailable())return '';
+ return '<section class="card privacy-center-entry" aria-labelledby="privacy-center-heading"><div><span class="eyebrow">HOBBYHUB PRIVACY</span><h3 id="privacy-center-heading">Sua privacidade</h3><p class="mini">Encontre seus controles, informações e canais de atendimento.</p></div><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-open">Abrir central de privacidade</button></section>';
+}
+function renderPrivacyCenter(){
+ if(!privacyCenterAvailable()||state.modal!=='privacy-center')return '';
+ const support='mailto:hobbyhubsuporte@gmail.com';
+ const request=subject=>support+'?subject='+encodeURIComponent(subject);
+ return modalWrap('Central de privacidade',`<div class="form-stack privacy-center">
+ <p>Você decide o que compartilhar. Consulte os controles disponíveis e peça atendimento quando precisar.</p>
+ <section class="card privacy-center-item"><h3>Perfil e dados pessoais</h3><p>Outros membros podem ver as informações que você publica no perfil. A cidade informada para a agenda local fica em registro privado. Não inclua dados que prefira manter reservados em publicações.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="profile">Revisar meu perfil</button></section>
+ <section class="card privacy-center-item"><h3>Bloqueios e contatos</h3><p>O bloqueio impede novas mensagens privadas entre as contas; não apaga o histórico nem garante ocultação de todo conteúdo compartilhado.</p><p class="mini" role="status">${state.homeBlocksLoaded?state.blockedIds.length+' '+(state.blockedIds.length===1?'pessoa bloqueada':'pessoas bloqueadas'):'Lista de bloqueios ainda não confirmada.'}</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="blocks">Ver pessoas bloqueadas</button>${contactPilot.enabled?'<button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="contacts">Gerenciar pedidos de contato</button>':''}</section>
+ <section class="card privacy-center-item"><h3>Avisos e permissões</h3><p>Gerencie categorias de avisos e preferências do aparelho. As permissões de câmera, microfone e notificações também podem ser ajustadas no navegador ou dispositivo.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="notices">Configurar avisos</button></section>
+ <section class="card privacy-center-item"><h3>Acesso, correção e outros direitos</h3><p>Solicite acesso aos dados, correção, informações sobre compartilhamento, portabilidade ou revogação de consentimento, quando aplicável. A equipe atende pelo canal de privacidade; não há exportação automática nesta central.</p><a class="btn btn-outline btn-small" href="${esc(request('Solicitação de acesso e dados pessoais'))}">Solicitar acesso aos meus dados</a><a href="${esc(request('Solicitação de privacidade'))}">Outras solicitações de privacidade</a><p class="mini">Informe o e-mail vinculado à conta e descreva o pedido. Não envie senha, documentos ou imagens de aferição no primeiro contato.</p></section>
+ <section class="card privacy-center-item"><h3>Verificação de idade</h3><p>Consulte os métodos, a proteção dos dados e os canais de revisão da aferição.</p><a href="./seguranca-etaria.html">Informações sobre verificação de idade</a></section>
+ <section class="card privacy-center-item"><h3>Exclusão de conta e retenção</h3><p>O pedido é analisado pela equipe após verificação da titularidade. Enviar o pedido não exclui imediatamente os dados. A conservação pode ser necessária em situações previstas na política.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="closure">Consultar ou solicitar exclusão</button></section>
+ <nav class="privacy-center-legal" aria-label="Documentos e suporte de privacidade"><a href="./privacidade.html">Política de Privacidade</a><a href="./termos.html">Termos de Uso</a><a href="${support}">Canal de privacidade</a></nav>
+ </div>`);
+}
+function renderTrustCenterEntry(){
+ if(!privacyCenterAvailable())return '';
+ return '<section class="card privacy-center-entry" aria-labelledby="trust-center-heading"><div><span class="eyebrow">HOBBYHUB TRUST</span><h3 id="trust-center-heading">Segurança e convivência</h3><p class="mini">Saiba como se proteger, denunciar situações de risco e buscar ajuda.</p></div><button type="button" class="btn btn-outline btn-small" data-action="trust-center-open">Abrir central de confiança</button></section>';
+}
+function renderTrustCenter(){
+ if(!privacyCenterAvailable()||state.modal!=='trust-center')return '';
+ return modalWrap('Central de confiança',`<div class="form-stack privacy-center trust-center">
+ <p>Um espaço de convivência respeitosa começa com escolhas seguras. Conheça as regras, os recursos disponíveis e seus limites.</p>
+ <section class="card privacy-center-item"><h3>Convivência e regras</h3><p>Assédio, ameaças, discriminação, golpes, spam, aliciamento, exploração e exposição indevida de dados de terceiros são proibidos. Respeite a autoria, a imagem e a privacidade das pessoas.</p><a href="./termos.html">Consultar regras nos Termos de Uso</a></section>
+ <section class="card privacy-center-item"><h3>Denunciar e pedir revisão</h3><p>Use a opção Denunciar no conteúdo ou perfil, quando disponível. Para áudios e mídias de comunidades com acompanhamento disponível, consulte seus registros de denúncia. A equipe pode analisar o material e adotar medidas; não prometemos análise imediata.</p><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="reports">Acompanhar denúncias de áudio e mídia</button><a href="mailto:hobbyhubsuporte@gmail.com?subject=Revis%C3%A3o%20de%20modera%C3%A7%C3%A3o">Solicitar revisão ou relatar situação de risco</a><p class="mini">Não encaminhe material íntimo ou ilegal. Em caso de perigo imediato, procure os serviços de emergência da sua região.</p></section>
+ <section class="card privacy-center-item"><h3>Proteja sua conta</h3><p>Use uma senha única, mantenha acesso ao seu e-mail e não compartilhe códigos de autenticação. Desconfie de links suspeitos, pedidos de dinheiro e promessas de benefícios.</p><p class="mini" role="status">${state.user.emailVerified===true?'Seu e-mail está confirmado nesta sessão.':'Seu e-mail ainda não está confirmado nesta sessão. Use as opções de confirmação no perfil.'}</p></section>
+ <section class="card privacy-center-item"><h3>Interações e encontros</h3><p>Use bloqueio e silenciamento quando precisar limitar interações. Não divulgue endereço, rotinas ou informações financeiras. Para encontros presenciais, confira a organização, escolha locais seguros e avise alguém de confiança.</p><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="privacy">Consultar controles de privacidade</button></section>
+ <section class="card privacy-center-item"><h3>Proteção etária</h3><p>A confirmação de maioridade está em implantação gradual. A exigência geral e a supervisão de responsáveis têm etapas próprias; consulte as informações oficiais da plataforma. Não envie documentos, imagens biométricas ou senhas ao suporte.</p><a href="./seguranca-etaria.html">Consultar central de verificação de idade</a></section>
+ <section class="card privacy-center-item"><h3>Ajuda e transparência</h3><p>O suporte é o canal para dúvidas, situações de risco e revisão de decisões. Para sugestões de produto, use o formulário de feedback. Esta central não monitora conversas nem substitui atendimento de emergência.</p><a class="btn btn-outline btn-small" href="mailto:hobbyhubsuporte@gmail.com?subject=Seguran%C3%A7a%20e%20ajuda">Contatar o suporte</a><button type="button" class="btn btn-outline btn-small" data-action="trust-center-go" data-value="feedback">Enviar sugestão sobre o aplicativo</button></section>
+ <nav class="privacy-center-legal" aria-label="Documentos de confiança"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a></nav>
+ </div>`);
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
@@ -4064,6 +4323,10 @@ function renderProfile() {
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
+ ${renderPrivacyCenterEntry()}
+ ${renderTrustCenterEntry()}
+ ${renderCreatorsEntry()}
+ ${renderAchievements()}
  ${profileNavigation(view,'own')}
  <section id="own-profile-content" aria-label="${profileViews[view]}">${view==='media'?`<div class="card profile-content-card">${renderProfileMedia(p)||'<p class="tip">Nenhuma foto ou vídeo no perfil.</p>'}<button type="button" class="btn btn-outline btn-small" data-action="edit-profile">Editar mídia do perfil</button></div>`:view==='testimonials'?`
  <div class="section-head" id="received-testimonials" tabindex="-1"><h2>Depoimentos recebidos</h2></div>
@@ -4074,8 +4337,8 @@ function renderProfile() {
  ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`}</section>
  <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="./seguranca-etaria.html">Verificação de idade</a></nav>
- <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
- <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
+ <div class="section-head"><h2 id="privacy-blocks-heading" tabindex="-1">Pessoas bloqueadas</h2></div>
+ <div class="card" style="padding:16px">${!state.homeBlocksLoaded?'<p class="tip" role="status">Lista de bloqueios ainda não confirmada.</p>':state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
 }
 function directSearchResults(messages,query){
  const term=norm(query);
@@ -5770,6 +6033,12 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='trust-center')return renderTrustCenter();
+ if(state.modal==='privacy-center')return renderPrivacyCenter();
+ if(state.modal==='weekly-digest')return renderWeeklyDigest();
+ if(state.modal==='creators-studio')return renderCreators();
+ if(state.modal==='founders-info')return renderFoundersInfo();
+ if(state.modal==='match-info')return renderMatchInfo();
  if(state.modal==='hobbyhub-now')return renderNowPilot();
  if(state.modal==='hobbyhub-now-communities'){
    const joined=state.groups.filter(group=>group.members?.includes(me())).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
@@ -6021,7 +6290,7 @@ function renderModal() {
  </div>`);
  return modalWrap(title,`<form id="post-form" data-draft="true" ${key?`data-draft-key="${esc(key)}"`:''} class="form-stack">
  ${target}
- ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">Ideia do dia</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
+ ${postComposer?.dailyPrompt&&!state.composingGroup&&!recap&&!state.composingIntroduction?`<aside class="home-daily-context" id="daily-compose-context"><span class="eyebrow">${creatorPrompt(postComposer.dailyPrompt)?'Inspiração do criador':weeklyChallenges.includes(postComposer.dailyPrompt)?'Desafio da semana':'Ideia do dia'}</span><p>${esc(postComposer.dailyPrompt)}</p><p class="mini muted">Use a pergunta como inspiração; escreva com suas próprias palavras.</p></aside>`:''}
  ${recap?'<p class="tip">Conte como foi o encontro, compartilhe dicas ou sugira uma próxima edição.</p>':''}
  ${state.composingIntroduction?'<ul class="mini muted" id="group-introduction-prompts"><li>O que você gosta de fazer?</li><li>O que gostaria de aprender com o grupo?</li></ul>':''}
  <div class="field"><label for="post-content">${state.composingIntroduction?'Como você quer se apresentar?':'O que você gostaria de compartilhar?'}</label><textarea id="post-content" class="textarea" name="content" maxlength="2000" ${state.composingIntroduction?'aria-describedby="group-introduction-prompts"':postComposer?.dailyPrompt&&!state.composingGroup&&!recap?'aria-describedby="daily-compose-context"':''} placeholder="${state.composingIntroduction?'Escreva sua apresentação':'Conte sua experiência, uma conquista, uma dúvida ou algo que fez você feliz...'}">${recap?esc(recap.title)+'\n\n':''}</textarea></div>
@@ -6097,6 +6366,7 @@ function renderModal() {
  <div class="group-detail-links"><span class="pill">${icon('users')} ${(group.members||[]).length} membros</span>
  ${!joined&&!welcoming?`<button class="btn btn-primary btn-small" data-action="join-group" data-id="${esc(group.id)}" ${state.updatingGroup?'disabled':''}>+ Participar</button>`:''}
  <button class="text-action" data-action="copy-group-invite" data-id="${esc(group.id)}">Copiar convite</button></div>
+ ${joined?renderCommunityWeek(group):''}
  <section aria-labelledby="group-conversations">
  <div class="section-head"><h2 id="group-conversations" tabindex="-1">Conversas do grupo</h2></div>
  ${pinned?renderGroupPost(pinned,true):''}
@@ -6392,6 +6662,7 @@ function render() {
  if(voiceDraft&&(voiceDraft.uid!==me()||voiceDraft.thread!==voiceConversation()))clearVoiceDraft();
  if(state.modal!=='compose')postComposer=null;
  const container=root();if(!container)return;
+ syncSavedCommentView();
  const active=document.activeElement;
  const focusId=active?.id||null;
  const actionKey=actionFocusKey(active);
@@ -6481,7 +6752,7 @@ function closeModal(){
  state.drafts.clear();state.modal=null;state.reportTarget=null;state.selectedPost=null;state.selectedGroup=null;state.composingGroup=null;state.composingIntroduction=false;state.viewUser=null;if(state.commentUnsub){state.commentUnsub();state.commentUnsub=null;}state.comments=[];render();void markOpenConversationRead();}
 function openModal(name,dailyPrompt=''){
  state.drafts.clear();
- postComposer=name==='compose'?{files:{},dailyPrompt:dailyConversationPrompts.includes(dailyPrompt)?dailyPrompt:''}:null;
+ postComposer=name==='compose'?{files:{},dailyPrompt:(dailyConversationPrompts.includes(dailyPrompt)||weeklyChallenges.includes(dailyPrompt)||creatorPrompt(dailyPrompt))?dailyPrompt:''}:null;
  state.modal=name;render();
 }
 function setTab(tab){
@@ -6951,6 +7222,38 @@ async function onAction(btn) {
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'load-age-operations':await loadAgeOperations();return;
+  case 'trust-center-open':
+    if(privacyCenterAvailable()&&!state.modal)openModal('trust-center');
+    return;
+  case 'trust-center-go':{
+    if(!privacyCenterAvailable()||state.modal!=='trust-center')return;
+    const target=btn.dataset.value;
+    if(target==='privacy'){openModal('privacy-center');return;}
+    if(target==='feedback'){openModal('product-feedback');return;}
+    if(target==='reports')await onAction({dataset:{action:'my-audio-reports'}});
+    return;
+  }
+  case 'privacy-center-open':
+    if(privacyCenterAvailable()&&!state.modal)openModal('privacy-center');
+    return;
+  case 'privacy-center-go':{
+    if(!privacyCenterAvailable()||state.modal!=='privacy-center')return;
+    const target=btn.dataset.value;
+    if(target==='blocks'){closeModal();document.getElementById('privacy-blocks-heading')?.focus();return;}
+    if(target==='notices'){openModal('notification-settings');return;}
+    if(target==='contacts'&&contactPilot.enabled){openModal('contact-requests');return;}
+    if(target==='closure'){await loadClosureView();return;}
+    if(target==='profile'){
+      const user=state.user,uid=me();
+      await attempt(async()=>{
+        const city=await firebase.getDoc(privateProfileCityRef(uid));
+        if(state.user!==user||!privacyCenterAvailable()||state.modal!=='privacy-center')return;
+        state.editProfileCity=city.data()?.location||(myLocation()==='Brasil'?'':myLocation());
+        openModal('edit-profile');
+      });
+    }
+    return;
+  }
   case 'my-account-closure':await loadClosureView();return;
   case 'submit-account-closure':await attempt(async()=>{
     const uid=me();
@@ -7022,6 +7325,12 @@ async function onAction(btn) {
   case 'forgot-password':state.authMode='reset';state.drafts.clear();render();return;
   case 'theme':changeTheme();return;
   case 'tab':setTab(btn.dataset.tab);return;
+  case 'home-discover-preview':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal||!homeDiscoveryExpanded()||!homeDiscoverSuggestions().some(group=>group.id===id))return;
+    state.selectedGroup=id;openModal('group-preview');return;
+  case 'home-discovery-toggle':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    homeDiscoveryOwner=homeDiscoveryExpanded()?'':me();render();return;
   case 'home-discover':if(me()&&state.profile){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}return;
   case 'home-local-events':await openHomeLocalAgenda();return;
   case 'home-recommended-events':
@@ -7030,8 +7339,19 @@ async function onAction(btn) {
     }return;
   case 'explore':redirectToExplore(btn.dataset.value);return;
   case 'explore-posts':redirectToExplore('posts');return;
-  case 'feed':state.feed=btn.dataset.value;render();return;
-  case 'topic':state.topic=btn.dataset.topic;render();return;
+  case 'home-feed-more':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    const feed=filteredPosts(),previous=homeFeedLimit();
+    if(previous>=feed.length)return;
+    homeFeedWindow={key:homeFeedScope(),limit:Math.min(previous+HOME_FEED_PAGE_SIZE,HOME_FEED_MAX)};
+    render();
+    const next=document.getElementById('home-feed-posts')?.children[previous];
+    if(next){next.setAttribute('tabindex','-1');next.focus();}
+    else document.getElementById('home-feed-status')?.focus();
+    return;
+  }
+  case 'feed':if(state.feed!==btn.dataset.value)resetHomeFeedWindow();state.feed=btn.dataset.value;render();return;
+  case 'topic':if(state.topic!==btn.dataset.topic)resetHomeFeedWindow();state.topic=btn.dataset.topic;render();return;
   case 'group-view':state.groupView=['discover','news'].includes(btn.dataset.value)?btn.dataset.value:'mine';state.groupNewsLimit=20;render();return;
   case 'open-group-news':
   case 'open-unseen-group-news':state.groupView='news';state.groupNewsLimit=20;state.groupNewsGroup='';state.groupNewsSearch='';state.groupNewsUnseenOnly=action==='open-unseen-group-news';setTab('groups');return;
@@ -7242,6 +7562,47 @@ async function onAction(btn) {
     render();
     return;
   case 'retry-event-room':await loadEventRoom(true);return;
+  case 'mission-open':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    const mission=missionSuggestions().find(m=>m.key===btn.dataset.value&&(m.target||'')===(id||''));
+    if(!mission)return;
+    if(mission.key==='community'){state.selectedGroup=mission.target;openModal('group-detail');}
+    else if(mission.key==='interests'){await onAction({dataset:{action:'edit-profile'}});}
+    else if(mission.key==='discover'){state.search='';state.exploreCommunityHobby='';redirectToExplore('communities');}
+    else if(mission.key==='read'){state.search='';redirectToExplore('posts');}
+    return;
+  }
+  case 'weekly-digest':
+    if(me()&&state.profile&&state.tab==='home'&&!state.modal)openModal('weekly-digest');
+    return;
+  case 'weekly-open-event':
+  case 'weekly-agenda':
+  case 'weekly-news':
+  case 'weekly-challenge':{
+    if(!me()||!state.profile||state.tab!=='home'||state.modal!=='weekly-digest')return;
+    if(action==='weekly-open-event'){
+      if(weeklyDigest()?.events?.some(item=>item.event.id===id))openEventDetail(id);
+    }else if(action==='weekly-agenda'){
+      state.eventFilter='upcoming';state.eventSearch='';state.eventHobby='';state.eventCommunity='';state.eventFormat='';state.eventCityFilter='';state.eventFiltersOpen=false;state.eventAgendaView='list';setTab('events');
+    }else if(action==='weekly-news'){
+      await onAction({dataset:{action:'open-group-news'}});
+    }else{
+      state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(weeklyChallengePrompt());
+    }
+    return;
+  }
+  case 'creators-open':
+    if(me()&&state.profile&&state.tab==='profile'&&!state.modal)openModal('creators-studio');
+    return;
+  case 'creator-compose':{
+    if(!me()||!state.profile||state.tab!=='profile'||state.modal!=='creators-studio')return;
+    const idea=creatorIdeas.find(item=>item.id===btn.dataset.value);
+    if(!idea)return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(idea.prompt);return;
+  }
+  case 'challenge-compose':
+    if(!me()||!state.profile||state.tab!=='home'||state.modal)return;
+    state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(weeklyChallengePrompt());return;
   case 'daily-compose':
     if(!me()||!state.profile||state.tab!=='home')return;
     state.composingGroup=null;state.composingIntroduction=false;state.composingRecapId=null;openPostComposer(dailyConversationPrompt());return;
@@ -7824,6 +8185,8 @@ async function onAction(btn) {
   case 'resume-feedback-review':await resumeFeedbackReview(id);return;
   case 'read-feedback-supplements':await markFeedbackSupplementsRead();return;
   case 'load-product-feedback':await loadProductFeedback();return;
+  case 'match-info':if(me()&&state.profile&&state.tab==='explore'&&state.exploreView==='people')openModal('match-info');return;
+  case 'founders-info':if(me()&&state.profile&&state.tab==='home')openModal('founders-info');return;
   case 'send-feedback':if(me())openModal('product-feedback');return;
   case 'quiz':state.quizMood=null;openModal('quiz');return;
   case 'quiz-mood':state.quizMood=btn.dataset.value;render();return;
@@ -8188,6 +8551,9 @@ async function onAction(btn) {
   case 'open-pilot-city-review':await attempt(openPilotCityReview,'changingPilotRoom');return;
   case 'approve-pilot-city':await attempt(()=>approvePilotCity(id,btn.dataset.value),'changingPilotRoom');return;
   case 'chat-community':showCommunityChat(btn.dataset.value==='global'?'global':'community',true);return;
+  case 'spotlight-open':
+    if(!state.modal&&spotlightSuggestions().some(item=>item.post.id===id))openComments(id);
+    return;
   case 'comments':openComments(id);return;
   case 'my-comment-activity':
     if(me()){
