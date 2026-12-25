@@ -1,0 +1,8 @@
+# Evidência de release — Engage 2.0
+
+Revisão de 25/12/2026, base main 665675163915abd4230e6f3662f842afebeb8f14. Head anterior 29bbcbb7726528aee6c8ad9d6b162c9efcbcfdb8: 17 commits, 48 arquivos, zero atrás; 5/5 workflows aprovados. Artefatos sintéticos com viewport 320/390/1280, modo claro/escuro, disponíveis nos runs Discover 51803808609 e Quick Start 51803808600 até 01/01/2027. Metadados de artefatos verificados; não representam inspeção física autenticada.
+
+Correção de segurança de escopo congelado: SW anterior interceptava GET de mesma origem mesmo fora do shell. Novo allowlist exato, sem query, sem auth/range, sem fallback a outros caches; atualiza cache 74 e remove shell anterior ao ativar. Apenas arquivos estáticos pré-definidos; não confundir com limpeza de IndexedDB, cache do navegador ou armazenamento de outras origens. Testes VM sem serviço produtivo. Não altera firebase-messaging-sw.js, Functions, regras, políticas legais ou acesso etário. Não prometer que dispositivo físico foi homologado ou que conteúdos já recebidos são revogáveis. Repetir CI no head corrigido, validar H01–H13 e realizar release explícito após aprovação.
+
+## Rascunho de comunicação (não publicar antes de homologar)
+HobbyHub Engage 2.0: descubra novos interesses, encontre comunidades, participe de desafios e encontre inspiração para criar. O feed passa a mostrar publicações em etapas e o perfil reúne os novos atalhos de privacidade e segurança. Match e Founders continuam em preparação; não anuncie recompensas, verificação obrigatória geral, exportação automática, nova política de acesso ou economia de dados não medida. Disponibilidade somente após lançamento confirmado.
