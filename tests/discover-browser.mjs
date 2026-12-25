@@ -244,6 +244,22 @@ try{
   await more.click();assert.equal(await feedList.locator('.post').count(),25);
   assert.equal(await more.count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await page.evaluate(()=>{
+   state.tab='profile';state.modal=null;state.ageEntryRequired=false;state.ageProfileSetup=false;state.homeBlocksLoaded=true;state.blockedIds=['blocked'];
+   render=()=>{document.getElementById('app').innerHTML=renderPrivacyCenterEntry()+renderModal();};render();
+  });
+  const privacy=page.getByRole('button',{name:'Abrir central de privacidade'});
+  await privacy.focus();await page.keyboard.press('Enter');
+  const privacyDialog=page.getByRole('dialog',{name:'Central de privacidade'});
+  await privacyDialog.waitFor();assert.match(await privacyDialog.innerText(),/1 pessoa bloqueada/);
+  assert.match(await privacyDialog.getByRole('link',{name:'Solicitar acesso aos meus dados'}).getAttribute('href'),/^mailto:hobbyhubsuporte@gmail\.com/);
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(evidence)await page.screenshot({path:join(evidence,'privacy-center-'+viewport.width+(dark?'-dark':'-light')+'.png'),fullPage:true});
+  }
+  await privacyDialog.getByRole('button',{name:'Configurar avisos',exact:true}).click();
+  await page.getByRole('dialog',{name:'Configurar avisos'}).waitFor();
   assert.deepEqual(errors,[]);
   assert.equal(requests.some(url=>/firebase|googleapis|identitytoolkit/i.test(url)),false);
   console.log('PASS: Chromium '+viewport.width+'px, light/dark, draft, keyboard and local navigation (synthetic fixture)');

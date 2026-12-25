@@ -4274,6 +4274,26 @@ function renderCreators(){
  if(!me()||!state.profile||state.tab!=='profile')return '';
  return modalWrap('HobbyHub Creators',`<div class="form-stack creators-studio"><span class="eyebrow">ESPAÇO DO CRIADOR</span><h3>O que você quer criar?</h3><p>Escolha uma inspiração. Você escreve, revisa e decide se quer publicar.</p><div class="creators-ideas">${creatorIdeas.map(item=>`<article class="card creator-idea"><h4>${esc(item.title)}</h4><p class="mini">${esc(item.description)}</p><button type="button" class="btn btn-outline btn-small" data-action="creator-compose" data-value="${esc(item.id)}">Criar: ${esc(item.title)}</button></article>`).join('')}</div><details class="creator-plan"><summary>Plano flexível de conteúdo</summary><p>Experimente, se desejar: uma dica, um bastidor e uma pergunta em dias de sua escolha. Você não precisa cumprir uma frequência.</p><h4>Antes de publicar</h4><ul><li>Use suas próprias palavras e atribua fontes.</li><li>Proteja dados pessoais e peça autorização antes de mostrar outras pessoas.</li><li>Descreva imagens e revise a clareza do texto.</li></ul><p class="mini">Este guia não agenda publicações nem registra seu progresso.</p></details></div>`);
 }
+function privacyCenterAvailable(){return Boolean(me()&&state.profile&&state.tab==='profile'&&!state.ageEntryRequired&&!state.ageProfileSetup);}
+function renderPrivacyCenterEntry(){
+ if(!privacyCenterAvailable())return '';
+ return '<section class="card privacy-center-entry" aria-labelledby="privacy-center-heading"><div><span class="eyebrow">HOBBYHUB PRIVACY</span><h3 id="privacy-center-heading">Sua privacidade</h3><p class="mini">Encontre seus controles, informações e canais de atendimento.</p></div><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-open">Abrir central de privacidade</button></section>';
+}
+function renderPrivacyCenter(){
+ if(!privacyCenterAvailable()||state.modal!=='privacy-center')return '';
+ const support='mailto:hobbyhubsuporte@gmail.com';
+ const request=subject=>support+'?subject='+encodeURIComponent(subject);
+ return modalWrap('Central de privacidade',`<div class="form-stack privacy-center">
+ <p>Você decide o que compartilhar. Consulte os controles disponíveis e peça atendimento quando precisar.</p>
+ <section class="card privacy-center-item"><h3>Perfil e dados pessoais</h3><p>Outros membros podem ver as informações que você publica no perfil. A cidade informada para a agenda local fica em registro privado. Não inclua dados que prefira manter reservados em publicações.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="profile">Revisar meu perfil</button></section>
+ <section class="card privacy-center-item"><h3>Bloqueios e contatos</h3><p>O bloqueio impede novas mensagens privadas entre as contas; não apaga o histórico nem garante ocultação de todo conteúdo compartilhado.</p><p class="mini" role="status">${state.homeBlocksLoaded?state.blockedIds.length+' '+(state.blockedIds.length===1?'pessoa bloqueada':'pessoas bloqueadas'):'Lista de bloqueios ainda não confirmada.'}</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="blocks">Ver pessoas bloqueadas</button>${contactPilot.enabled?'<button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="contacts">Gerenciar pedidos de contato</button>':''}</section>
+ <section class="card privacy-center-item"><h3>Avisos e permissões</h3><p>Gerencie categorias de avisos e preferências do aparelho. As permissões de câmera, microfone e notificações também podem ser ajustadas no navegador ou dispositivo.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="notices">Configurar avisos</button></section>
+ <section class="card privacy-center-item"><h3>Acesso, correção e outros direitos</h3><p>Solicite acesso aos dados, correção, informações sobre compartilhamento, portabilidade ou revogação de consentimento, quando aplicável. A equipe atende pelo canal de privacidade; não há exportação automática nesta central.</p><a class="btn btn-outline btn-small" href="${esc(request('Solicitação de acesso e dados pessoais'))}">Solicitar acesso aos meus dados</a><a href="${esc(request('Solicitação de privacidade'))}">Outras solicitações de privacidade</a><p class="mini">Informe o e-mail vinculado à conta e descreva o pedido. Não envie senha, documentos ou imagens de aferição no primeiro contato.</p></section>
+ <section class="card privacy-center-item"><h3>Verificação de idade</h3><p>Consulte os métodos, a proteção dos dados e os canais de revisão da aferição.</p><a href="./seguranca-etaria.html">Informações sobre verificação de idade</a></section>
+ <section class="card privacy-center-item"><h3>Exclusão de conta e retenção</h3><p>O pedido é analisado pela equipe após verificação da titularidade. Enviar o pedido não exclui imediatamente os dados. A conservação pode ser necessária em situações previstas na política.</p><button type="button" class="btn btn-outline btn-small" data-action="privacy-center-go" data-value="closure">Consultar ou solicitar exclusão</button></section>
+ <nav class="privacy-center-legal" aria-label="Documentos e suporte de privacidade"><a href="./privacidade.html">Política de Privacidade</a><a href="./termos.html">Termos de Uso</a><a href="${support}">Canal de privacidade</a></nav>
+ </div>`);
+}
 function renderProfile() {
  const p=state.profile,posts=state.posts.filter(post=>post.userId===me());
  const groupCount=state.groups.filter(g=>(g.members||[]).includes(me())).length;
@@ -4286,6 +4306,7 @@ function renderProfile() {
  <button type="button" class="text-action profile-closure" data-action="my-account-closure">Solicitar exclusão de conta</button>
  <div class="profile-stats"><div><strong>${posts.length}</strong><small>publicações</small></div><div><strong>${groupCount}</strong><small>comunidades</small></div><div><strong>${state.followingIds.length}</strong><small>seguindo</small></div></div></div></div>
  ${state.user?.email&&!state.user.emailVerified?`<section class="card" style="padding:16px;margin:14px 0" aria-label="Confirmação de e-mail"><strong>Confirme seu e-mail</strong><p class="mini muted">Abra o link de confirmação na sua caixa de entrada.</p><div class="toggle-row" style="flex-wrap:wrap"><button type="button" class="btn btn-soft btn-small" data-action="verify-account-email">Enviar confirmação</button><button type="button" class="btn btn-outline btn-small" data-action="refresh-account-email">Já confirmei</button></div></section>`:''}
+ ${renderPrivacyCenterEntry()}
  ${renderCreatorsEntry()}
  ${renderAchievements()}
  ${profileNavigation(view,'own')}
@@ -4298,8 +4319,8 @@ function renderProfile() {
  ${posts.length?posts.map(postCard).join(''):empty('🎨','Conte sua primeira história','O que você está aprendendo, criando ou descobrindo?','Criar publicação','compose')}`}</section>
  <div class="section-head"><h2>Ajuda e feedback</h2><div class="toggle-row" style="flex-wrap:wrap"><button class="text-action" data-action="send-feedback">Enviar feedback</button><button class="text-action" data-action="my-product-feedback">Meus feedbacks</button><button class="text-action" data-action="my-audio-reports">Minhas denúncias</button><button class="text-action" data-action="product-news">Novidades</button>${state.feedbackAdmin?'<button class="text-action" data-action="product-feedback-admin">Painel de feedback</button>':hasFeedbackAdminRole()?'<button class="text-action" data-action="feedback-admin-verification">Ativar painel de feedback</button>':''}</div></div>
  <nav class="auth-legal" aria-label="Informações legais"><a href="./termos.html">Termos de Uso</a><a href="./privacidade.html">Política de Privacidade</a><a href="./seguranca-etaria.html">Verificação de idade</a></nav>
- <div class="section-head"><h2>Pessoas bloqueadas</h2></div>
- <div class="card" style="padding:16px">${state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
+ <div class="section-head"><h2 id="privacy-blocks-heading" tabindex="-1">Pessoas bloqueadas</h2></div>
+ <div class="card" style="padding:16px">${!state.homeBlocksLoaded?'<p class="tip" role="status">Lista de bloqueios ainda não confirmada.</p>':state.blockedIds.length?state.blockedIds.map(uid=>`<div class="toggle-row"><span>${esc(member(uid)?.name||'Perfil indisponível')}</span>${blockButton(uid)}</div>`).join(''):'<p class="tip">Nenhuma pessoa bloqueada.</p>'}</div>`;
 }
 function directSearchResults(messages,query){
  const term=norm(query);
@@ -5994,6 +6015,7 @@ function renderNowPilot(){
  </section>`);
 }
 function renderModal() {
+ if(state.modal==='privacy-center')return renderPrivacyCenter();
  if(state.modal==='weekly-digest')return renderWeeklyDigest();
  if(state.modal==='creators-studio')return renderCreators();
  if(state.modal==='founders-info')return renderFoundersInfo();
@@ -7181,6 +7203,27 @@ async function onAction(btn) {
   case 'start-voice':await startVoiceRecording(btn);return;
   case 'retry-operations-access':await loadOperationsAccess();return;
   case 'load-age-operations':await loadAgeOperations();return;
+  case 'privacy-center-open':
+    if(privacyCenterAvailable()&&!state.modal)openModal('privacy-center');
+    return;
+  case 'privacy-center-go':{
+    if(!privacyCenterAvailable()||state.modal!=='privacy-center')return;
+    const target=btn.dataset.value;
+    if(target==='blocks'){closeModal();document.getElementById('privacy-blocks-heading')?.focus();return;}
+    if(target==='notices'){openModal('notification-settings');return;}
+    if(target==='contacts'&&contactPilot.enabled){openModal('contact-requests');return;}
+    if(target==='closure'){await loadClosureView();return;}
+    if(target==='profile'){
+      const user=state.user,uid=me();
+      await attempt(async()=>{
+        const city=await firebase.getDoc(privateProfileCityRef(uid));
+        if(state.user!==user||!privacyCenterAvailable()||state.modal!=='privacy-center')return;
+        state.editProfileCity=city.data()?.location||(myLocation()==='Brasil'?'':myLocation());
+        openModal('edit-profile');
+      });
+    }
+    return;
+  }
   case 'my-account-closure':await loadClosureView();return;
   case 'submit-account-closure':await attempt(async()=>{
     const uid=me();
