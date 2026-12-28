@@ -1,0 +1,33 @@
+name: Engage 2.0 — prévia offline
+on:
+  pull_request:
+    paths:
+      - 'tests/engage-preview.mjs'
+      - '.github/workflows/engage-offline-preview.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar navegador isolado
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hh-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          node "$RUNNER_TEMP/hh-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Gerar e validar prévia fictícia
+        run: HH_PLAYWRIGHT_PATH="$RUNNER_TEMP/hh-browser/node_modules/playwright" HH_PREVIEW_DIR="$RUNNER_TEMP/hh-preview" node tests/engage-preview.mjs
+      - name: Anexar HTML offline
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hobbyhub-engage-2.0-previa-offline
+          path: ${{ runner.temp }}/hh-preview
+          retention-days: 14
+          if-no-files-found: error
